@@ -4,8 +4,6 @@ import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.platform.DestFactor;
-import com.mojang.blaze3d.platform.SourceFactor;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
@@ -23,9 +21,8 @@ import java.util.OptionalInt;
 
 // 1.21.5 用独立管线提交彩色几何，世界边界与 Xaero 覆盖层共用缓冲上传和资源生命周期。
 public final class GeometryRenderer1215 {
-    // 保留旧 defaultBlendFunc 的独立 alpha 因子，避免地图离屏纹理的透明度在叠加时发生变化。
-    private static final BlendFunction BLEND = new BlendFunction(
-            SourceFactor.SRC_ALPHA, DestFactor.ONE_MINUS_SRC_ALPHA, SourceFactor.ONE, DestFactor.ZERO);
+    // 与基线 defaultBlendFunc 相同：alpha 通道按 1-srcAlpha 混合，覆盖层不能改写画中画地图纹理的透明度。
+    private static final BlendFunction BLEND = BlendFunction.TRANSLUCENT;
     private static final RenderPipeline WORLD_TRIANGLES = createPipeline("world_triangles", VertexFormat.DrawMode.TRIANGLES, true);
     private static final RenderPipeline WORLD_LINES = createPipeline("world_lines", VertexFormat.DrawMode.DEBUG_LINES, true);
     private static final RenderPipeline OVERLAY_TRIANGLES = createPipeline("overlay_triangles", VertexFormat.DrawMode.TRIANGLES, false);

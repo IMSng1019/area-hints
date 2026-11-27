@@ -10,7 +10,6 @@ import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
-import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -33,9 +32,8 @@ import net.minecraft.resources.Identifier;
 
 // 26.3 使用 RenderPearl 的临时 GPU 内存与编译管线，保留反向深度读取和透明混合。
 public final class GeometryRenderer1215 {
-    // 保留旧 defaultBlendFunc 的独立 alpha 因子，避免地图离屏纹理的透明度在叠加时发生变化。
-    private static final BlendFunction BLEND = new BlendFunction(
-            BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendFactor.ONE, BlendFactor.ZERO);
+    // 与基线 defaultBlendFunc 相同：alpha 通道按 1-srcAlpha 混合，覆盖层不能改写画中画地图纹理的透明度。
+    private static final BlendFunction BLEND = BlendFunction.TRANSLUCENT;
     private static final RenderPipeline WORLD_TRIANGLES = createPipeline("world_triangles", PrimitiveTopology.TRIANGLES, true);
     private static final RenderPipeline WORLD_LINES = createPipeline("world_lines", PrimitiveTopology.DEBUG_LINES, true);
     private static final RenderPipeline OVERLAY_TRIANGLES = createPipeline("overlay_triangles", PrimitiveTopology.TRIANGLES, false);

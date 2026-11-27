@@ -9,7 +9,6 @@ import com.mojang.blaze3d.pipeline.DepthStencilState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.CompareOp;
-import com.mojang.blaze3d.platform.BlendFactor;
 import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -32,9 +31,8 @@ import net.minecraft.resources.Identifier;
 
 // 26.2 通过原版临时 GPU 内存上传顶点，世界几何读取反向深度但不写入深度。
 public final class GeometryRenderer1215 {
-    // 保留旧 defaultBlendFunc 的独立 alpha 因子，避免地图离屏纹理的透明度在叠加时发生变化。
-    private static final BlendFunction BLEND = new BlendFunction(
-            BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendFactor.ONE, BlendFactor.ZERO);
+    // 与基线 defaultBlendFunc 相同：alpha 通道按 1-srcAlpha 混合，覆盖层不能改写画中画地图纹理的透明度。
+    private static final BlendFunction BLEND = BlendFunction.TRANSLUCENT;
     private static final RenderPipeline WORLD_TRIANGLES = createPipeline("world_triangles", PrimitiveTopology.TRIANGLES, true);
     private static final RenderPipeline WORLD_LINES = createPipeline("world_lines", PrimitiveTopology.DEBUG_LINES, true);
     private static final RenderPipeline OVERLAY_TRIANGLES = createPipeline("overlay_triangles", PrimitiveTopology.TRIANGLES, false);

@@ -8,8 +8,6 @@ import com.mojang.blaze3d.pipeline.DepthStencilState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.CompareOp;
-import com.mojang.blaze3d.platform.DestFactor;
-import com.mojang.blaze3d.platform.SourceFactor;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.systems.ScissorState;
@@ -33,9 +31,8 @@ import net.minecraft.resources.Identifier;
 
 // 26.1.2 使用显式颜色与深度状态提交几何，世界批次来自提取阶段的纯字节快照。
 public final class GeometryRenderer1215 {
-    // 保留旧 defaultBlendFunc 的独立 alpha 因子，避免地图离屏纹理的透明度在叠加时发生变化。
-    private static final BlendFunction BLEND = new BlendFunction(
-            SourceFactor.SRC_ALPHA, DestFactor.ONE_MINUS_SRC_ALPHA, SourceFactor.ONE, DestFactor.ZERO);
+    // 与基线 defaultBlendFunc 相同：alpha 通道按 1-srcAlpha 混合，覆盖层不能改写画中画地图纹理的透明度。
+    private static final BlendFunction BLEND = BlendFunction.TRANSLUCENT;
     private static final RenderPipeline WORLD_TRIANGLES = createPipeline("world_triangles", VertexFormat.Mode.TRIANGLES, true);
     private static final RenderPipeline WORLD_LINES = createPipeline("world_lines", VertexFormat.Mode.DEBUG_LINES, true);
     private static final RenderPipeline OVERLAY_TRIANGLES = createPipeline("overlay_triangles", VertexFormat.Mode.TRIANGLES, false);

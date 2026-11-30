@@ -4,6 +4,8 @@ import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.platform.DestFactor;
+import com.mojang.blaze3d.platform.SourceFactor;
 import com.mojang.blaze3d.platform.DepthTestFunction;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -28,12 +30,14 @@ import java.util.OptionalInt;
 
 // 1.21.11 用纹理视图与显式 uniform 缓冲提交几何，世界批次来自提取阶段的纯字节快照。
 public final class GeometryRenderer1215 {
-    // 与基线 defaultBlendFunc 相同：alpha 通道按 1-srcAlpha 混合，覆盖层不能改写画中画地图纹理的透明度。
-    private static final BlendFunction BLEND = BlendFunction.TRANSLUCENT;
-    private static final RenderPipeline WORLD_TRIANGLES = createPipeline("world_triangles", VertexFormat.DrawMode.TRIANGLES, true);
-    private static final RenderPipeline WORLD_LINES = createPipeline("world_lines", VertexFormat.DrawMode.DEBUG_LINES, true);
-    private static final RenderPipeline OVERLAY_TRIANGLES = createPipeline("overlay_triangles", VertexFormat.DrawMode.TRIANGLES, false);
-    private static final RenderPipeline OVERLAY_LINES = createPipeline("overlay_lines", VertexFormat.DrawMode.DEBUG_LINES, false);
+    // 小地图按预乘 alpha 合成到 HUD；source-atop 只给已有地图像素染色，保留 Xaero 的透明度。
+    private static final BlendFunction MINIMAP_TINT = new BlendFunction(
+            SourceFactor.DST_ALPHA, DestFactor.ONE_MINUS_SRC_ALPHA, SourceFactor.ZERO, DestFactor.ONE);
+    private static final RenderPipeline MINIMAP_FILL = createPipeline("minimap_fill", VertexFormat.DrawMode.TRIANGLES, false, MINIMAP_TINT);
+    private static final RenderPipeline WORLD_TRIANGLES = createPipeline("world_triangles", VertexFormat.DrawMode.TRIANGLES, true, BlendFunction.TRANSLUCENT);
+    private static final RenderPipeline WORLD_LINES = createPipeline("world_lines", VertexFormat.DrawMode.DEBUG_LINES, true, BlendFunction.TRANSLUCENT);
+    private static final RenderPipeline OVERLAY_TRIANGLES = createPipeline("overlay_triangles", VertexFormat.DrawMode.TRIANGLES, false, BlendFunction.TRANSLUCENT);
+    private static final RenderPipeline OVERLAY_LINES = createPipeline("overlay_lines", VertexFormat.DrawMode.DEBUG_LINES, false, BlendFunction.TRANSLUCENT);
 
     private GeometryRenderer1215() {
     }
@@ -48,7 +52,15 @@ public final class GeometryRenderer1215 {
     public static void draw(BuiltBuffer buffer, boolean depthTest,
                             GpuTextureView colorAttachment, GpuTextureView depthAttachment) {
         try (buffer) {
-            draw(buffer.getBuffer(), buffer.getDrawParameters(), depthTest, colorAttachment, depthAttachment);
+            RenderPipeline pipeline = selectPipeline(buffer.getDrawParameters().mode(), depthTest);
+            draw(buffer.getBuffer(), buffer.getDrawParameters(), pipeline, colorAttachment, depthAttachment);
+        }
+    }
+
+    // 小地图填充使用预乘颜色，地图的不透明度由 Xaero 决定。
+    public static void drawMinimapFill(BuiltBuffer buffer, GpuTextureView colorAttachment, GpuTextureView depthAttachment) {
+        try (buffer) {
+            draw(buffer.getBuffer(), buffer.getDrawParameters(), MINIMAP_FILL, colorAttachment, depthAttachment);
         }
     }
 
@@ -58,23 +70,23 @@ public final class GeometryRenderer1215 {
         try {
             data.put(batch.vertices()).flip();
             Framebuffer target = MinecraftClient.getInstance().getFramebuffer();
-            draw(data, batch.parameters(), true, target.getColorAttachmentView(), target.getDepthAttachmentView());
+            RenderPipeline pipeline = selectPipeline(batch.parameters().mode(), true);
+            draw(data, batch.parameters(), pipeline, target.getColorAttachmentView(), target.getDepthAttachmentView());
         } finally {
             MemoryUtil.memFree(data);
         }
     }
 
-    private static void draw(ByteBuffer data, BuiltBuffer.DrawParameters parameters, boolean depthTest,
+    private static void draw(ByteBuffer data, BuiltBuffer.DrawParameters parameters, RenderPipeline pipeline,
                              GpuTextureView colorAttachment, GpuTextureView depthAttachment) {
         RenderSystem.assertOnRenderThread();
         Objects.requireNonNull(colorAttachment, "域名几何绘制缺少颜色附件");
-        if (depthTest) {
+        if (pipeline.getDepthTestFunction() != DepthTestFunction.NO_DEPTH_TEST) {
             Objects.requireNonNull(depthAttachment, "域名边界绘制缺少深度附件");
         }
         if (!parameters.format().equals(VertexFormats.POSITION_COLOR)) {
             throw new IllegalArgumentException("域名几何绘制只接受 POSITION_COLOR 顶点");
         }
-        RenderPipeline pipeline = selectPipeline(parameters.mode(), depthTest);
         if (parameters.indexCount() == 0) {
             return;
         }
@@ -116,11 +128,11 @@ public final class GeometryRenderer1215 {
     }
 
     // 世界几何读取已有深度但不写深度；二维覆盖层关闭深度测试，两者均保留透明混合并关闭背面剔除。
-    private static RenderPipeline createPipeline(String name, VertexFormat.DrawMode mode, boolean depthTest) {
+    private static RenderPipeline createPipeline(String name, VertexFormat.DrawMode mode, boolean depthTest, BlendFunction blend) {
         return RenderPipelines.register(RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
                 .withLocation(Identifier.of("areas-hint", "pipeline/" + name))
                 .withVertexFormat(VertexFormats.POSITION_COLOR, mode)
-                .withBlend(BLEND)
+                .withBlend(blend)
                 .withDepthTestFunction(depthTest ? DepthTestFunction.LEQUAL_DEPTH_TEST : DepthTestFunction.NO_DEPTH_TEST)
                 .withDepthWrite(false)
                 .withCull(false)

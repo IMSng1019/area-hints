@@ -205,12 +205,14 @@ def main():
     args = parser.parse_args()
     root = args.root
     props = dict(re.findall(r'^([^#\s=]+)=(.*)$', (root / 'gradle.properties').read_text(encoding='utf-8'), re.M))
+    archive_prefix = f"{props['archives_base_name']}-{props.get('mod_loader', 'fabric').strip().lower()}"
     versions = args.versions or [key[5:-10] for key in props if key.startswith('deps.') and key.endswith('.minecraft')]
     failures = 0
     checks = 0
     for version in versions:
         project = root / ('modern/versions' if version.startswith('26.') else 'versions') / version
-        artifact = project / 'build/libs' / f"areas-hint-fabric-{version}-{props['mod_version']}.jar"
+        game_version = props.get(f'deps.{version}.minecraft', version)
+        artifact = project / 'build/libs' / f"{archive_prefix}-{game_version}-{props['mod_version']}.jar"
         try:
             configured = [f'deps.{version}.{name}' in props for name in ('xaero_minimap', 'xaero_world_map')]
             if not any(configured):

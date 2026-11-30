@@ -52,12 +52,22 @@ public final class OverlayRenderer1215 implements OverlayBackend {
 
     @Override
     public void drawTriangles(Matrix4f matrix, List<float[]> triangles, int rgb, float alpha, float depth) {
+        draw(buildTriangles(matrix, triangles, rgb, alpha, depth, 1.0F), false);
+    }
+
+    public static void drawMinimapFill(Matrix4f matrix, List<float[]> triangles, int rgb, float alpha) {
+        // 先预乘填充颜色，GPU 再乘以地图像素自身的 alpha，透明边缘不会染到后方画面。
+        draw(buildTriangles(matrix, triangles, rgb, alpha, 0.0F, alpha), true);
+    }
+
+    private static MeshData buildTriangles(Matrix4f matrix, List<float[]> triangles, int rgb, float alpha,
+                                           float depth, float colorScale) {
         if (triangles == null || triangles.isEmpty()) {
-            return;
+            return null;
         }
-        float red = ((rgb >> 16) & 0xFF) / 255.0F;
-        float green = ((rgb >> 8) & 0xFF) / 255.0F;
-        float blue = (rgb & 0xFF) / 255.0F;
+        float red = ((rgb >> 16) & 0xFF) / 255.0F * colorScale;
+        float green = ((rgb >> 8) & 0xFF) / 255.0F * colorScale;
+        float blue = (rgb & 0xFF) / 255.0F * colorScale;
         BufferBuilder buffer = BufferCompat.begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
         for (float[] triangle : triangles) {
             if (triangle.length < 6) {
@@ -67,7 +77,7 @@ public final class OverlayRenderer1215 implements OverlayBackend {
             BufferCompat.vertex(buffer, matrix, triangle[2], triangle[3], depth, red, green, blue, alpha);
             BufferCompat.vertex(buffer, matrix, triangle[4], triangle[5], depth, red, green, blue, alpha);
         }
-        draw(buffer.build());
+        return buffer.build();
     }
 
     @Override
@@ -86,10 +96,10 @@ public final class OverlayRenderer1215 implements OverlayBackend {
             BufferCompat.vertex(buffer, matrix, line[0], line[1], depth, red, green, blue, alpha);
             BufferCompat.vertex(buffer, matrix, line[2], line[3], depth, red, green, blue, alpha);
         }
-        draw(buffer.build());
+        draw(buffer.build(), false);
     }
 
-    private static void draw(MeshData buffer) {
+    private static void draw(MeshData buffer, boolean minimapFill) {
         if (buffer == null) {
             return;
         }
@@ -99,7 +109,11 @@ public final class OverlayRenderer1215 implements OverlayBackend {
             throw new IllegalStateException("地图覆盖层必须在 beginOverlay 与 endOverlay 之间绘制");
         }
         // 后端显式使用传入附件、继承当前裁剪矩形，并以禁用深度和剔除的透明管线绘制；其负责释放 BuiltBuffer。
-        GeometryRenderer1215.draw(buffer, false, target.color(), target.depth());
+        if (minimapFill) {
+            GeometryRenderer1215.drawMinimapFill(buffer, target.color(), target.depth());
+        } else {
+            GeometryRenderer1215.draw(buffer, false, target.color(), target.depth());
+        }
     }
 
     private record RenderTarget(GpuTextureView color, GpuTextureView depth) {

@@ -30,7 +30,8 @@ public final class XaeroTooltipFallback {
             if (!type.getName().startsWith("areahint.xaero.worldmap.")) return Optional.empty();
             for (Method method : type.getDeclaredMethods()) {
                 Class<?>[] parameters = method.getParameterTypes();
-                if (method.getName().equals("getTooltip") && !method.isBridge()
+                // NeoForge 可以跨地图版本装载，读者使用独立方法名以避开宿主返回类型差异。
+                if ((method.getName().equals("getTooltip") || method.getName().equals("createTooltip")) && !method.isBridge()
                         && parameters.length == 3 && parameters[2] == boolean.class
                         && method.trySetAccessible()) {
                     return Optional.of(method);

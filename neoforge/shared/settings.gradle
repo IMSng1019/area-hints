@@ -1,0 +1,22 @@
+pluginManagement {
+    repositories {
+        mavenCentral()
+        maven { url = 'https://maven.architectury.dev/' }
+        maven { url = 'https://maven.fabricmc.net/' }
+        maven { url = 'https://maven.creeperhost.net/' }
+        maven { url = 'https://maven.minecraftforge.net/' }
+        maven { url = 'https://maven.neoforged.net/releases/' }
+        gradlePluginPortal()
+    }
+}
+
+def mc = providers.gradleProperty('targetMc').get()
+if (!(mc ==~ /1\.(20|21)\.\d+/)) throw new GradleException("Invalid targetMc: ${mc}")
+rootProject.name = 'areas-hint-neoforge'
+rootProject.buildFileName = 'controller.gradle'
+// 各节点独立使用 Loom 项目缓存，并复用已下载的游戏文件。
+include(mc)
+def node = project(":${mc}")
+node.projectDir = file(".gradle/nodes/${mc}")
+node.projectDir.mkdirs()
+node.buildFileName = '../../../build.gradle'

@@ -1,0 +1,37 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="MIT"
+issueTrackerURL="https://github.com/IMSng1019/area-hints/issues"
+
+[[mods]]
+modId="areas_hint"
+version="${version}"
+displayName="Area Hints - 域名"
+authors="IMSng"
+displayURL="https://github.com/IMSng1019/area-hints"
+logoFile="assets/areas-hint/icon.png"
+description="一个可以在玩家进入区域时显示域名的模组。 Displays the domain name when a player enters an area."
+
+[[mixins]]
+config="areas-hint.mixins.json"
+[[mixins]]
+config="areas-hint.client.mixins.json"
+[[mixins]]
+config="areas-hint.neoforge-client.mixins.json"
+
+[[accessTransformers]]
+file="META-INF/accesstransformer.cfg"
+
+[[dependencies.areas_hint]]
+modId="neoforge"
+type="required"
+versionRange="[${neoMinimum},)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.areas_hint]]
+modId="minecraft"
+type="required"
+versionRange="${mcRange}"
+ordering="NONE"
+side="BOTH"

@@ -4,8 +4,7 @@ package areahint.xaero;
 import areahint.AreashintClient;
 import areahint.xaero.minimap.XaeroMinimapBridge;
 import areahint.xaero.worldmap.XaeroWorldMapBridge;
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.ModContainer;
+import areahint.platform.ModPlatform;
 
 /**
  * 1.21.9 节点的 Xaero 装配实现：仅在依赖存在时加载桥接，实际接口不兼容时单独降级。
@@ -44,14 +43,12 @@ public final class XaeroCompatImpl1211 implements XaeroBridgeHost {
 
     /** 返回已安装版本供日志使用；未安装时不加载任何 Xaero 类型，版本差异交给桥接实际校验 */
     private static String installedVersion(String modId, String referenceVersion) {
-        FabricLoader loader = FabricLoader.getInstance();
-        if (!loader.isModLoaded(modId)) {
+        if (!ModPlatform.isModLoaded(modId)) {
             AreashintClient.LOGGER.info("未安装 {}，已跳过对应 Xaero 联动。", modId);
             return null;
         }
 
-        ModContainer container = loader.getModContainer(modId).orElse(null);
-        String installedVersion = container == null ? "unknown" : container.getMetadata().getVersion().getFriendlyString();
+        String installedVersion = ModPlatform.modVersion(modId).orElse("unknown");
         if (!referenceVersion.equals(installedVersion)) {
             AreashintClient.LOGGER.info("检测到 {} {}（编译参考版本 {}），将检查实际联动接口。",
                 modId, installedVersion, referenceVersion);

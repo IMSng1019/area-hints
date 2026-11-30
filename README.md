@@ -46,7 +46,7 @@
 
 ## Overview
 
-Areas Hint supports **Minecraft Fabric** and **NeoForge 1.20.4**. The current source version is **4.8.9**. A region can be a polygon with an altitude range, and regions can form a hierarchy such as **Kingdom → Capital → Throne Room**.
+Areas Hint supports **Minecraft Fabric** and **NeoForge**. The current source version is **4.8.9**. A region can be a polygon with an altitude range, and regions can form a hierarchy such as **Kingdom → Capital → Throne Room**.
 
 Use it for RPG servers, adventure maps, building showcases, or landmarks in a survival world. Players can create and edit areas through commands, clickable chat prompts, and an in-game command panel.
 
@@ -114,7 +114,7 @@ LuckPerms, BlueMap, Mod Menu, Xaero's Minimap, Xaero's World Map, and VulkanMod 
 
 ## Installation
 
-**NeoForge 1.20.4** uses Java 17 and NeoForge 20.4.253. Place `area-hints-neoforge-1.20.4-4.8.9.jar` in the client and server `mods` folders. The port uses the Fabric 1.20.4 area JSON format, world folders and translations. The NeoForge Mods screen opens the client settings.
+**NeoForge** uses the same area JSON format, world folders and translations as the corresponding Fabric version. Place the matching NeoForge JAR in the client and server `mods` folders. Some Minecraft patches share a JAR. For example, use `area-hints-neoforge-1.21.8-4.8.9.jar` on Minecraft 1.21.6, 1.21.7 and 1.21.8. See the [NeoForge version table](README.zh-CN.md#neoforge-安装).
 
 **Fabric**
 
@@ -866,8 +866,10 @@ Run the Gradle Wrapper from the repository root. Use **JDK 25** to build all ena
 # Build all Fabric targets
 ./gradlew build --no-parallel
 
-# Build NeoForge 1.20.4
+# Build a NeoForge target
 ./gradlew -p neoforge/1.20.4 build
+./gradlew -p neoforge/shared '-PtargetMc=1.21.8' build
+./gradlew -p neoforge/modern '-Pminecraft=26.3' build
 
 # Build one target
 ./gradlew :1.20.4:build

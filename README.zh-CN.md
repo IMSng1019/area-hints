@@ -59,7 +59,7 @@
 
 ## 概述
 
-Areas Hint 是一个适用于 **Minecraft Fabric** 和 **NeoForge 1.20.4** 的区域提示模组，当前源码版本为 **4.8.9**。
+Areas Hint 是一个适用于 **Minecraft Fabric** 和 **NeoForge** 的区域提示模组，当前源码版本为 **4.8.9**。
 它允许玩家使用多边形定义区域（项目内通常称为“域名”），并在进入区域时显示自定义名称。
 
 模组支持：
@@ -188,9 +188,24 @@ Areas Hint 是一个适用于 **Minecraft Fabric** 和 **NeoForge 1.20.4** 的�
 
 ## 安装说明
 
-### NeoForge 1.20.4 安装
+### NeoForge 安装
 
-使用 Java 17 和 NeoForge 20.4.253，将 `area-hints-neoforge-1.20.4-4.8.9.jar` 放入客户端和服务端的 `mods` 文件夹。域名 JSON、世界文件夹和翻译资源沿用 Fabric 1.20.4 的格式。客户端可从 NeoForge 模组列表打开配置界面。
+按游戏版本选择下表中的 JAR 版本，将同一个包放进客户端和服务端的 `mods` 目录。文件名中的版本是构建基线。例如 Minecraft 1.21.7 使用 `area-hints-neoforge-1.21.8-4.8.9.jar`。
+
+| Minecraft | JAR 版本 | 游戏 Java |
+| --- | --- | --- |
+| 1.20.1、1.20.2、1.20.3、1.20.4 | 各自对应版本 | 17 |
+| 1.20.5–1.20.6 | 1.20.6 | 21 |
+| 1.21–1.21.1 | 1.21.1 | 21 |
+| 1.21.2–1.21.3 | 1.21.3 | 21 |
+| 1.21.4、1.21.5 | 各自对应版本 | 21 |
+| 1.21.6–1.21.8 | 1.21.8 | 21 |
+| 1.21.9–1.21.10 | 1.21.10 | 21 |
+| 1.21.11 | 1.21.11 | 21 |
+| 26.1–26.1.2 | 26.1.2 | 25 |
+| 26.2、26.3 | 各自对应版本 | 25 |
+
+Minecraft 1.20.1 使用 NeoForged 早期的 47.1.106 发行版。域名 JSON、世界文件夹和翻译资源沿用对应 Fabric 版本的格式。客户端可从 NeoForge 模组列表打开配置界面。
 
 ### Fabric 客户端安装
 1. 为目标 Minecraft 版本安装 **Fabric Loader**，使用上表对应的 Java 版本
@@ -1265,8 +1280,10 @@ Minecraft `1.21.2` 保留域名核心功能与独立可视化编辑器，暂不�
 # 构建所有 Fabric 版本
 ./gradlew build --no-parallel
 
-# 构建 NeoForge 1.20.4
+# 构建 NeoForge，按上表选择基线
 ./gradlew -p neoforge/1.20.4 build
+./gradlew -p neoforge/shared '-PtargetMc=1.21.8' build
+./gradlew -p neoforge/modern '-Pminecraft=26.3' build
 
 # 只构建一个目标
 ./gradlew :1.20.4:build

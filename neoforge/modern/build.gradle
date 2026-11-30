@@ -1,0 +1,113 @@
+plugins {
+    id 'net.neoforged.moddev' version '2.0.149'
+}
+
+def repo = file('../..')
+def mc = providers.gradleProperty('minecraft').getOrElse('26.3')
+def releases = ['26.1.2': '26.1.2.130', '26.2': '26.2.0.95', '26.3': '26.3.0.118']
+def neo = releases[mc]
+if (!neo) throw new GradleException("未知的现代 NeoForge 版本 ${mc}")
+// 三个 26.1 补丁的独立编译结果均为逐字节相同的 614 个类，共用 26.1.2 发布包。
+def mcRange = mc == '26.1.2' ? '[26.1,26.1.2]' : "[${mc}]"
+def neoMinimum = mc == '26.1.2' ? '26.1.0.19-beta' : neo
+def props = new Properties()
+new File(repo, 'gradle.properties').withInputStream { props.load(it) }
+layout.buildDirectory.set(file("build/${mc}"))
+version = props.mod_version
+group = props.maven_group
+base.archivesName = "${props.archives_base_name}-neoforge-${mc}"
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+def atFile = file(mc == '26.3' ? 'renderpearl/accesstransformer.cfg' : 'blaze3d/accesstransformer.cfg')
+neoForge {
+    version = neo
+    accessTransformers = files(atFile)
+    mods { areas_hint { sourceSet(sourceSets.main) } }
+}
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.bluecolored.de/releases' }
+    maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
+}
+
+configurations { xaeroMap { transitive = false } }
+dependencies {
+    compileOnly props["deps.${mc}.luckperms"]
+    compileOnly props["deps.${mc}.bluemap"]
+    compileOnly "maven.modrinth:xaeros-minimap:${props["deps.${mc}.xaero_minimap"].replace('fabric-', 'neoforge-')}"
+    def worldMap = "maven.modrinth:xaeros-world-map:${props["deps.${mc}.xaero_world_map"].replace('fabric-', 'neoforge-')}"
+    compileOnly worldMap
+    xaeroMap worldMap
+    // 公共地图接口位于 NeoForge 的 Jar-in-Jar 库中。
+    compileOnly files(provider { zipTree(configurations.xaeroMap.singleFile).matching { include 'META-INF/jarjar/*xaerolib*.jar' }.singleFile })
+    testImplementation platform('org.junit:junit-bom:5.12.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+def node = new File(repo, "modern/versions/${mc}")
+def shared = new File(node, 'build/generated/stonecutter')
+def generate = tasks.register('generateSharedSources', GradleBuild) {
+    dir = repo
+    tasks = ['stonecutterGenerate', 'stonecutterGenerateClient', 'stonecutterGenerateTest'].collect { ":modern:${mc}:${it}".toString() }
+    startParameter.configureOnDemand = true
+}
+def platformTypes = [
+    'net.fabricmc.api.ModInitializer': 'areahint.neoforge.ModInitializer',
+    'net.fabricmc.api.ClientModInitializer': 'areahint.neoforge.ClientModInitializer',
+    'net.fabricmc.loader.api.FabricLoader': 'areahint.platform.ModPlatform',
+    'net.fabricmc.loader.api.ModContainer': 'net.neoforged.fml.ModContainer',
+    'FabricLoader.getInstance().getGameDir()': 'ModPlatform.gameDir()',
+    'FabricLoader.getInstance().isModLoaded': 'ModPlatform.isModLoaded',
+    'FabricLoader.getInstance().getModContainer': 'ModPlatform.container',
+    'FabricLoader loader = FabricLoader.getInstance();': '',
+    'loader.isModLoaded': 'ModPlatform.isModLoaded',
+    'loader.getModContainer': 'ModPlatform.container',
+    'container.getMetadata().getVersion().getFriendlyString()': 'container.getModInfo().getVersion().toString()'
+]
+['client.event.lifecycle.v1.ClientTickEvents','client.message.v1.ClientReceiveMessageEvents','client.message.v1.ClientSendMessageEvents',
+ 'client.networking.v1.ClientPlayConnectionEvents','client.keymapping.v1.KeyMappingHelper','client.screen.v1.ScreenEvents',
+ 'client.screen.v1.ScreenMouseEvents','client.screen.v1.ScreenKeyboardEvents'].each {
+    platformTypes["net.fabricmc.fabric.api.${it}".toString()] = "areahint.neoforge.client.${it.tokenize('.').last()}".toString()
+}
+['event.lifecycle.v1.ServerTickEvents','event.lifecycle.v1.ServerLifecycleEvents','networking.v1.ServerPlayConnectionEvents',
+ 'entity.event.v1.ServerPlayerEvents','entity.event.v1.ServerEntityLevelChangeEvents','command.v2.CommandRegistrationCallback'].each {
+    platformTypes["net.fabricmc.fabric.api.${it}".toString()] = "areahint.neoforge.ServerEvents.${it.tokenize('.').last()}".toString()
+}
+
+def sources = tasks.register('prepareNeoSources', Sync) {
+    dependsOn generate
+    into layout.buildDirectory.dir('generated/sources/main')
+    from('src/main/java')
+    if (mc in ['26.2', '26.3']) from('src/pooled/java')
+    from('../1.20.4/src/main/java') {
+        include '**/ModInitializer.java','**/ClientModInitializer.java','**/Registration.java','**/ClientSendMessageEvents.java'
+    }
+    from([new File(node,'src/main/java'), new File(node,'src/client/java'),new File(shared,'main/java'),new File(shared,'client/java')]) {
+        exclude '**/modmenu/**','**/AreashintDataGenerator.java','**/RecolorClientCommand.java'
+        filteringCharset = 'UTF-8'
+        filter { String line ->
+            platformTypes.each { original, replacement -> line = line.replace(original, replacement) }
+            return line
+        }
+    }
+    inputs.property('platformTypes', platformTypes)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+sourceSets.main.java.setSrcDirs([layout.buildDirectory.dir('generated/sources/main')])
+tasks.named('compileJava') { dependsOn sources }
+sourceSets.main.resources.srcDirs(new File(repo,'src/main/resources'),new File(repo,'src/client/resources'))
+sourceSets.main.resources.exclude 'fabric.mod.json'
+sourceSets.test.java.setSrcDirs([new File(node,'src/test/java'),new File(shared,'test/java')])
+sourceSets.test.resources.srcDir(new File(repo,'src/test/resources'))
+// ModDev 只给主源集注入游戏和 NeoForge 类路径，共享 JUnit 用例也会引用其类型。
+sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+sourceSets.test.runtimeClasspath += sourceSets.main.runtimeClasspath
+processResources {
+    from(atFile) { into 'META-INF' }
+    inputs.properties([mcRange:mcRange,neoMinimum:neoMinimum,modVersion:version])
+    filesMatching('META-INF/neoforge.mods.toml') { expand(mcRange:mcRange,neoMinimum:neoMinimum,version:project.version) }
+    filesMatching('*.mixins.json') { filter { line -> line.replace('JAVA_17','JAVA_25') } }
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+test { useJUnitPlatform() }
+jar { from(new File(repo,'LICENSE')) }

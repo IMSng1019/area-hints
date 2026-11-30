@@ -174,6 +174,22 @@ def inspect(artifact, dependencies):
             if cls is None or (name, descriptor) not in cls.fields:
                 problems.add(f'缺失反射字段 {owner}.{name}:{descriptor}')
     gui = external.get('xaero/map/gui/GuiMap')
+    reader = mod.get('areahint/xaero/worldmap/AreaWorldMapReader')
+    if reader and 'areahint/xaero/HostTooltip$Reader' in reader.interfaces:
+        # 共包提示通过 Mixin 调用读者，根据当前宿主返回类型构造 CursorBox 或 Tooltip。
+        host = external.get('xaero/map/element/render/ElementReader')
+        callbacks = [desc for name, desc in host.methods if name == 'getTooltip'
+                     and desc.startswith('(Ljava/lang/Object;Ljava/lang/Object;Z)L')] if host else []
+        if len(callbacks) != 1 or not tooltip_fallback:
+            problems.add('缺少共包提示所需的 getTooltip 回调或 Mixin')
+        else:
+            result = callbacks[0].split(')')[1]
+            tooltip = external.get(result[1:-1])
+            if tooltip is None or ('<init>', '(Lnet/minecraft/class_2561;)V') not in tooltip.methods:
+                problems.add(f'缺少地图提示框文本构造器 {result}')
+            if gui is None or ('hoveredElementTooltipHelper',
+                               '(Lxaero/map/element/HoveredMapElementHolder;Z)' + result) not in gui.methods:
+                problems.add('缺少共包提示的 GuiMap 注入点')
     for name in ('lastViewedDimensionId', 'lastNonNullViewedDimensionId', 'cameraDestination',
                  'cameraDestinationAnimX', 'cameraDestinationAnimZ'):
         if gui is None or not any(field[0] == name for field in gui.fields):

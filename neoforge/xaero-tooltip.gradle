@@ -1,8 +1,8 @@
 // 两代 Xaero 世界地图共享域名命中与提示文字，仅将宿主专属的提示框构造交给运行时桥接。
 ext.adaptXaeroTooltip = { String mc, String line ->
-    if (!(mc in ['1.21.8', '1.21.9', '1.21.10', '1.21.11'])) return line
+    if (!(mc in ['1.21.11'])) return line
     if (line in ['import xaero.lib.client.gui.widget.Tooltip;', 'import xaero.map.gui.CursorBox;']) {
-        return 'import areahint.neoforge.client.HostTooltip;'
+        return 'import areahint.xaero.HostTooltip;'
     }
     if (line.startsWith('final class AreaWorldMapReader extends ElementReader<')) {
         return line.replace('> {', '> implements HostTooltip.Reader<OverlayArea, AreaWorldMapRenderContext> {')

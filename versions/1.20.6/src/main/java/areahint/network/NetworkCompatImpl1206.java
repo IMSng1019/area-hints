@@ -25,6 +25,6 @@ public final class NetworkCompatImpl1206 implements NetworkCompat {
     public void registerServerReceiver(Channel channel, ServerReceiver receiver) {
         AreahintPayloadTypes.ensureRegistered();
         ServerPlayNetworking.registerGlobalReceiver(AreahintPayloadTypes.idOf(channel), (payload, context) ->
-                receiver.handle(context.server(), context.player(), AreahintPayloadTypes.reader(payload)));
+                receiver.handle(context.player().getServer(), context.player(), AreahintPayloadTypes.reader(payload)));
     }
 }

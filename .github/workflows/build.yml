@@ -23,6 +23,8 @@ jobs:
         run: chmod +x ./gradlew
       - name: build
         run: ./gradlew build --no-parallel --init-script .github/gradle/central-mirror.init.gradle
+      - name: Verify Fabric release coverage
+        run: python3 tools/check_fabric_coverage.py
       - name: capture build artifacts
         uses: actions/upload-artifact@v4
         with:

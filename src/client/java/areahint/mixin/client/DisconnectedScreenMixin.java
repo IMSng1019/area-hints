@@ -35,7 +35,7 @@ public abstract class DisconnectedScreenMixin extends Screen {
                 .build());
     }
 
-    //? if <1.21.4 {
+    //? if <1.21.2 {
     @Inject(method = "initTabNavigation", at = @At("TAIL"))
     //?} else {
     /*@Inject(method = "refreshWidgetPositions", at = @At("TAIL"))*/

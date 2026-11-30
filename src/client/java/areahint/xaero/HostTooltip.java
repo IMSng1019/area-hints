@@ -1,8 +1,7 @@
-package areahint.neoforge.client;
+package areahint.xaero;
 
 import java.lang.reflect.Constructor;
 import net.minecraft.text.Text;
-import xaero.map.element.render.ElementReader;
 
 /** 根据当前 Xaero 世界地图 API 的真实返回类型创建 CursorBox 或 Tooltip。 */
 public final class HostTooltip {
@@ -16,7 +15,9 @@ public final class HostTooltip {
 
     private static Constructor<?> findConstructor() {
         try {
-            Class<?> type = ElementReader.class.getMethod("getTooltip", Object.class, Object.class, boolean.class).getReturnType();
+            // 仅在显示域名提示时解析当前地图实际使用的提示框类型。
+            Class<?> reader = Class.forName("xaero.map.element.render.ElementReader");
+            Class<?> type = reader.getMethod("getTooltip", Object.class, Object.class, boolean.class).getReturnType();
             return type.getConstructor(Text.class);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("无法读取 Xaero 地图的提示框类型", e);

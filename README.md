@@ -11,7 +11,7 @@
 <h1 align="center">Areas Hint</h1>
 
 <p align="center">
-  <img alt="Minecraft build targets" src="https://img.shields.io/badge/Minecraft-1.20.1%20%7C%201.20.2%20%7C%201.20.4%20%7C%201.20.6%20%7C%201.21.1%20%7C%201.21.2%20%7C%201.21.3%20%7C%201.21.4%20%7C%201.21.5%20%7C%201.21.8%20%7C%201.21.9%20%7C%201.21.10%20%7C%201.21.11%20%7C%2026.1.2%20%7C%2026.2%20%7C%2026.3-3C8527?style=flat-square">
+  <img alt="Minecraft build targets" src="https://img.shields.io/badge/Minecraft-1.20.1%20%7C%201.20.2%20%7C%201.20.4%20%7C%201.20.6%20%7C%201.21.1%20%7C%201.21.3%20%7C%201.21.4%20%7C%201.21.5%20%7C%201.21.8%20%7C%201.21.10%20%7C%201.21.11%20%7C%2026.1.2%20%7C%2026.2%20%7C%2026.3-3C8527?style=flat-square">
   <img alt="Fabric / NeoForge" src="https://img.shields.io/badge/Loader-Fabric%20%2F%20NeoForge-DBD0B4?style=flat-square">
   <img alt="Java" src="https://img.shields.io/badge/Java-17%20%2F%2021-ED8B00?style=flat-square&logo=openjdk&logoColor=white">
   <img alt="Source version" src="https://img.shields.io/badge/Mod-4.8.9-8A2BE2?style=flat-square">
@@ -87,26 +87,24 @@ The client detects areas for title display using synchronized data. The server m
 
 These are the targets currently enabled in `settings.gradle`, with dependencies from `gradle.properties`. This table describes the source build configuration; it does not imply that every target has been published or verified in-game. Check the Minecraft version on the individual Modrinth download before installing.
 
-| Minecraft build target | Minimum Java | Minimum Fabric Loader | Fabric API used by the build |
-|---|---|---|---|
-| `1.20.1` | `17` | `0.16.14` | `0.92.12+1.20.1` |
-| `1.20.2` | `17` | `0.19.5` | `0.91.6+1.20.2` |
-| `1.20.4` (development baseline) | `17` | `0.16.14` | `0.97.2+1.20.4` |
-| `1.20.6` | `21` | `0.16.14` | `0.100.8+1.20.6` |
-| `1.21.1` | `21` | `0.16.14` | `0.116.17+1.21.1` |
-| `1.21.2` | `21` | `0.19.5` | `0.106.1+1.21.2` |
-| `1.21.3` | `21` | `0.19.5` | `0.114.1+1.21.3` |
-| `1.21.4` | `21` | `0.19.5` | `0.119.4+1.21.4` |
-| `1.21.5` | `21` | `0.19.5` | `0.128.2+1.21.5` |
-| `1.21.8` | `21` | `0.19.5` | `0.136.1+1.21.8` |
-| `1.21.9` | `21` | `0.19.5` | `0.134.1+1.21.9` |
-| `1.21.10` | `21` | `0.19.5` | `0.138.4+1.21.10` |
-| `1.21.11` | `21` | `0.19.5` | `0.141.6+1.21.11` |
-| `26.1.2` | `25` | `0.19.5` | `0.155.3+26.1.2` |
-| `26.2` | `25` | `0.19.5` | `0.161.0+26.2` |
-| `26.3` | `25` | `0.19.5` | `0.166.2+26.3` |
+| Supported Minecraft releases | JAR filename version | Minimum Java | Minimum Fabric Loader | Fabric API used by the build |
+|---|---|---|---|---|
+| 1.20–1.20.1 | `1.20.1` | `17` | `0.16.14` | `0.92.12+1.20.1` |
+| 1.20.2 | `1.20.2` | `17` | `0.19.5` | `0.91.6+1.20.2` |
+| 1.20.3–1.20.4 | `1.20.4` (development baseline) | `17` | `0.16.14` | `0.97.2+1.20.4` |
+| 1.20.5–1.20.6 | `1.20.6` | `21` | `0.16.14` | `0.100.8+1.20.6` |
+| 1.21–1.21.1 | `1.21.1` | `21` | `0.16.14` | `0.116.17+1.21.1` |
+| 1.21.2–1.21.3 | `1.21.3` | `21` | `0.19.5` | `0.114.1+1.21.3` |
+| 1.21.4 | `1.21.4` | `21` | `0.19.5` | `0.119.4+1.21.4` |
+| 1.21.5 | `1.21.5` | `21` | `0.19.5` | `0.128.2+1.21.5` |
+| 1.21.6–1.21.8 | `1.21.8` | `21` | `0.19.5` | `0.136.1+1.21.8` |
+| 1.21.9–1.21.10 | `1.21.10` | `21` | `0.19.5` | `0.138.4+1.21.10` |
+| 1.21.11 | `1.21.11` | `21` | `0.19.5` | `0.141.6+1.21.11` |
+| 26.1–26.1.2 | `26.1.2` | `25` | `0.19.5` | `0.155.3+26.1.2` |
+| 26.2 | `26.2` | `25` | `0.19.5` | `0.161.0+26.2` |
+| 26.3 | `26.3` | `25` | `0.19.5` | `0.166.2+26.3` |
 
-Each Fabric JAR targets one Minecraft version and requires its matching Fabric API. All sixteen targets pass the build and automated tests (3,270 tests across the targets). Builds from `1.21.5` use version-specific GPU rendering backends; in-game rendering and multiplayer verification are still pending.
+Use the same Fabric JAR for every game version in a row. Install Fabric API for the actual game version. For example, Minecraft 1.20.5 uses the 1.20.6 mod JAR with Fabric API for 1.20.5. For 26.1, use 0.145.1+26.1 or a compatible later release.
 
 LuckPerms, BlueMap, Mod Menu, Xaero's Minimap, Xaero's World Map, and VulkanMod are optional. See [Optional integrations](#compatibility) for their roles and the Xaero compatibility baselines.
 

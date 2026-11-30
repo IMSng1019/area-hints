@@ -37,9 +37,9 @@
 	],
 	"depends": {
 		"fabricloader": ">=${fabricloader_version}",
-		"minecraft": "${minecraft_range}",
+		"minecraft": ["${minecraft_range}"],
 		"java": ">=${java_version}",
-		"fabric-api": "*"
+		"fabric-api": "${fabric_api_range}"
 	},
 	"suggests": {
 		"sodium": "*",

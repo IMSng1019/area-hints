@@ -173,7 +173,7 @@ dependencies {
 
 // ===== 产物元数据按版本解析（阶段 1 Task 3）=====
 // minecraft 依赖范围默认收紧到当前节点版本；如需放宽，在 gradle.properties 写 deps.<版本>.mc_depends
-def minecraftRange = (project.findProperty("deps.${mcVersion}.mc_depends") ?: "~${mcVersionDep}").toString()
+def minecraftRange = (project.findProperty("deps.${mcVersion}.mc_depends") ?: mcVersionDep).toString()
 // Xaero 的 suggests 精确版本号取坐标里 _Fabric_ 之前的部分；该版本无坐标时标记 __DROP__，产物里整行删除
 def xaeroSuggest = { String name ->
 	def raw = thirdPartyProp(name)
@@ -193,7 +193,8 @@ processResources {
 
 	filesMatching("fabric.mod.json") {
 		expand "version": inputs.properties.version,
-			"minecraft_range": minecraftRange,
+			"minecraft_range": minecraftRange.replace(',', '","'),
+			"fabric_api_range": "*",
 			"fabricloader_version": loaderDep,
 			"java_version": javaDep,
 			"xaero_minimap": xaeroMinimapSuggest,
@@ -213,8 +214,8 @@ processResources {
 }
 
 tasks.named('processClientResources') {
-	// 1.21.9 的 Fabric 尚无世界渲染事件，只为此节点注册对应的原版注入桥接。
-	def extraClientMixins = mcVersion == '1.21.9' ? ['WorldRenderer1219Mixin'] : []
+	// 1.21.9 与 1.21.10 共用同一组原版渲染注入点。
+	def extraClientMixins = mcVersion == '1.21.10' ? ['WorldRenderer1219Mixin'] : []
 	inputs.property 'extraClientMixins', extraClientMixins
 	doLast {
 		if (!extraClientMixins.isEmpty()) {

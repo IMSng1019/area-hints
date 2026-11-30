@@ -1,10 +1,9 @@
-// 1.21.10 世界地图 1.40.2 使用 ElementReader 与 XaeroLib 提示框，保留多边形命中和右键语义。
-
 package areahint.xaero.worldmap;
 
 import areahint.i18n.I18nManager;
 import areahint.management.client.AreaManagementClient;
 import areahint.xaero.AreaOverlayColorResolver;
+import areahint.xaero.HostTooltip;
 import areahint.xaero.AreaOverlayRepository;
 import areahint.xaero.AreaOverlayRepository.OverlayArea;
 import net.minecraft.client.MinecraftClient;
@@ -12,7 +11,6 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
 import xaero.map.element.render.ElementReader;
 import xaero.map.element.render.ElementRenderLocation;
-import xaero.lib.client.gui.widget.Tooltip;
 import xaero.map.gui.GuiMap;
 import xaero.map.gui.IRightClickableElement;
 import xaero.map.gui.dropdown.rightclick.RightClickOption;
@@ -21,7 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.StringJoiner;
 
-final class AreaWorldMapReader extends ElementReader<OverlayArea, AreaWorldMapRenderContext, AreaWorldMapRenderer> {
+final class AreaWorldMapReader extends ElementReader<OverlayArea, AreaWorldMapRenderContext, AreaWorldMapRenderer>
+        implements HostTooltip.Reader<OverlayArea, AreaWorldMapRenderContext> {
     private final AreaWorldMapRenderContext context;
     // 上一次右键菜单是否交还了 Xaero 原版地图菜单，标题底色需要跟随同一个来源
     private boolean originalRightClickMenu;
@@ -209,7 +208,7 @@ final class AreaWorldMapReader extends ElementReader<OverlayArea, AreaWorldMapRe
     }
 
     @Override
-    public Tooltip getTooltip(OverlayArea area, AreaWorldMapRenderContext context, boolean overMenu) {
+    public Object createTooltip(OverlayArea area, AreaWorldMapRenderContext context, boolean overMenu) {
         StringJoiner signatures = new StringJoiner(", ");
         for (String signature : area.signatures()) {
             signatures.add(signature);
@@ -225,7 +224,7 @@ final class AreaWorldMapReader extends ElementReader<OverlayArea, AreaWorldMapRe
             I18nManager.translate("xaero.areahint.tooltip.color", area.color())
         );
         // Xaero 按空格分词来识别换行，单独嵌入的换行符会被当成普通字形画成方框，因此两侧必须带空格
-        return new Tooltip(Text.literal(String.join(" \n ", lines)));
+        return HostTooltip.create(Text.literal(String.join(" \n ", lines)));
     }
 
     private static String formatAltitude(OverlayArea area) {

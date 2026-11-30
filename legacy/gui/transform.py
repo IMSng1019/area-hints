@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+from gui import gui116
+
 
 HELPER = "areahint.gui.legacy."
 CONTEXT = r"\b(context|drawContext)"
@@ -79,16 +81,22 @@ def apply(root: Path, version: str):
             updated = updated.replace("getNarratedTitle().getString()", "reason.getString()")
             # 旧版窗口缩放时重新调用 init，下载按钮随原版控件一起重建。
             updated = re.sub(r'\s*@Inject\(method = "initTabNavigation".*?\n    \}', "", updated, flags=re.S)
+        if numbers == (1, 16, 5):
+            updated = gui116.adapt(updated, path.name)
         if updated != source:
             path.write_text(updated, encoding="utf-8")
 
     destination = java / "areahint/gui/legacy"
     destination.mkdir(parents=True, exist_ok=True)
     templates = ["LegacyGui.java"]
+    if numbers == (1, 16, 5):
+        templates.append("LegacyListScreen.java")
     if numbers < (1, 19, 3):
         templates.extend(["LegacyButtonBuilder.java", "LegacyTextField.java"])
     for template in templates:
         content = Path(__file__).with_name(template).read_text(encoding="utf-8")
         if numbers < (1, 19, 3):
             content = content.replace("::getPositionTexProgram", "::getPositionTexShader")
+        if numbers == (1, 16, 5) and template == "LegacyGui.java":
+            content = gui116.gui_template(content)
         (destination / template).write_text(content, encoding="utf-8")

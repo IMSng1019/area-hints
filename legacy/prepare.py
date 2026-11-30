@@ -23,6 +23,9 @@ def main(baseline: Path, output: Path, version: str):
     client.apply(output, version)
     gui.apply(output, version)
     shared.apply(output, version)
+    if version == "1.16.5":
+        from client import render116
+        render116.apply(output)
 
 
 if __name__ == "__main__":

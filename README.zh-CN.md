@@ -11,7 +11,7 @@
 <h1 align="center">Areas Hint 域名模组</h1>
 
 <p align="center">
-  <img alt="Minecraft 构建目标" src="https://img.shields.io/badge/Minecraft-1.18%E2%80%931.21.11%20%7C%2026.1%E2%80%9326.3-3C8527?style=flat-square">
+  <img alt="Minecraft 构建目标" src="https://img.shields.io/badge/Minecraft-1.16.5%20%7C%201.18%E2%80%931.21.11%20%7C%2026.1%E2%80%9326.3-3C8527?style=flat-square">
   <img alt="Fabric / NeoForge" src="https://img.shields.io/badge/Loader-Fabric%20%2F%20NeoForge-DBD0B4?style=flat-square">
   <img alt="Java" src="https://img.shields.io/badge/Java-17%20%2F%2021-ED8B00?style=flat-square&logo=openjdk&logoColor=white">
   <img alt="源码版本" src="https://img.shields.io/badge/Mod-4.8.9-8A2BE2?style=flat-square">
@@ -156,6 +156,7 @@ Areas Hint 是一个适用于 **Minecraft Fabric** 和 **NeoForge** 的区域提
 
 | 可安装的 Minecraft 正式版 | JAR 文件名版本 | Java 最低版本 | Fabric Loader 最低版本 | 构建使用的 Fabric API |
 |---|---|---|---|---|
+| 1.16.5 | `1.16.5` | `17` | `0.19.5` | `0.42.0+1.16` |
 | 1.18–1.18.1 | `1.18.1` | `17` | `0.19.5` | `0.46.6+1.18` |
 | 1.18.2 | `1.18.2` | `17` | `0.19.5` | `0.77.0+1.18.2` |
 | 1.19 | `1.19` | `17` | `0.19.5` | `0.58.0+1.19` |
@@ -176,6 +177,8 @@ Areas Hint 是一个适用于 **Minecraft Fabric** 和 **NeoForge** 的区域提
 | 26.1–26.1.2 | `26.1.2` | `25` | `0.19.5` | `0.155.3+26.1.2` |
 | 26.2 | `26.2` | `25` | `0.19.5` | `0.161.0+26.2` |
 | 26.3 | `26.3` | `25` | `0.19.5` | `0.166.2+26.3` |
+
+使用 Minecraft 1.16.5 时，请在启动器中为该实例选择 Java 17。独立服务端也使用 Java 17 启动。
 
 同一行的游戏版本使用同一个 Fabric JAR，并安装适合实际游戏版本的 Fabric API。例：Minecraft 1.20.5 使用文件名带 1.20.6 的模组和 1.20.5 的 Fabric API；26.1 使用 0.145.1+26.1 或兼容更新版。
 
@@ -1249,6 +1252,7 @@ Xaero 联动按实际接口检查，不再要求模组版本号完全相同；�
 
 | Minecraft | Xaero's Minimap | Xaero's World Map |
 |---|---|---|
+| `1.16.5` | `25.2.0` | `1.39.2` |
 | `1.18.2`, `1.19.2` | `25.3.2` | `1.39.2` |
 | `1.19` | `22.12.0` | `1.26.1` |
 | `1.19.3` | `23.9.3` | `1.37.8` |
@@ -1284,7 +1288,7 @@ Minecraft `1.21.2` 保留域名核心功能与独立可视化编辑器，暂不�
 
 ### 常用开发命令
 
-1.18 和 1.19 系列构建使用 Python 3.8 及以上版本转换共用的 1.20.1 源码。例如，运行 `./gradlew :1.19.2:build` 即可生成 1.19.1 和 1.19.2 共用的 JAR。可用 `-Ppython=解释器路径` 指定 Python。
+1.16.5、1.18 和 1.19 系列构建使用 Python 3.8 及以上版本转换共用的 1.20.1 源码。运行 `./gradlew :1.16.5:build` 即可构建 1.16.5 的 JAR。可用 `-Ppython=解释器路径` 指定 Python。
 
 从仓库根目录使用 Gradle Wrapper。构建全部目标时使用 **JDK 25**；`settings.gradle` 决定参与构建的版本，`stonecutter.gradle` 当前活跃版本仍为 `1.20.4`。`modern` 源码分支使用 Minecraft 官方名称和独立的 no-remap 构建脚本。
 

@@ -30,7 +30,7 @@ def resolveMcVersion = {
 	return project.findProperty('minecraft_version').toString()
 }
 def mcVersion = resolveMcVersion()
-def legacyFabric = mcVersion.startsWith('1.18') || mcVersion.startsWith('1.19')
+def legacyFabric = mcVersion == '1.16.5' || mcVersion.startsWith('1.18') || mcVersion.startsWith('1.19')
 
 // 每版本参数优先读 deps.<mcVersion>.<name>，缺失时回退到旧的扁平键，避免本阶段破坏原构建
 def versionedProp = { String name, String legacyKey ->
@@ -105,12 +105,17 @@ repositories {
 }
 
 loom {
-	splitEnvironmentSourceSets()
+	// 1.16.5 的服务端尚未分包，Loom 只能使用合并后的游戏 JAR。
+	if (mcVersion != '1.16.5') {
+		splitEnvironmentSourceSets()
+	}
 
 	mods {
 		"areas-hint" {
 			sourceSet sourceSets.main
-			sourceSet sourceSets.client
+			if (mcVersion != '1.16.5') {
+				sourceSet sourceSets.client
+			}
 		}
 	}
 
@@ -226,7 +231,7 @@ processResources {
 	}
 }
 
-tasks.named('processClientResources') {
+tasks.matching { it.name == 'processClientResources' }.configureEach {
 	// 1.21.9 与 1.21.10 共用同一组原版渲染注入点。
 	def extraClientMixins = mcVersion == '1.21.10' ? ['WorldRenderer1219Mixin'] : []
 	inputs.property 'extraClientMixins', extraClientMixins

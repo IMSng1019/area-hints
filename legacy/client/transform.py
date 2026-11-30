@@ -78,7 +78,7 @@ def apply(root: Path, version: str):
     if numbers < (1, 19, 3):
         install_chat(root, numbers)
         mixin_names += ["LegacyReceiveChatMixin", "LegacySendChatMixin"]
-    has_map_bridge = numbers >= (1, 18, 2)
+    has_map_bridge = numbers == (1, 16, 5) or numbers >= (1, 18, 2)
     if not has_map_bridge:
         # 这些版本的旧地图没有本分支所用的覆盖层接口，编辑器继续使用坐标网格。
         for folder in ("minimap", "worldmap"):
@@ -117,7 +117,12 @@ def apply(root: Path, version: str):
             source = source.replace("net.minecraft.registry.tag.BlockTags", "net.minecraft.tag.BlockTags")
         if numbers < (1, 19):
             source = source.replace("client.world.getDimensionKey()", "client.world.getRegistryKey()")
+        if numbers == (1, 16, 5) and path.name == "BoundaryTerrainSource.java":
+            # 旧世界的最低方块坐标固定为零，保留对已加载区块的地表采样。
+            source = source.replace("world.getBottomY()", "0")
         if path.name == "XaeroCompatImpl1201.java":
+            if numbers == (1, 16, 5):
+                source = source.replace("25.3.2", "25.2.0")
             if numbers == (1, 19):
                 source = source.replace("25.3.2", "22.12.0").replace("1.39.2", "1.26.1")
             if numbers == (1, 19, 3):

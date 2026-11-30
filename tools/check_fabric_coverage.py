@@ -8,6 +8,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASES = {
+    "1.16.5",
     "1.18", "1.18.1", "1.18.2",
     "1.19", *(f"1.19.{patch}" for patch in range(1, 5)),
     "1.20", *(f"1.20.{patch}" for patch in range(1, 7)),
@@ -18,7 +19,7 @@ RELEASES = {
 
 def release_jars():
     props = dict(re.findall(r"^([^#\s=]+)=(.*)$", (ROOT / "gradle.properties").read_text("utf-8"), re.M))
-    for config in sorted((ROOT / "versions").glob("1.1[89]*/gradle.properties")):
+    for config in sorted((ROOT / "versions").glob("*/gradle.properties")):
         props.update(re.findall(r"^(deps\.[^=]+)=(.*)$", config.read_text("utf-8"), re.M))
     for key, game in props.items():
         if key == f"deps.{game}.minecraft":

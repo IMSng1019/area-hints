@@ -11,7 +11,7 @@
 <h1 align="center">Areas Hint</h1>
 
 <p align="center">
-  <img alt="Minecraft build targets" src="https://img.shields.io/badge/Minecraft-1.18%E2%80%931.21.11%20%7C%2026.1%E2%80%9326.3-3C8527?style=flat-square">
+  <img alt="Minecraft build targets" src="https://img.shields.io/badge/Minecraft-1.16.5%20%7C%201.18%E2%80%931.21.11%20%7C%2026.1%E2%80%9326.3-3C8527?style=flat-square">
   <img alt="Fabric / NeoForge" src="https://img.shields.io/badge/Loader-Fabric%20%2F%20NeoForge-DBD0B4?style=flat-square">
   <img alt="Java" src="https://img.shields.io/badge/Java-17%20%2F%2021-ED8B00?style=flat-square&logo=openjdk&logoColor=white">
   <img alt="Source version" src="https://img.shields.io/badge/Mod-4.8.9-8A2BE2?style=flat-square">
@@ -89,6 +89,7 @@ These are the targets currently enabled in `settings.gradle`, with dependencies 
 
 | Supported Minecraft releases | JAR filename version | Minimum Java | Minimum Fabric Loader | Fabric API used by the build |
 |---|---|---|---|---|
+| 1.16.5 | `1.16.5` | `17` | `0.19.5` | `0.42.0+1.16` |
 | 1.18–1.18.1 | `1.18.1` | `17` | `0.19.5` | `0.46.6+1.18` |
 | 1.18.2 | `1.18.2` | `17` | `0.19.5` | `0.77.0+1.18.2` |
 | 1.19 | `1.19` | `17` | `0.19.5` | `0.58.0+1.19` |
@@ -109,6 +110,8 @@ These are the targets currently enabled in `settings.gradle`, with dependencies 
 | 26.1–26.1.2 | `26.1.2` | `25` | `0.19.5` | `0.155.3+26.1.2` |
 | 26.2 | `26.2` | `25` | `0.19.5` | `0.161.0+26.2` |
 | 26.3 | `26.3` | `25` | `0.19.5` | `0.166.2+26.3` |
+
+For Minecraft 1.16.5, select Java 17 in the launcher and use Java 17 to start a dedicated server.
 
 Use the same Fabric JAR for every game version in a row. Install Fabric API for the actual game version. For example, Minecraft 1.20.5 uses the 1.20.6 mod JAR with Fabric API for 1.20.5. For 26.1, use 0.145.1+26.1 or a compatible later release.
 
@@ -839,6 +842,7 @@ Xaero integrations check the installed interfaces instead of requiring an exact 
 
 | Minecraft | Xaero's Minimap | Xaero's World Map |
 |---|---|---|
+| `1.16.5` | `25.2.0` | `1.39.2` |
 | `1.18.2`, `1.19.2` | `25.3.2` | `1.39.2` |
 | `1.19` | `22.12.0` | `1.26.1` |
 | `1.19.3` | `23.9.3` | `1.37.8` |
@@ -870,7 +874,7 @@ Minecraft `1.21.2` runs the core area features and standalone editor without Xae
 
 ## Build and development
 
-The 1.18 and 1.19 builds use Python 3.8+ to adapt the shared 1.20.1 sources. Run `./gradlew :1.19.2:build` to build the JAR for 1.19.1 and 1.19.2. Set `-Ppython=/path/to/python` to select a Python interpreter.
+The 1.16.5, 1.18 and 1.19 builds use Python 3.8+ to adapt the shared 1.20.1 sources. Run `./gradlew :1.19.2:build` to build the JAR for 1.19.1 and 1.19.2. Set `-Ppython=/path/to/python` to select a Python interpreter.
 
 Run the Gradle Wrapper from the repository root. Use **JDK 25** to build all enabled targets. `settings.gradle` selects the build targets, while `stonecutter.gradle` keeps `1.20.4` as the active development version. The `modern` source branch uses official Minecraft names and a separate no-remap build script.
 

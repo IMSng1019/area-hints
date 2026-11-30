@@ -14,6 +14,7 @@ def prepare = tasks.register('prepareLegacySources', Exec) {
 	commandLine python, '-B', new File(legacyTools, 'prepare.py'), baseline, generated.get().asFile, project.name
 }
 sourceSets.each { sourceSet ->
-	sourceSet.java.setSrcDirs([prepare.map { generated.get().dir("${sourceSet.name}/java") }])
-	sourceSet.resources.setSrcDirs([prepare.map { generated.get().dir("${sourceSet.name}/resources") }])
+	def sides = project.name == '1.16.5' && sourceSet.name == 'main' ? ['main', 'client'] : [sourceSet.name]
+	sourceSet.java.setSrcDirs(sides.collect { side -> prepare.map { generated.get().dir("${side}/java") } })
+	sourceSet.resources.setSrcDirs(sides.collect { side -> prepare.map { generated.get().dir("${side}/resources") } })
 }

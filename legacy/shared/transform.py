@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import re
 import shutil
+from shared import classic116
 
 
 LEGACY_SOURCE = "areahint.util.LegacyCommandSource"
@@ -51,6 +52,8 @@ def adapt(source, name, server, version):
             source = source.replace("source.getWorld().getDimensionKey()", "source.getWorld().getRegistryKey()")
             if name == "RenameAreaCommand.java":
                 source = re.sub(r"(player\.sendMessage\([^\n]*?)\);", r"\1, false);", source)
+    if version == (1, 16, 5):
+        source = classic116.adapt(source, name, server)
     return source
 
 
@@ -65,6 +68,9 @@ def apply(root: Path, version: str):
     if target < (1, 19, 1):
         shutil.copyfile(Path(__file__).with_name("LegacyCommandSource.java"),
                         root / "main/java/areahint/util/LegacyCommandSource.java")
+    if target == (1, 16, 5):
+        shutil.copyfile(Path(__file__).with_name("LegacyJson.java"),
+                        root / "main/java/areahint/util/LegacyJson.java")
     if target < (1, 18, 2):
         # 1.18/1.18.1 的玩家发行包不含 datagen，模组的空生成器也无需注册。
         (root / "client/java/areahint/AreashintDataGenerator.java").unlink()

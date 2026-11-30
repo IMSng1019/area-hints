@@ -1,0 +1,16 @@
+// GitHub 托管运行器共用出口，使用 Google 的 Maven Central 镜像避免依赖下载触发限流。
+def mirrorCentral = { repositories ->
+    repositories.withType(MavenArtifactRepository).configureEach { repo ->
+        if (repo.url?.host == 'repo.maven.apache.org') {
+            repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+        }
+    }
+}
+
+// Loom 的插件依赖在项目配置前解析，模组依赖则在各版本项目内解析。
+gradle.beforeSettings { settings ->
+    mirrorCentral(settings.pluginManagement.repositories)
+}
+gradle.beforeProject { project ->
+    mirrorCentral(project.repositories)
+}

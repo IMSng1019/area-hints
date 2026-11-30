@@ -1,0 +1,6 @@
+{
+    "pack": {
+        "description": "Area Hints",
+        "pack_format": ${packFormat}${packBounds}
+    }
+}

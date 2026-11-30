@@ -121,7 +121,7 @@ LuckPerms, BlueMap, Mod Menu, Xaero's Minimap, Xaero's World Map, and VulkanMod 
 
 ## Installation
 
-**Forge 1.20.4** uses Java 17 and Forge 49.2.13. Place `area-hints-forge-1.20.4-4.8.9.jar` in the client and server `mods` folders for full functionality. Existing 1.20.4 area JSON files and world folders use the same format.
+**Forge** supports the Minecraft releases with official Forge builds from 1.20 through 26.3. Install one JAR in the client and server `mods` folders. For example, Minecraft 1.21.6, 1.21.7 and 1.21.8 use `area-hints-forge-1.21.8-4.8.9.jar`. The game version in the JAR filename follows the [Forge installation table](README.zh-CN.md#forge-安装).
 
 **NeoForge** uses the same area JSON format, world folders and translations as the corresponding Fabric version. Place the matching NeoForge JAR in the client and server `mods` folders. Some Minecraft patches share a JAR. For example, use `area-hints-neoforge-1.21.8-4.8.9.jar` on Minecraft 1.21.6, 1.21.7 and 1.21.8. See the [NeoForge version table](README.zh-CN.md#neoforge-安装).
 
@@ -884,8 +884,11 @@ Run the Gradle Wrapper from the repository root. Use **JDK 25** to build all ena
 # Build all Fabric targets
 ./gradlew build --no-parallel
 
-# Build Forge for Minecraft 1.20.4
+# Build a Forge target
+./gradlew -p forge/early '-PtargetMc=1.20.1' build
 ./gradlew -p forge/1.20.4 build
+./gradlew -p forge/modern '-PtargetMc=1.21.8' build
+./gradlew -p forge/next '-Pminecraft=26.3' build
 
 # Build a NeoForge target
 ./gradlew -p neoforge/1.20.4 build

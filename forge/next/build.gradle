@@ -1,0 +1,150 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '7.0.41'
+}
+
+def forgeMinecraft = extensions.getByName('minecraft')
+def mc = providers.gradleProperty('minecraft').getOrElse('26.3')
+def builds = ['26.1': '62.0.9', '26.1.1': '63.0.2', '26.1.2': '64.1.5', '26.2': '65.1.5', '26.3': '66.1.9']
+if (!builds.containsKey(mc)) throw new GradleException("没有对应的 Forge 版本 ${mc}")
+def repo = file('../..')
+def props = new Properties()
+new File(repo, 'gradle.properties').withInputStream { props.load(it) }
+version = props.mod_version
+group = props.maven_group
+base.archivesName = "${props.archives_base_name}-forge-${mc}"
+layout.buildDirectory.set(file("build/${mc}"))
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+repositories {
+    forgeMinecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+    maven { url = 'https://repo.bluecolored.de/releases'; content { includeGroup 'de.bluecolored' } }
+    maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
+}
+
+def nodeVersion = mc.startsWith('26.1') ? '26.1.2' : mc
+dependencies {
+    implementation forgeMinecraft.dependency("net.minecraftforge:forge:${mc}-${builds[mc]}")
+    compileOnly props["deps.${nodeVersion}.luckperms"]
+    compileOnly props["deps.${nodeVersion}.bluemap"]
+    testImplementation platform('org.junit:junit-bom:5.12.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+test { useJUnitPlatform() }
+
+configurations { xaeroMap { transitive = false } }
+dependencies {
+    compileOnly "maven.modrinth:xaeros-minimap:${props["deps.${nodeVersion}.xaero_minimap"].replace('fabric-', 'forge-')}"
+    def worldMap = "maven.modrinth:xaeros-world-map:${props["deps.${nodeVersion}.xaero_world_map"].replace('fabric-', 'forge-')}"
+    compileOnly worldMap
+    xaeroMap worldMap
+    compileOnly files(provider { zipTree(configurations.xaeroMap.singleFile).matching { include 'META-INF/jarjar/*xaerolib*.jar' }.singleFile })
+}
+def node = new File(repo, "modern/versions/${nodeVersion}")
+def shared = new File(node, 'build/generated/stonecutter')
+def generate = tasks.register('generateSharedSources', GradleBuild) {
+    dir = repo
+    tasks = ['stonecutterGenerate', 'stonecutterGenerateClient', 'stonecutterGenerateTest'].collect { ":modern:${nodeVersion}:${it}".toString() }
+    startParameter.configureOnDemand = true
+}
+def platformTypes = [
+    'net.fabricmc.api.ModInitializer': 'areahint.forge.ModInitializer',
+    'net.fabricmc.api.ClientModInitializer': 'areahint.forge.ClientModInitializer',
+    'net.fabricmc.loader.api.FabricLoader': 'areahint.platform.ModPlatform',
+    'net.fabricmc.loader.api.ModContainer': 'net.minecraftforge.fml.ModContainer',
+    'modContainer.get().findPath(RESOURCE_LANG_DIR)': 'java.util.Optional.ofNullable(modContainer.get().getModInfo().getOwningFile().getFile().findResource(RESOURCE_LANG_DIR))',
+    'RenderPipelines.register(': 'areahint.forge.mixin.RenderPipelinesInvoker.areasHintRegister(',
+    'FabricLoader.getInstance().getGameDir()': 'ModPlatform.gameDir()',
+    'FabricLoader.getInstance().isModLoaded': 'ModPlatform.isModLoaded',
+    'FabricLoader.getInstance().getModContainer': 'ModPlatform.container',
+    'FabricLoader loader = FabricLoader.getInstance();': '',
+    'loader.isModLoaded': 'ModPlatform.isModLoaded',
+    'loader.getModContainer': 'ModPlatform.container',
+    'container.getMetadata().getVersion().getFriendlyString()': 'container.getModInfo().getVersion().toString()'
+]
+['client.event.lifecycle.v1.ClientTickEvents','client.message.v1.ClientReceiveMessageEvents','client.message.v1.ClientSendMessageEvents',
+ 'client.networking.v1.ClientPlayConnectionEvents','client.keymapping.v1.KeyMappingHelper','client.screen.v1.ScreenEvents',
+ 'client.screen.v1.ScreenMouseEvents','client.screen.v1.ScreenKeyboardEvents'].each {
+    platformTypes["net.fabricmc.fabric.api.${it}".toString()] = "areahint.forge.client.${it.tokenize('.').last()}".toString()
+}
+['event.lifecycle.v1.ServerTickEvents','event.lifecycle.v1.ServerLifecycleEvents','networking.v1.ServerPlayConnectionEvents',
+ 'entity.event.v1.ServerPlayerEvents','entity.event.v1.ServerEntityLevelChangeEvents','command.v2.CommandRegistrationCallback'].each {
+    platformTypes["net.fabricmc.fabric.api.${it}".toString()] = "areahint.forge.ServerEvents.${it.tokenize('.').last()}".toString()
+}
+
+def sources = tasks.register('prepareForgeSources', Sync) {
+    dependsOn generate
+    into layout.buildDirectory.dir('generated/sources/main')
+    from('src/main/java') {
+        filteringCharset = 'UTF-8'
+        filter { String line ->
+            if (!mc.startsWith('26.1')) {
+                line = line.replace('net.minecraft.client.renderer.LevelRenderer;', 'net.minecraft.client.renderer.extract.LevelExtractor;')
+                    .replace('@Mixin(LevelRenderer.class)', '@Mixin(LevelExtractor.class)').replace('"extractLevel"', '"extract"')
+                line = line.replace('AddGuiOverlayLayersEvent.BUS.addListener(', 'net.minecraftforge.event.GameShuttingDownEvent.BUS.addListener(event -> BufferCompat.closeCpuBuffers());\n        AddGuiOverlayLayersEvent.BUS.addListener(')
+            }
+            if (mc == '26.3') return line.replace('com.mojang.blaze3d.pipeline.RenderPipeline','com.mojang.renderpearl.api.pipeline.RenderPipeline')
+                    .replace('extracts(LevelTargetBundle targets, FramePass pass)', 'extracts(LevelTargetBundle targets, FramePass pass, LevelRenderState state)')
+            return line
+        }
+    }
+
+    from(new File(repo, 'neoforge/modern/src/main/java')) {
+        include '**/KeyMappingHelper.java','**/ClientCommandMixin.java','**/LuckPermsCompat.java','**/ModHandshake.java','**/ModPlatform.java'
+        eachFile { it.path = it.path.replace('areahint/neoforge/', 'areahint/forge/') }
+        filteringCharset = 'UTF-8'
+        filter { String line -> line.replace('net.neoforged.neoforge.', 'net.minecraftforge.')
+                .replace('net.neoforged.', 'net.minecraftforge.').replace('areahint.neoforge', 'areahint.forge')
+                .replace('AreasHintNeoForge', 'AreasHintForge').replace('ModList.get().', 'ModList.') }
+    }
+    from('../../neoforge/1.20.4/src/main/java') {
+        eachFile { it.path = it.path.replace('areahint/neoforge/', 'areahint/forge/') }
+        filteringCharset = 'UTF-8'
+        filter { String line -> line.replace('areahint.neoforge','areahint.forge') }
+        include '**/ModInitializer.java','**/ClientModInitializer.java','**/Registration.java'
+    }
+    from([new File(node,'src/main/java'), new File(node,'src/client/java'),new File(shared,'main/java'),new File(shared,'client/java')]) {
+        exclude '**/modmenu/**','**/AreashintDataGenerator.java','**/RecolorClientCommand.java',
+                '**/AreahintPayloadTypes.java','**/AreahintPayload.java'
+        filteringCharset = 'UTF-8'
+        filter { String line ->
+            platformTypes.each { original, replacement -> line = line.replace(original, replacement) }
+            return line
+        }
+    }
+    inputs.property('targetMinecraft', mc)
+    inputs.property('platformTypes', platformTypes)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+sourceSets.main.java.setSrcDirs([sources])
+sourceSets.main.resources.srcDirs(new File(repo, 'src/main/resources'), new File(repo, 'src/client/resources'))
+sourceSets.main.resources.exclude 'fabric.mod.json'
+sourceSets.test.java.setSrcDirs([new File(node,'src/test/java'),new File(shared,'test/java')])
+sourceSets.test.resources.srcDir(new File(repo,'src/test/resources'))
+processResources {
+    def patch = mc.startsWith('26.1')
+    def values = [modVersion:project.version, mcRange:patch ? '[26.1,26.1.2]' : "[${mc}]",
+            loaderRange:patch ? '[62,65)' : "[${builds[mc].tokenize('.')[0]},${builds[mc].tokenize('.')[0].toInteger()+1})",
+            forgeMinimum:patch ? '62.0.9' : builds[mc]]
+    // 同一包同时提供资源和数据，因此范围包含 Mojang 的两种格式号。
+    values.resourceFormat = patch ? 84 : (mc == '26.2' ? 88 : 97)
+    values.dataFormat = patch ? 101 : (mc == '26.2' ? 107 : 121)
+    inputs.properties(values)
+    filesMatching('META-INF/mods.toml') { expand(values) }
+    filesMatching('pack.mcmeta') { expand(values) }
+    filesMatching(['areas-hint.mixins.json','areas-hint.client.mixins.json']) {
+        filter { String line -> line == '{' ? line + '\n    "minVersion": "0.8",' : line }
+    }
+    filesMatching('*.mixins.json') { filter { String line -> line.replace('JAVA_17','JAVA_25') } }
+}
+jar {
+    from(new File(repo,'LICENSE'))
+    manifest.attributes('MixinConfigs':'areas-hint.mixins.json,areas-hint.client.mixins.json,areas-hint.forge-client.mixins.json')
+}

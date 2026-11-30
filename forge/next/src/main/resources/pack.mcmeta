@@ -1,0 +1,7 @@
+{
+  "pack": {
+    "description": "Area Hints",
+    "min_format": ${resourceFormat},
+    "max_format": ${dataFormat}
+  }
+}

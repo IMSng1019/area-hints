@@ -197,7 +197,23 @@ Areas Hint 是一个适用于 **Fabric**、**Forge** 和 **NeoForge** 的区域�
 
 ### Forge 安装
 
-Minecraft 1.20.4 使用 Java 17 和 Forge 49.2.13。将 `area-hints-forge-1.20.4-4.8.9.jar` 放入客户端和服务端的 `mods` 目录即可使用完整功能。域名 JSON 和世界文件夹沿用 Fabric 1.20.4 的格式。
+按游戏版本选择一个 Forge 安装包，放入客户端和服务端的 `mods` 目录。例如 Minecraft 1.21.7 使用 `area-hints-forge-1.21.8-4.8.9.jar`。域名 JSON 和世界文件夹沿用对应 Fabric 版本的格式。
+
+| Minecraft | Forge JAR 文件名中的游戏版本 | Forge 构建（与左栏顺序一致） | 游戏 Java |
+| --- | --- | --- | --- |
+| 1.20、1.20.1 | 1.20.1 | 46.0.14、47.4.29 | 17 |
+| 1.20.2 | 1.20.2 | 48.1.0 | 17 |
+| 1.20.3、1.20.4 | 1.20.4 | 49.0.2、49.2.13 | 17 |
+| 1.20.6 | 1.20.6 | 50.2.15 | 21 |
+| 1.21、1.21.1 | 1.21.1 | 51.0.33、52.1.21 | 21 |
+| 1.21.3、1.21.4、1.21.5 | 各自对应版本 | 53.1.16、54.1.22、55.1.18 | 21 |
+| 1.21.6、1.21.7、1.21.8 | 1.21.8 | 56.0.9、57.0.3、58.1.26 | 21 |
+| 1.21.9、1.21.10 | 1.21.10 | 59.0.5、60.1.18 | 21 |
+| 1.21.11 | 1.21.11 | 61.1.0 | 21 |
+| 26.1、26.1.1、26.1.2 | 26.1.2 | 62.0.9、63.0.2、64.1.5 | 25 |
+| 26.2、26.3 | 各自对应版本 | 65.1.5、66.1.9 | 25 |
+
+请使用各游戏版本对应的 Forge 构建。官方未发布 Minecraft 1.20.5 和 1.21.2 的 Forge。[Forge 官方发布清单](https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json)
 
 ### NeoForge 安装
 
@@ -1300,8 +1316,11 @@ Minecraft `1.21.2` 保留域名核心功能与独立可视化编辑器，暂不�
 # 构建所有 Fabric 版本
 ./gradlew build --no-parallel
 
-# 构建 Forge 1.20.4
+# 按上表选择 Forge 构建基线
+./gradlew -p forge/early '-PtargetMc=1.20.1' build
 ./gradlew -p forge/1.20.4 build
+./gradlew -p forge/modern '-PtargetMc=1.21.8' build
+./gradlew -p forge/next '-Pminecraft=26.3' build
 
 # 构建 NeoForge，按上表选择基线
 ./gradlew -p neoforge/1.20.4 build

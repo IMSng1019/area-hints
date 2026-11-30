@@ -1,0 +1,91 @@
+plugins {
+    id 'dev.architectury.loom' version '1.17.494'
+}
+
+def repo = rootProject.file('../..')
+def mc = providers.gradleProperty('targetMc').get()
+def releases = [
+    '1.20.6': ['50.2.15', 32], '1.21.1': ['52.1.21', 34],
+    '1.21.3': ['53.1.16', 42], '1.21.4': ['54.1.22', 46],
+    '1.21.5': ['55.1.18', 55], '1.21.8': ['58.1.26', 64],
+    '1.21.10': ['60.1.18', 69], '1.21.11': ['61.1.0', 75]
+]
+if (!releases.containsKey(mc)) throw new GradleException("未知的 Forge 构建基线 ${mc}，可选 ${releases.keySet()}")
+def (forgeVersion, packFormat) = releases[mc]
+def major = forgeVersion.tokenize('.')[0].toInteger()
+// 仅接纳逐个核对过游戏字节码与 Forge 接口的相邻发行版。
+def neighbors = [
+    '1.21.1': ['1.21', 51, '[51.0.33]'],
+    '1.21.8': ['1.21.6', 56, '[56.0.9],[57.0.3]'],
+    '1.21.10': ['1.21.9', 59, '[59.0.5]']
+][mc]
+def props = new Properties()
+new File(repo, 'gradle.properties').withInputStream { props.load(it) }
+def dep = { key -> props["deps.${mc}.${key}"] }
+version = props.mod_version
+group = props.maven_group
+base.archivesName = "${props.archives_base_name}-forge-${mc}"
+layout.buildDirectory = rootProject.file("build/${mc}")
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.creeperhost.net/' }
+    maven { url = 'https://maven.neoforged.net/releases/'; content { includeGroupByRegex 'net\\.neoforged(\\..*)?' } }
+    maven { url = 'https://repo.bluecolored.de/releases'; content { includeGroupByRegex 'de\\.bluecolored(\\..*)?' } }
+    maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
+}
+dependencies {
+    minecraft "com.mojang:minecraft:${mc}"
+    if (mc in ['1.21.10', '1.21.11']) {
+        // Forge 新增 BucketItem.getFluid()，给原版的同签名方法保留独立开发名。
+        mappings loom.layered {
+            mappings "net.fabricmc:yarn:${dep('yarn')}:v2"
+            mappings(rootProject.file('bucket.tiny')) { mergeNamespace('intermediary') }
+        }
+    } else {
+        mappings "net.fabricmc:yarn:${dep('yarn')}:v2"
+    }
+    forge "net.minecraftforge:forge:${mc}-${forgeVersion}"
+    compileOnly dep('bluemap')
+    compileOnly dep('luckperms')
+    ['xaeros-minimap':'xaero_minimap', 'xaeros-world-map':'xaero_world_map'].each { slug, key ->
+        def revision = dep(key).replace('_Fabric_', '_Forge_')
+        if (mc == '1.21.11') revision = key == 'xaero_minimap' ? 'forge-1.21.11-25.3.7' : 'forge-1.21.11-1.40.8'
+        def coordinate = "maven.modrinth:${slug}:${revision}"
+        modCompileOnly coordinate
+        if (key == 'xaero_world_map' && dep('xaero_bundled_library')) {
+            def bundle = configurations.detachedConfiguration(dependencies.create(coordinate))
+            bundle.transitive = false
+            modCompileOnly files(zipTree(bundle.singleFile).matching { include 'META-INF/jarjar/*xaerolib*.jar' }.singleFile)
+        }
+    }
+    testImplementation platform('org.junit:junit-bom:5.12.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+apply from: rootProject.file('sources.gradle')
+sourceSets.main.resources.setSrcDirs([rootProject.file('src/main/resources'), new File(repo, 'src/main/resources'), new File(repo,'src/client/resources')])
+sourceSets.main.resources.exclude 'fabric.mod.json'
+processResources {
+    from(rootProject.file('../1.20.4/src/main/resources')) { include 'META-INF/mods.toml' }
+    def baselineRange = "[${forgeVersion},${major+1})"
+    def metadata = [version: version, loader: "[${neighbors ? neighbors[1] : major},${major+1})",
+                    forge_range: neighbors ? "${neighbors[2]},${baselineRange}" : baselineRange,
+                    mc_range: neighbors ? "[${neighbors[0]},${mc}]" : "[${mc}]", packFormat: packFormat,
+                    packBounds: packFormat >= 69 ? ", \"min_format\": ${packFormat}, \"max_format\": ${packFormat}"
+                            : mc == '1.21.8' ? ', "supported_formats": [63, 64]' : '']
+    inputs.properties(metadata)
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) { expand(metadata) }
+    filesMatching('areas-hint.forge-client.mixins.json') {
+        expand(pipeline: packFormat >= 55 ? ', "RenderPipelineInvoker"' : '')
+    }
+    filesMatching(['areas-hint.mixins.json','areas-hint.client.mixins.json']) {
+        filter { String line -> line.trim() == '{' ? line + '\n    "minVersion": "0.8",' : line.replace('JAVA_17','JAVA_21') }
+    }
+}
+loom.getForge().mixinConfigs('areas-hint.mixins.json', 'areas-hint.client.mixins.json', 'areas-hint.forge-client.mixins.json')
+java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
+tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }
+test { useJUnitPlatform() }
+jar { from(new File(repo, 'LICENSE')) }

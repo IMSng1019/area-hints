@@ -2,12 +2,13 @@
 
 import argparse
 import json
+import re
 from pathlib import Path
 import tomllib
 from zipfile import ZipFile
 
 
-def verify(path, forge=False):
+def verify(path, forge=False, expected_mc=None):
     root = Path(__file__).resolve().parents[1]
     with ZipFile(path) as jar:
         names = set(jar.namelist())
@@ -22,9 +23,18 @@ def verify(path, forge=False):
         assert all("${" not in value for value in deps.values()), deps
         if forge:
             assert descriptor == "META-INF/mods.toml" and metadata["modLoader"] == "javafml"
-            assert deps.get("minecraft") == "[1.20.4]" and "forge" in deps and "neoforge" not in deps, deps
+            assert "forge" in deps and "neoforge" not in deps, deps
+            # 只有核对过游戏与 Forge 二进制接口的相邻补丁才可共用发布包。
+            baseline = re.search(r"-forge-([\d.]+)-", path.name).group(1)
+            shared = {"1.20.1": "1.20", "1.20.4": "1.20.3", "1.21.1": "1.21",
+                      "1.21.8": "1.21.6", "1.21.10": "1.21.9", "26.1.2": "26.1"}
+            expected = f"[{shared[baseline]},{baseline}]" if baseline in shared else f"[{baseline}]"
+            assert deps["minecraft"] == (expected_mc or expected), deps
             assert "areahint/forge/AreasHintForge.class" in names
-            assert json.loads(jar.read("pack.mcmeta"))["pack"]["pack_format"] == 22
+            pack = json.loads(jar.read("pack.mcmeta"))["pack"]
+            assert "pack_format" in pack or ("min_format" in pack and "max_format" in pack), pack
+            if baseline == "1.20.4":
+                assert pack["pack_format"] == 22
         else:
             assert "areahint/neoforge/AreasHintNeoForge.class" in names
         configs = {entry["config"] for entry in metadata.get("mixins", [])}
@@ -56,8 +66,9 @@ def verify(path, forge=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--forge", action="store_true", help="检查 Minecraft Forge 1.20.4 成品")
+    parser.add_argument("--forge", action="store_true", help="检查 Minecraft Forge 成品")
+    parser.add_argument("--minecraft", help="核对预期的 Minecraft 版本区间")
     parser.add_argument("jar", type=Path, nargs="+")
     args = parser.parse_args()
     for artifact in args.jar:
-        verify(artifact, args.forge)
+        verify(artifact, args.forge, args.minecraft)

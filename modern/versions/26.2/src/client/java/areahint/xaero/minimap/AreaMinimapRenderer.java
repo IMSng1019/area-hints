@@ -162,7 +162,7 @@ final class AreaMinimapRenderer extends MinimapElementRenderer<AreaMinimapElemen
                 addRectangleClippedTriangle(triangles, first, second, third, halfWidth, halfHeight);
             }
         }
-        OverlayRenderHelper.drawTriangles(matrix, triangles, color, 0.23F, 0.0F);
+        OverlayRenderer1215.drawMinimapFill(matrix, triangles, color, 0.23F);
     }
 
     private void drawAreaBoundary(Matrix4f matrix, OverlayArea area, int color) {

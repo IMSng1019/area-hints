@@ -38,3 +38,14 @@ stonecutter {
 		}
 	}
 }
+
+// 旧版节点复用 1.20.1 的 Stonecutter 源码输出，再处理旧版专属的平台接口。
+// 只读取带有独立依赖配置的版本目录，保持构建目标与依赖矩阵一致。
+file('versions').listFiles().findAll {
+	it.name ==~ /1\.(18|19)(\.\d+)?/ && new File(it, 'gradle.properties').isFile()
+}.sort().each { node ->
+	def target = node.name
+	include(target)
+	project(":${target}").projectDir = node
+	project(":${target}").buildFileName = '../../build.gradle'
+}

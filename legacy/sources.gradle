@@ -1,0 +1,19 @@
+// 共享源码先经过 1.20.1 的条件编译，再合并该节点的网络、地图等平台实现。
+def baseline = rootProject.file('versions/1.20.1')
+def legacyTools = rootProject.file('legacy')
+def generated = layout.buildDirectory.dir('generated/legacy')
+def python = providers.gradleProperty('python').getOrElse(
+	System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
+def prepare = tasks.register('prepareLegacySources', Exec) {
+	dependsOn ':1.20.1:stonecutterGenerate', ':1.20.1:stonecutterGenerateClient', ':1.20.1:stonecutterGenerateTest'
+	inputs.dir(new File(baseline, 'build/generated/stonecutter'))
+	inputs.dir(new File(baseline, 'src'))
+	inputs.files(fileTree(legacyTools) { exclude '**/__pycache__/**' })
+	inputs.property('minecraft', project.name)
+	outputs.dir(generated)
+	commandLine python, '-B', new File(legacyTools, 'prepare.py'), baseline, generated.get().asFile, project.name
+}
+sourceSets.each { sourceSet ->
+	sourceSet.java.setSrcDirs([prepare.map { generated.get().dir("${sourceSet.name}/java") }])
+	sourceSet.resources.setSrcDirs([prepare.map { generated.get().dir("${sourceSet.name}/resources") }])
+}

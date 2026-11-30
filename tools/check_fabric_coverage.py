@@ -8,6 +8,8 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASES = {
+    "1.18", "1.18.1", "1.18.2",
+    "1.19", *(f"1.19.{patch}" for patch in range(1, 5)),
     "1.20", *(f"1.20.{patch}" for patch in range(1, 7)),
     "1.21", *(f"1.21.{patch}" for patch in range(1, 12)),
     "26.1", "26.1.1", "26.1.2", "26.2", "26.3",
@@ -16,6 +18,8 @@ RELEASES = {
 
 def release_jars():
     props = dict(re.findall(r"^([^#\s=]+)=(.*)$", (ROOT / "gradle.properties").read_text("utf-8"), re.M))
+    for config in sorted((ROOT / "versions").glob("1.1[89]*/gradle.properties")):
+        props.update(re.findall(r"^(deps\.[^=]+)=(.*)$", config.read_text("utf-8"), re.M))
     for key, game in props.items():
         if key == f"deps.{game}.minecraft":
             nodes = "modern/versions" if game.startswith("26.") else "versions"
@@ -28,6 +32,15 @@ def main():
     for baseline, artifact in release_jars():
         with ZipFile(artifact) as jar:
             metadata = json.loads(jar.read("fabric.mod.json"))
+            # 检查声明的入口与注入类都随安装包发布，避免版本范围正确却遗漏客户端代码。
+            classes = [entry for entries in metadata["entrypoints"].values() for entry in entries]
+            for mixin in metadata["mixins"]:
+                config = json.loads(jar.read(mixin["config"] if isinstance(mixin, dict) else mixin))
+                classes.extend(f"{config['package']}.{name}" for side in ("mixins", "client", "server")
+                               for name in config.get(side, []))
+            for entry in classes:
+                class_name = entry["value"] if isinstance(entry, dict) else entry
+                jar.getinfo(class_name.split("::")[0].replace(".", "/") + ".class")
         games = metadata["depends"]["minecraft"]
         if not isinstance(games, list) or baseline not in games:
             raise ValueError(f"{artifact.name} 缺少基线版本 {baseline}")

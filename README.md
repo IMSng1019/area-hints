@@ -11,7 +11,7 @@
 <h1 align="center">Areas Hint</h1>
 
 <p align="center">
-  <img alt="Minecraft build targets" src="https://img.shields.io/badge/Minecraft-1.20.1%20%7C%201.20.2%20%7C%201.20.4%20%7C%201.20.6%20%7C%201.21.1%20%7C%201.21.3%20%7C%201.21.4%20%7C%201.21.5%20%7C%201.21.8%20%7C%201.21.10%20%7C%201.21.11%20%7C%2026.1.2%20%7C%2026.2%20%7C%2026.3-3C8527?style=flat-square">
+  <img alt="Minecraft build targets" src="https://img.shields.io/badge/Minecraft-1.18%E2%80%931.21.11%20%7C%2026.1%E2%80%9326.3-3C8527?style=flat-square">
   <img alt="Fabric / NeoForge" src="https://img.shields.io/badge/Loader-Fabric%20%2F%20NeoForge-DBD0B4?style=flat-square">
   <img alt="Java" src="https://img.shields.io/badge/Java-17%20%2F%2021-ED8B00?style=flat-square&logo=openjdk&logoColor=white">
   <img alt="Source version" src="https://img.shields.io/badge/Mod-4.8.9-8A2BE2?style=flat-square">
@@ -89,6 +89,12 @@ These are the targets currently enabled in `settings.gradle`, with dependencies 
 
 | Supported Minecraft releases | JAR filename version | Minimum Java | Minimum Fabric Loader | Fabric API used by the build |
 |---|---|---|---|---|
+| 1.18–1.18.1 | `1.18.1` | `17` | `0.19.5` | `0.46.6+1.18` |
+| 1.18.2 | `1.18.2` | `17` | `0.19.5` | `0.77.0+1.18.2` |
+| 1.19 | `1.19` | `17` | `0.19.5` | `0.58.0+1.19` |
+| 1.19.1–1.19.2 | `1.19.2` | `17` | `0.19.5` | `0.77.0+1.19.2` |
+| 1.19.3 | `1.19.3` | `17` | `0.19.5` | `0.76.1+1.19.3` |
+| 1.19.4 | `1.19.4` | `17` | `0.19.5` | `0.87.2+1.19.4` |
 | 1.20–1.20.1 | `1.20.1` | `17` | `0.16.14` | `0.92.12+1.20.1` |
 | 1.20.2 | `1.20.2` | `17` | `0.19.5` | `0.91.6+1.20.2` |
 | 1.20.3–1.20.4 | `1.20.4` (development baseline) | `17` | `0.16.14` | `0.97.2+1.20.4` |
@@ -833,6 +839,10 @@ Xaero integrations check the installed interfaces instead of requiring an exact 
 
 | Minecraft | Xaero's Minimap | Xaero's World Map |
 |---|---|---|
+| `1.18.2`, `1.19.2` | `25.3.2` | `1.39.2` |
+| `1.19` | `22.12.0` | `1.26.1` |
+| `1.19.3` | `23.9.3` | `1.37.8` |
+| `1.19.4` | `25.2.10` | `1.39.2` |
 | `1.20.1` | `25.3.2` | `1.39.2` |
 | `1.20.2` | `25.2.0` | `1.39.2` |
 | `1.20.4` | `25.2.0` | `1.39.2` |
@@ -850,6 +860,8 @@ Xaero integrations check the installed interfaces instead of requiring an exact 
 | `26.2` | `26.6.2` | `1.47.2` |
 | `26.3` | `26.6.2` | `1.47.2` |
 
+On 1.18 and 1.18.1, edit areas in the built-in coordinate grid. The Xaero versions for those releases lack the overlay API. On 1.19 the boundary pen samples land and water in loaded chunks.
+
 Sodium is listed as a suggested mod in the metadata. Compatibility with other rendering, performance, and map mods depends on the Minecraft version and modpack. Optional integrations are not bundled with Areas Hint.
 
 Minecraft `1.21.2` runs the core area features and standalone editor without Xaero integration: neither map has an official Fabric file for this target, and the `1.21.3` files explicitly exclude it. The other new targets use the corresponding map versions listed above. See the [intermediate-version adaptation record](docs/plans/2026-11-18-intermediate-fabric-support.md).
@@ -857,6 +869,8 @@ Minecraft `1.21.2` runs the core area features and standalone editor without Xae
 <a id="development"></a>
 
 ## Build and development
+
+The 1.18 and 1.19 builds use Python 3.8+ to adapt the shared 1.20.1 sources. Run `./gradlew :1.19.2:build` to build the JAR for 1.19.1 and 1.19.2. Set `-Ppython=/path/to/python` to select a Python interpreter.
 
 Run the Gradle Wrapper from the repository root. Use **JDK 25** to build all enabled targets. `settings.gradle` selects the build targets, while `stonecutter.gradle` keeps `1.20.4` as the active development version. The `modern` source branch uses official Minecraft names and a separate no-remap build script.
 

@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Minecraft 构建目标" src="https://img.shields.io/badge/Minecraft-1.16.5%20%7C%201.18%E2%80%931.21.11%20%7C%2026.1%E2%80%9326.3-3C8527?style=flat-square">
-  <img alt="Fabric / NeoForge" src="https://img.shields.io/badge/Loader-Fabric%20%2F%20NeoForge-DBD0B4?style=flat-square">
+  <img alt="Fabric / Forge / NeoForge" src="https://img.shields.io/badge/Loader-Fabric%20%2F%20Forge%20%2F%20NeoForge-DBD0B4?style=flat-square">
   <img alt="Java" src="https://img.shields.io/badge/Java-17%20%2F%2021-ED8B00?style=flat-square&logo=openjdk&logoColor=white">
   <img alt="源码版本" src="https://img.shields.io/badge/Mod-4.8.9-8A2BE2?style=flat-square">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-blue?style=flat-square">
@@ -59,7 +59,7 @@
 
 ## 概述
 
-Areas Hint 是一个适用于 **Minecraft Fabric** 和 **NeoForge** 的区域提示模组，当前源码版本为 **4.8.9**。
+Areas Hint 是一个适用于 **Fabric**、**Forge** 和 **NeoForge** 的区域提示模组，当前源码版本为 **4.8.9**。
 它允许玩家使用多边形定义区域（项目内通常称为“域名”），并在进入区域时显示自定义名称。
 
 模组支持：
@@ -194,6 +194,10 @@ Areas Hint 是一个适用于 **Minecraft Fabric** 和 **NeoForge** 的区域提
 ---
 
 ## 安装说明
+
+### Forge 安装
+
+Minecraft 1.20.4 使用 Java 17 和 Forge 49.2.13。将 `area-hints-forge-1.20.4-4.8.9.jar` 放入客户端和服务端的 `mods` 目录即可使用完整功能。域名 JSON 和世界文件夹沿用 Fabric 1.20.4 的格式。
 
 ### NeoForge 安装
 
@@ -1296,6 +1300,9 @@ Minecraft `1.21.2` 保留域名核心功能与独立可视化编辑器，暂不�
 # 构建所有 Fabric 版本
 ./gradlew build --no-parallel
 
+# 构建 Forge 1.20.4
+./gradlew -p forge/1.20.4 build
+
 # 构建 NeoForge，按上表选择基线
 ./gradlew -p neoforge/1.20.4 build
 ./gradlew -p neoforge/shared '-PtargetMc=1.21.8' build
@@ -1327,6 +1334,7 @@ Windows PowerShell 中将 `./gradlew` 换成 `.\gradlew.bat`，例如：
 
 ```text
 versions/1.20.4/build/libs/area-hints-fabric-1.20.4-4.8.9.jar
+forge/1.20.4/build/libs/area-hints-forge-1.20.4-4.8.9.jar
 neoforge/1.20.4/build/libs/area-hints-neoforge-1.20.4-4.8.9.jar
 versions/1.21.4/build/libs/area-hints-fabric-1.21.4-4.8.9.jar
 modern/versions/26.3/build/libs/area-hints-fabric-26.3-4.8.9.jar

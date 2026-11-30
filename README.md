@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Minecraft build targets" src="https://img.shields.io/badge/Minecraft-1.16.5%20%7C%201.18%E2%80%931.21.11%20%7C%2026.1%E2%80%9326.3-3C8527?style=flat-square">
-  <img alt="Fabric / NeoForge" src="https://img.shields.io/badge/Loader-Fabric%20%2F%20NeoForge-DBD0B4?style=flat-square">
+  <img alt="Fabric / Forge / NeoForge" src="https://img.shields.io/badge/Loader-Fabric%20%2F%20Forge%20%2F%20NeoForge-DBD0B4?style=flat-square">
   <img alt="Java" src="https://img.shields.io/badge/Java-17%20%2F%2021-ED8B00?style=flat-square&logo=openjdk&logoColor=white">
   <img alt="Source version" src="https://img.shields.io/badge/Mod-4.8.9-8A2BE2?style=flat-square">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-blue?style=flat-square">
@@ -46,7 +46,7 @@
 
 ## Overview
 
-Areas Hint supports **Minecraft Fabric** and **NeoForge**. The current source version is **4.8.9**. A region can be a polygon with an altitude range, and regions can form a hierarchy such as **Kingdom → Capital → Throne Room**.
+Areas Hint supports **Fabric**, **Forge** and **NeoForge**. The current source version is **4.8.9**. A region can be a polygon with an altitude range, and regions can form a hierarchy such as **Kingdom → Capital → Throne Room**.
 
 Use it for RPG servers, adventure maps, building showcases, or landmarks in a survival world. Players can create and edit areas through commands, clickable chat prompts, and an in-game command panel.
 
@@ -120,6 +120,8 @@ LuckPerms, BlueMap, Mod Menu, Xaero's Minimap, Xaero's World Map, and VulkanMod 
 <a id="installation"></a>
 
 ## Installation
+
+**Forge 1.20.4** uses Java 17 and Forge 49.2.13. Place `area-hints-forge-1.20.4-4.8.9.jar` in the client and server `mods` folders for full functionality. Existing 1.20.4 area JSON files and world folders use the same format.
 
 **NeoForge** uses the same area JSON format, world folders and translations as the corresponding Fabric version. Place the matching NeoForge JAR in the client and server `mods` folders. Some Minecraft patches share a JAR. For example, use `area-hints-neoforge-1.21.8-4.8.9.jar` on Minecraft 1.21.6, 1.21.7 and 1.21.8. See the [NeoForge version table](README.zh-CN.md#neoforge-安装).
 
@@ -882,6 +884,9 @@ Run the Gradle Wrapper from the repository root. Use **JDK 25** to build all ena
 # Build all Fabric targets
 ./gradlew build --no-parallel
 
+# Build Forge for Minecraft 1.20.4
+./gradlew -p forge/1.20.4 build
+
 # Build a NeoForge target
 ./gradlew -p neoforge/1.20.4 build
 ./gradlew -p neoforge/shared '-PtargetMc=1.21.8' build
@@ -913,6 +918,7 @@ Stonecutter places legacy outputs under `versions/<Minecraft-version>/build/libs
 
 ```text
 versions/1.20.4/build/libs/area-hints-fabric-1.20.4-4.8.9.jar
+forge/1.20.4/build/libs/area-hints-forge-1.20.4-4.8.9.jar
 neoforge/1.20.4/build/libs/area-hints-neoforge-1.20.4-4.8.9.jar
 versions/1.21.4/build/libs/area-hints-fabric-1.21.4-4.8.9.jar
 modern/versions/26.3/build/libs/area-hints-fabric-26.3-4.8.9.jar

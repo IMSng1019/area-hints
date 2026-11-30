@@ -42,6 +42,8 @@ jobs:
         with:
           java-version: '25'
           distribution: temurin
+      - name: Install Maven Central mirror for nested Gradle builds
+        run: install -D -m 644 .github/gradle/central-mirror.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/central-mirror.init.gradle"
       - name: Build and verify NeoForge release
         env:
           MC: ${{ matrix.minecraft }}
@@ -51,7 +53,7 @@ jobs:
             26.*) project=neoforge/modern; output="$project/build/$MC"; args=("-Pminecraft=$MC") ;;
             *) project=neoforge/shared; output="$project/build/$MC"; args=("-PtargetMc=$MC") ;;
           esac
-          bash gradlew -p "$project" "${args[@]}" build --no-parallel --init-script "$GITHUB_WORKSPACE/.github/gradle/central-mirror.init.gradle"
+          bash gradlew -p "$project" "${args[@]}" build --no-parallel
           python3 tools/check_neoforge_jar.py "$output"/libs/*.jar
           echo "OUTPUT=$output/libs" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4

@@ -717,6 +717,7 @@
   "gui.title.area.delete": "§6=== 영역명 삭제 ===",
   "gui.title.area.dimension": "§6=== 새 차원 영역명 입력 ===",
   "gui.title.area.dimension.confirm": "§6=== 차원 영역명 수정 확인 ===",
+  "gui.title.area.dimension.modify": "§6=== 차원 영역 이름 변경 ===",
   "gui.title.area.name": "§6=== 새 영역명 이름 입력 ===",
   "gui.title.area.rename": "§6=== Rename 대화형 영역명 이름 변경 ===",
   "gui.title.color": "§6=== 새 색상 선택 ===",

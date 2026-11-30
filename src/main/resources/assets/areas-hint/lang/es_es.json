@@ -717,6 +717,7 @@
   "gui.title.area.delete": "§6=== Eliminar zona ===",
   "gui.title.area.dimension": "§6=== Introducir nueva zona dimensional ===",
   "gui.title.area.dimension.confirm": "§6=== Confirmar modificación de zona dimensional ===",
+  "gui.title.area.dimension.modify": "§6=== Cambiar el nombre de la zona dimensional ===",
   "gui.title.area.name": "§6=== Introducir nuevo nombre de zona ===",
   "gui.title.area.rename": "§6=== Rename - Renombrado interactivo de zona ===",
   "gui.title.color": "§6=== Seleccionar nuevo color ===",

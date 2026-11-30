@@ -717,6 +717,7 @@
   "gui.title.area.delete": "§6=== エリア名削除 ===",
   "gui.title.area.dimension": "§6=== 新しいディメンションエリア名を入力 ===",
   "gui.title.area.dimension.confirm": "§6=== ディメンションエリア名変更の確認 ===",
+  "gui.title.area.dimension.modify": "§6=== ディメンションエリア名の変更 ===",
   "gui.title.area.name": "§6=== 新しいエリア名を入力 ===",
   "gui.title.area.rename": "§6=== Rename インタラクティブエリア名リネーム ===",
   "gui.title.color": "§6=== 新しい色を選択 ===",

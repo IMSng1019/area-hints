@@ -717,6 +717,7 @@
   "gui.title.area.delete": "§6=== delete area ===",
   "gui.title.area.dimension": "§6=== Enter new dimension area ===",
   "gui.title.area.dimension.confirm": "§6=== confirm dimension area modify ===",
+  "gui.title.area.dimension.modify": "§6=== Rename Dimension Area ===",
   "gui.title.area.name": "§6=== Enter new area name ===",
   "gui.title.area.rename": "§6=== Rename interactive area rename ===",
   "gui.title.color": "§6=== Select new color ===",

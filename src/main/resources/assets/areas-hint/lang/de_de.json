@@ -717,6 +717,7 @@
   "gui.title.area.delete": "§6=== Gebietsname löschen ===",
   "gui.title.area.dimension": "§6=== Neuen Dimensionsnamen eingeben ===",
   "gui.title.area.dimension.confirm": "§6=== Dimensionsänderung bestätigen ===",
+  "gui.title.area.dimension.modify": "§6=== Dimensionsgebiet umbenennen ===",
   "gui.title.area.name": "§6=== Neuen Gebietsnamen eingeben ===",
   "gui.title.area.rename": "§6=== Rename Interaktive Umbenennung ===",
   "gui.title.color": "§6=== Neue Farbe auswählen ===",

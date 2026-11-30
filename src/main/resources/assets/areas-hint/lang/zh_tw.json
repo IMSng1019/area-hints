@@ -717,6 +717,7 @@
   "gui.title.area.delete": "§6=== 刪除區域名稱 ===",
   "gui.title.area.dimension": "§6=== 輸入新的維度區域名稱 ===",
   "gui.title.area.dimension.confirm": "§6=== 確認維度區域名稱修改 ===",
+  "gui.title.area.dimension.modify": "§6=== 修改維度域名 ===",
   "gui.title.area.name": "§6=== 輸入新區域名稱 ===",
   "gui.title.area.rename": "§6=== Rename 互動式區域名稱重新命名 ===",
   "gui.title.color": "§6=== 選擇新顏色 ===",

@@ -717,6 +717,7 @@
   "gui.title.area.delete": "§6=== 删除域名 ===",
   "gui.title.area.dimension": "§6=== 输入新的维度域名 ===",
   "gui.title.area.dimension.confirm": "§6=== 确认维度域名修改 ===",
+  "gui.title.area.dimension.modify": "§6=== 修改维度域名 ===",
   "gui.title.area.name": "§6=== 输入新域名名称 ===",
   "gui.title.area.rename": "§6=== Rename 交互式域名重命名 ===",
   "gui.title.color": "§6=== 选择新颜色 ===",

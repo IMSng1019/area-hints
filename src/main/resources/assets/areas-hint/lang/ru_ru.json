@@ -717,6 +717,7 @@
   "gui.title.area.delete": "§6=== Удаление области ===",
   "gui.title.area.dimension": "§6=== Ввод нового имени области измерения ===",
   "gui.title.area.dimension.confirm": "§6=== Подтверждение изменения области измерения ===",
+  "gui.title.area.dimension.modify": "§6=== Переименование области измерения ===",
   "gui.title.area.name": "§6=== Ввод нового имени области ===",
   "gui.title.area.rename": "§6=== Rename - Интерактивное переименование области ===",
   "gui.title.color": "§6=== Выбор нового цвета ===",

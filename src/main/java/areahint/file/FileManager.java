@@ -9,7 +9,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import com.google.gson.JsonSyntaxException;
-import net.fabricmc.loader.api.FabricLoader;
+import areahint.platform.ModPlatform;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -40,7 +40,7 @@ public class FileManager {
         }
 
         // 获取模组JAR文件所在目录
-        Path gameDir = FabricLoader.getInstance().getGameDir().normalize();
+        Path gameDir = ModPlatform.gameDir().normalize();
         // gameDir指向.minecraft目录，我们需要areas-hint目录
         Path configDir = gameDir.resolve("areas-hint");
         

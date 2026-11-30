@@ -2,7 +2,7 @@ package areahint.i18n;
 
 import areahint.Areashint;
 import areahint.file.FileManager;
-import net.fabricmc.loader.api.FabricLoader;
+import areahint.platform.ModPlatform;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -64,13 +64,7 @@ public final class LanguageFileSynchronizer {
 
     private static List<Path> findBundledLanguageFiles() {
         List<Path> bundledLanguageFiles = new ArrayList<>();
-        var modContainer = FabricLoader.getInstance().getModContainer(Areashint.MOD_ID);
-        if (modContainer.isEmpty()) {
-            Areashint.LOGGER.warn("未找到模组容器，无法扫描内置语言文件");
-            return bundledLanguageFiles;
-        }
-
-        var langPath = modContainer.get().findPath(RESOURCE_LANG_DIR);
+        var langPath = ModPlatform.resourcePath(Areashint.MOD_ID, RESOURCE_LANG_DIR);
         if (langPath.isEmpty()) {
             Areashint.LOGGER.warn("未找到内置语言目录: {}", RESOURCE_LANG_DIR);
             return bundledLanguageFiles;

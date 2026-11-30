@@ -1,7 +1,7 @@
 package areahint.map;
 
 import areahint.Areashint;
-import net.fabricmc.loader.api.FabricLoader;
+import areahint.platform.ModPlatform;
 import net.minecraft.server.MinecraftServer;
 
 /**
@@ -25,7 +25,7 @@ public final class BlueMapCompat {
 
         initialized = true;
 
-        if (!FabricLoader.getInstance().isModLoaded(BLUEMAP_MOD_ID)) {
+        if (!ModPlatform.isModLoaded(BLUEMAP_MOD_ID)) {
             Areashint.LOGGER.info("BlueMap 未安装，跳过地图集成。");
             return;
         }

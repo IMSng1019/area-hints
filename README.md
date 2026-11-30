@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Minecraft build targets" src="https://img.shields.io/badge/Minecraft-1.20.1%20%7C%201.20.2%20%7C%201.20.4%20%7C%201.20.6%20%7C%201.21.1%20%7C%201.21.2%20%7C%201.21.3%20%7C%201.21.4%20%7C%201.21.5%20%7C%201.21.8%20%7C%201.21.9%20%7C%201.21.10%20%7C%201.21.11%20%7C%2026.1.2%20%7C%2026.2%20%7C%2026.3-3C8527?style=flat-square">
-  <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric-DBD0B4?style=flat-square">
+  <img alt="Fabric / NeoForge" src="https://img.shields.io/badge/Loader-Fabric%20%2F%20NeoForge-DBD0B4?style=flat-square">
   <img alt="Java" src="https://img.shields.io/badge/Java-17%20%2F%2021-ED8B00?style=flat-square&logo=openjdk&logoColor=white">
   <img alt="Source version" src="https://img.shields.io/badge/Mod-4.8.9-8A2BE2?style=flat-square">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-blue?style=flat-square">
@@ -46,7 +46,7 @@
 
 ## Overview
 
-Areas Hint is a **Minecraft Fabric** mod for naming places in your world. The current source version is **4.8.9**. A region can be a polygon with an altitude range, and regions can form a hierarchy such as **Kingdom → Capital → Throne Room**.
+Areas Hint supports **Minecraft Fabric** and **NeoForge 1.20.4**. The current source version is **4.8.9**. A region can be a polygon with an altitude range, and regions can form a hierarchy such as **Kingdom → Capital → Throne Room**.
 
 Use it for RPG servers, adventure maps, building showcases, or landmarks in a survival world. Players can create and edit areas through commands, clickable chat prompts, and an in-game command panel.
 
@@ -106,13 +106,17 @@ These are the targets currently enabled in `settings.gradle`, with dependencies 
 | `26.2` | `25` | `0.19.5` | `0.161.0+26.2` |
 | `26.3` | `25` | `0.19.5` | `0.166.2+26.3` |
 
-Each JAR targets one Minecraft version. Install the matching JAR and Fabric API. All sixteen targets pass the build and automated tests (3,270 tests across the targets). Builds from `1.21.5` use version-specific GPU rendering backends; in-game rendering and multiplayer verification are still pending.
+Each Fabric JAR targets one Minecraft version and requires its matching Fabric API. All sixteen targets pass the build and automated tests (3,270 tests across the targets). Builds from `1.21.5` use version-specific GPU rendering backends; in-game rendering and multiplayer verification are still pending.
 
 LuckPerms, BlueMap, Mod Menu, Xaero's Minimap, Xaero's World Map, and VulkanMod are optional. See [Optional integrations](#compatibility) for their roles and the Xaero compatibility baselines.
 
 <a id="installation"></a>
 
 ## Installation
+
+**NeoForge 1.20.4** uses Java 17 and NeoForge 20.4.253. Place `area-hints-neoforge-1.20.4-4.8.9.jar` in the client and server `mods` folders. The port uses the Fabric 1.20.4 area JSON format, world folders and translations. The NeoForge Mods screen opens the client settings.
+
+**Fabric**
 
 1. Install Fabric Loader for your Minecraft version and use the Java version listed above.
 2. Install Fabric API for that Minecraft version.
@@ -827,7 +831,7 @@ Shared feature packages cover creation and geometry editing, subtitles, descript
 | Xaero's World Map | Area overlays and map interaction |
 | VulkanMod | Experimental Vulkan rendering mode |
 
-Xaero integrations check the installed interfaces instead of requiring an exact mod version. Compatible updates for the same Minecraft target can load; an absent mod or an incompatible initialization disables only that integration. Use the Fabric download matching the Minecraft target. The table lists the build baselines; newer releases checked for compatibility are recorded in the [integration audit](docs/plans/2026-11-16-optional-integration-audit.md).
+Xaero integrations check the installed interfaces instead of requiring an exact mod version. Compatible updates for the same Minecraft target can load; an absent mod or an incompatible initialization disables only that integration. Use the Xaero build matching both Minecraft and the mod loader. The table lists the build baselines; newer releases checked for compatibility are recorded in the [integration audit](docs/plans/2026-11-16-optional-integration-audit.md).
 
 | Minecraft | Xaero's Minimap | Xaero's World Map |
 |---|---|---|
@@ -859,8 +863,11 @@ Minecraft `1.21.2` runs the core area features and standalone editor without Xae
 Run the Gradle Wrapper from the repository root. Use **JDK 25** to build all enabled targets. `settings.gradle` selects the build targets, while `stonecutter.gradle` keeps `1.20.4` as the active development version. The `modern` source branch uses official Minecraft names and a separate no-remap build script.
 
 ```bash
-# Build all enabled targets
+# Build all Fabric targets
 ./gradlew build --no-parallel
+
+# Build NeoForge 1.20.4
+./gradlew -p neoforge/1.20.4 build
 
 # Build one target
 ./gradlew :1.20.4:build
@@ -888,6 +895,7 @@ Stonecutter places legacy outputs under `versions/<Minecraft-version>/build/libs
 
 ```text
 versions/1.20.4/build/libs/area-hints-fabric-1.20.4-4.8.9.jar
+neoforge/1.20.4/build/libs/area-hints-neoforge-1.20.4-4.8.9.jar
 versions/1.21.4/build/libs/area-hints-fabric-1.21.4-4.8.9.jar
 modern/versions/26.3/build/libs/area-hints-fabric-26.3-4.8.9.jar
 ```

@@ -20,6 +20,7 @@ public final class FabricLoader {
     private static final FabricLoader INSTANCE = new FabricLoader();
     public final Map<String, String> versions = new HashMap<>();
     public static FabricLoader getInstance() { return INSTANCE; }
+    public java.nio.file.Path getGameDir() { throw new UnsupportedOperationException(); }
     public boolean isModLoaded(String id) { return versions.containsKey(id); }
     public Optional<ModContainer> getModContainer(String id) {
         return Optional.ofNullable(versions.get(id)).map(ModContainer::new);
@@ -29,6 +30,7 @@ public final class FabricLoader {
     "net/fabricmc/loader/api/ModContainer.java": """
 package net.fabricmc.loader.api;
 public record ModContainer(String version) {
+    public java.util.Optional<java.nio.file.Path> findPath(String path) { return java.util.Optional.empty(); }
     public Metadata getMetadata() { return new Metadata(version); }
     public record Metadata(String value) {
         public Version getVersion() { return new Version(value); }
@@ -226,8 +228,10 @@ def main() -> int:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(source, encoding="utf-8")
             host = branch / "src/client/java/areahint/xaero/XaeroBridgeHost.java"
+            platform = branch / "src/main/java/areahint/platform/ModPlatform.java"
             compilation = run([javac, "--release", "17", "-encoding", "UTF-8", "-d", str(directory),
                                str(factory), str(host), *map(str, implementations if supported else []),
+                               *([str(platform)] if supported and platform.exists() else []),
                                *map(str, directory.rglob("*.java"))])
             if compilation.returncode:
                 print(f"{version}: compile FAILED\n{compilation.stderr}")

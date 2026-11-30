@@ -1,7 +1,7 @@
 package areahint.render;
 
 import areahint.AreashintClient;
-import net.fabricmc.loader.api.FabricLoader;
+import areahint.platform.ModPlatform;
 
 /**
  * VulkanMod 客户端兼容层。
@@ -37,7 +37,7 @@ public final class VulkanModCompat {
         }
 
         initialized = true;
-        loaded = FabricLoader.getInstance().isModLoaded(VULKANMOD_MOD_ID);
+        loaded = ModPlatform.isModLoaded(VULKANMOD_MOD_ID);
 
         if (!loaded) {
             AreashintClient.LOGGER.info("VulkanMod 未安装，跳过 Vulkan 渲染兼容层初始化。");

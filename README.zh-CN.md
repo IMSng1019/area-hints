@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Minecraft 构建目标" src="https://img.shields.io/badge/Minecraft-1.20.1%20%7C%201.20.2%20%7C%201.20.4%20%7C%201.20.6%20%7C%201.21.1%20%7C%201.21.2%20%7C%201.21.3%20%7C%201.21.4%20%7C%201.21.5%20%7C%201.21.8%20%7C%201.21.9%20%7C%201.21.10%20%7C%201.21.11%20%7C%2026.1.2%20%7C%2026.2%20%7C%2026.3-3C8527?style=flat-square">
-  <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric-DBD0B4?style=flat-square">
+  <img alt="Fabric / NeoForge" src="https://img.shields.io/badge/Loader-Fabric%20%2F%20NeoForge-DBD0B4?style=flat-square">
   <img alt="Java" src="https://img.shields.io/badge/Java-17%20%2F%2021-ED8B00?style=flat-square&logo=openjdk&logoColor=white">
   <img alt="源码版本" src="https://img.shields.io/badge/Mod-4.8.9-8A2BE2?style=flat-square">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-blue?style=flat-square">
@@ -59,7 +59,7 @@
 
 ## 概述
 
-Areas Hint 是一个适用于 **Minecraft Fabric** 的区域提示模组，当前源码版本为 **4.8.9**。各 Minecraft 构建目标和依赖见下方版本表。
+Areas Hint 是一个适用于 **Minecraft Fabric** 和 **NeoForge 1.20.4** 的区域提示模组，当前源码版本为 **4.8.9**。
 它允许玩家使用多边形定义区域（项目内通常称为“域名”），并在进入区域时显示自定义名称。
 
 模组支持：
@@ -173,13 +173,13 @@ Areas Hint 是一个适用于 **Minecraft Fabric** 的区域提示模组，当�
 | `26.2` | `25` | `0.19.5` | `0.161.0+26.2` |
 | `26.3` | `25` | `0.19.5` | `0.166.2+26.3` |
 
-每个 JAR 对应一个 Minecraft 构建目标，请安装匹配的文件与 Fabric API。十六个目标均已通过构建和自动测试（合计 3270 项）。`1.21.5` 及之后的版本使用对应版本的 GPU 绘制实现，游戏内画面与联机效果仍待验证。
+上表中每个 Fabric JAR 对应一个 Minecraft 构建目标，需安装该版本的 Fabric API。十六个目标均已通过构建和自动测试（合计 3270 项）。`1.21.5` 及之后的版本使用对应版本的 GPU 绘制实现，游戏内画面与联机效果仍待验证。
 
 ### 可选兼容 / 集成
 
 - **LuckPerms**：权限节点兼容
 - **BlueMap**：地图标记相关扩展
-- **Xaero's Minimap / Xaero's World Map**：域名边界、填充与名称覆盖层；需安装对应 Minecraft 版本的 Fabric 文件，兼容接口更新时仍可联动
+- **Xaero's Minimap / Xaero's World Map**：域名边界、填充与名称覆盖层；需安装与 Minecraft 版本和加载器匹配的地图文件，兼容接口更新时仍可联动
 - **Mod Menu**：可选配置界面集成
 - **Sodium**：已在 `fabric.mod.json` 中作为建议兼容项列出
 - **VulkanMod**：实验性 Vulkan 渲染模式所需的可选环境
@@ -188,13 +188,17 @@ Areas Hint 是一个适用于 **Minecraft Fabric** 的区域提示模组，当�
 
 ## 安装说明
 
-### 客户端安装
+### NeoForge 1.20.4 安装
+
+使用 Java 17 和 NeoForge 20.4.253，将 `area-hints-neoforge-1.20.4-4.8.9.jar` 放入客户端和服务端的 `mods` 文件夹。域名 JSON、世界文件夹和翻译资源沿用 Fabric 1.20.4 的格式。客户端可从 NeoForge 模组列表打开配置界面。
+
+### Fabric 客户端安装
 1. 为目标 Minecraft 版本安装 **Fabric Loader**，使用上表对应的 Java 版本
 2. 安装与 Minecraft 版本匹配的 **Fabric API**
 3. 从 [Modrinth](https://modrinth.com/mod/area-hints) 下载匹配的本模组 `.jar`，放入 `mods` 文件夹
 4. 启动游戏
 
-### 服务端安装
+### Fabric 服务端安装
 1. 安装 **Fabric Loader**
 2. 安装 **Fabric API**
 3. 将本模组的 `.jar` 文件放入服务端 `mods` 文件夹
@@ -1222,7 +1226,7 @@ areas-hint/
 | Xaero's World Map | 世界地图上的域名覆盖层与交互 |
 | VulkanMod | 实验性 Vulkan 渲染模式 |
 
-Xaero 联动按实际接口检查，不再要求模组版本号完全相同；对应 Minecraft 版本中接口兼容的更新仍可联动。未安装或初始化接口不兼容时，仅关闭对应联动。请使用与 Minecraft 目标版本匹配的 Fabric 文件。下表为编译基线，已检查的较新版本与验证范围见[联动检查记录](docs/plans/2026-11-16-optional-integration-audit.md)。
+Xaero 联动按实际接口检查，不再要求模组版本号完全相同；对应 Minecraft 版本中接口兼容的更新仍可联动。未安装或初始化接口不兼容时，仅关闭对应联动。请使用与 Minecraft 版本和加载器匹配的地图文件。下表为编译基线，已检查的较新版本与验证范围见[联动检查记录](docs/plans/2026-11-16-optional-integration-audit.md)。
 
 | Minecraft | Xaero's Minimap | Xaero's World Map |
 |---|---|---|
@@ -1258,8 +1262,11 @@ Minecraft `1.21.2` 保留域名核心功能与独立可视化编辑器，暂不�
 从仓库根目录使用 Gradle Wrapper。构建全部目标时使用 **JDK 25**；`settings.gradle` 决定参与构建的版本，`stonecutter.gradle` 当前活跃版本仍为 `1.20.4`。`modern` 源码分支使用 Minecraft 官方名称和独立的 no-remap 构建脚本。
 
 ```bash
-# 构建所有已启用的版本
+# 构建所有 Fabric 版本
 ./gradlew build --no-parallel
+
+# 构建 NeoForge 1.20.4
+./gradlew -p neoforge/1.20.4 build
 
 # 只构建一个目标
 ./gradlew :1.20.4:build
@@ -1287,6 +1294,7 @@ Windows PowerShell 中将 `./gradlew` 换成 `.\gradlew.bat`，例如：
 
 ```text
 versions/1.20.4/build/libs/area-hints-fabric-1.20.4-4.8.9.jar
+neoforge/1.20.4/build/libs/area-hints-neoforge-1.20.4-4.8.9.jar
 versions/1.21.4/build/libs/area-hints-fabric-1.21.4-4.8.9.jar
 modern/versions/26.3/build/libs/area-hints-fabric-26.3-4.8.9.jar
 ```

@@ -150,6 +150,9 @@ public class AsyncLogManager {
                 })
                 .max(Integer::compareTo)
                 .orElse(1);
+        } catch (java.nio.file.NoSuchFileException firstLaunch) {
+            // 首次启动时日志目录尚未创建，从第一个日志文件开始写入。
+            return 1;
         } catch (IOException e) {
             Areashint.LOGGER.error("查找最大文件序号失败", e);
             return 1;

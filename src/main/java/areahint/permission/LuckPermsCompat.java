@@ -1,7 +1,7 @@
 package areahint.permission;
 
 import areahint.Areashint;
-import net.fabricmc.loader.api.FabricLoader;
+import areahint.platform.ModPlatform;
 import net.minecraft.command.CommandSource;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
@@ -91,7 +91,7 @@ public final class LuckPermsCompat {
      */
     public static void registerPermissionNodes(MinecraftServer server) {
         initialize();
-        if (server == null || !FabricLoader.getInstance().isModLoaded("luckperms")) {
+        if (server == null || !ModPlatform.isModLoaded("luckperms")) {
             return;
         }
         if (!resolveFabricPermissionsApi(true)) {
@@ -140,7 +140,7 @@ public final class LuckPermsCompat {
         }
 
         fabricPermissionsResolved = true;
-        if (!FabricLoader.getInstance().isModLoaded("fabric-permissions-api-v0")) {
+        if (!ModPlatform.isModLoaded("fabric-permissions-api-v0")) {
             return false;
         }
 
@@ -169,7 +169,7 @@ public final class LuckPermsCompat {
         if (!initialized) {
             return Result.UNDEFINED;
         }
-        if (!available && FabricLoader.getInstance().isModLoaded("luckperms")) {
+        if (!available && ModPlatform.isModLoaded("luckperms")) {
             resolveApi(false);
         }
 
@@ -209,7 +209,7 @@ public final class LuckPermsCompat {
     }
 
     private static synchronized void resolveApi(boolean logState) {
-        if (!FabricLoader.getInstance().isModLoaded("luckperms")) {
+        if (!ModPlatform.isModLoaded("luckperms")) {
             clearApi();
             if (logState) {
                 Areashint.LOGGER.info("LuckPerms 未安装，Areas Hint 将使用原有权限规则。");

@@ -23,6 +23,8 @@ jobs:
         run: chmod +x ./gradlew
       - name: build
         run: ./gradlew build --no-parallel --init-script .github/gradle/central-mirror.init.gradle
+      - name: build NeoForge 1.20.4
+        run: ./gradlew -p neoforge/1.20.4 build --init-script "$GITHUB_WORKSPACE/.github/gradle/central-mirror.init.gradle"
       - name: capture build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -30,3 +32,4 @@ jobs:
           path: |
             versions/*/build/libs/*.jar
             modern/versions/*/build/libs/*.jar
+            neoforge/1.20.4/build/libs/*.jar

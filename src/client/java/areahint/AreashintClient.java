@@ -22,8 +22,9 @@ import areahint.i18n.I18nManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.file.Path;
 import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Objects;
 
 /**
  * 区域提示模组 - 客户端主类
@@ -55,7 +56,7 @@ public class AreashintClient implements ClientModInitializer {
 	private static Identifier cachedDimensionIdentifier = null;
 	// 上一次tick时玩家是否为null（用于检测进入世界）
 	private static boolean wasPlayerNull = true;
-	private static boolean hasShownDimensionalName = false; // 是否已经显示过维度域名
+	private static boolean hasShownAreaTitle; // 首次检测与已显示维度域名时，currentAreaName 都是 null
 	// 首次维度命名相关
 	private static String pendingFirstNameDimId = null; // 等待命名的维度ID
 	private static int firstNameTimeoutTicks = 0; // 超时计数器
@@ -479,7 +480,7 @@ public class AreashintClient implements ClientModInitializer {
 				cachedDimensionKey = null;
 				cachedDimensionIdentifier = null;
 				wasPlayerNull = true;
-				hasShownDimensionalName = false;
+				hasShownAreaTitle = false;
 				pendingFirstNameDimId = null;
 				firstNameTimeoutTicks = 0;
 
@@ -537,10 +538,9 @@ public class AreashintClient implements ClientModInitializer {
 
 				// 只有在维度或服务器变化时才重新加载数据和初始化
 				if (dimensionChanged || serverChanged) {
-					// 重置区域追踪器、描述交互状态和异步检测器
+					// 重置区域追踪器、描述交互状态
 					areahint.log.AreaChangeTracker.reset();
 					areahint.description.DescriptionManager.getInstance().reset();
-					asyncAreaDetector.reset();
 
 					// 如果服务器变化了，重置状态并重新初始化客户端世界文件夹
 					if (serverChanged) {
@@ -562,9 +562,11 @@ public class AreashintClient implements ClientModInitializer {
 				// 更新当前状态
 				currentDimension = dimension;
 				
-				// 每次触发时都重置状态并立即检测（包括刚进入世界的情况）
+				// 首次检测等待当前世界的正式数据，旧标题和在途结果在此作废。
+				asyncAreaDetector.reset();
+				renderManager.clearAreaTitle();
 				currentAreaName = null;
-				hasShownDimensionalName = false; // 重置维度域名显示标记
+				hasShownAreaTitle = false;
 				pendingFirstNameDimId = null; // 重置首次命名状态
 				firstNameTimeoutTicks = 0;
 
@@ -577,50 +579,6 @@ public class AreashintClient implements ClientModInitializer {
 						firstNameTimeoutTicks = FIRST_NAME_TIMEOUT;
 						areahint.dimensional.DimensionalNameUI.showFirstNamePrompt(dimId);
 						LOGGER.info("检测到未命名维度: ，已显示命名提示", dimId);
-					}
-				}
-
-				// 立即检测一次当前位置
-				double playerX = player.getX();
-				double playerY = player.getY();
-				double playerZ = player.getZ();
-
-				// 使用AreaChangeTracker检测区域变化并发送日志
-				String areaName = null;
-				if (ClientConfig.isEnabled()) {
-					areaName = areahint.log.AreaChangeTracker.detectAndLogAreaChange(areaDetector, playerX, playerY, playerZ, currentDimension);
-				}
-
-				// 立即显示结果（仅在模组启用时）
-				if (ClientConfig.isEnabled()) {
-					if (areaName != null) {
-						currentAreaName = areaName;
-						areahint.data.AreaData detectedArea = areahint.log.AreaChangeTracker.getCurrentAreaData();
-						String areaColor = detectedArea != null ? detectedArea.getColor() : "#FFFFFF";
-						renderManager.showAreaTitle(areaName, areaColor, getAreaSubtitle(detectedArea), getAreaSubtitleColor(detectedArea));
-						if (justEnteredWorld) {
-							LOGGER.info("进入世界时位于区域：{}", areaName);
-						} else {
-							LOGGER.info("切换维度时位于区域：", areaName);
-						}
-					} else {
-						// 如果不在区域内，显示维度域名
-						String dimensionId = currentDimension.toString();
-						String dimensionalName = areahint.dimensional.ClientDimensionalNameManager.getDimensionalName(dimensionId);
-						String dimColor = areahint.dimensional.ClientDimensionalNameManager.getDimensionalColor(dimensionId);
-						renderManager.showAreaTitle(dimensionalName, dimColor != null ? dimColor : "#FFFFFF");
-						hasShownDimensionalName = true;
-						if (justEnteredWorld) {
-							LOGGER.info("进入世界时显示维度域名：{}", dimensionalName);
-						} else {
-							LOGGER.info("切换维度时显示维度域名：{}", dimensionalName);
-						}
-					}
-				} else {
-					if (justEnteredWorld) {
-						LOGGER.info("进入世界时模组已禁用，不显示域名");
-					} else {
-						LOGGER.info("切换维度时模组已禁用，不显示域名");
 					}
 				}
 			}
@@ -639,48 +597,51 @@ public class AreashintClient implements ClientModInitializer {
 				}
 			}
 
-			// 异步检测：频率仍是上限，位置门控负责跳过“站着不动时重复检测同一位置”的空转
-			if (ClientConfig.isEnabled() && areaDetector.shouldDetect()) {
-				asyncAreaDetector.trySubmitDetection(player.getX(), player.getY(), player.getZ());
+			if (!ClientConfig.isEnabled()) {
+				clearAreaDisplayState();
+				return;
 			}
 
-			// 主线程消费异步检测结果
-			if (ClientConfig.isEnabled()) {
-				AsyncAreaDetector.DetectionResult result = asyncAreaDetector.pollResult();
-				if (result != null) {
-					String areaName = result.formattedName;
-
-					// 在主线程处理区域变化追踪（网络消息必须在主线程发送）
-					areahint.log.AreaChangeTracker.handlePrecomputedChange(
-						result.areaData, currentDimension);
-
-					LOGGER.debug("异步检测结果 - 区域：{}，之前区域：{}", areaName, currentAreaName);
-
-					if ((areaName == null && currentAreaName != null) ||
-						(areaName != null && !areaName.equals(currentAreaName))) {
-						currentAreaName = areaName;
-						if (areaName != null) {
-							String areaColor = result.areaData != null ? result.areaData.getColor() : "#FFFFFF";
-							renderManager.showAreaTitle(areaName, areaColor, getAreaSubtitle(result.areaData), getAreaSubtitleColor(result.areaData));
-							hasShownDimensionalName = false;
-						} else if (!hasShownDimensionalName) {
-							String dimensionId = currentDimension != null
-								? currentDimension.toString() : "minecraft:overworld";
-							String dimensionalName = areahint.dimensional
-								.ClientDimensionalNameManager.getDimensionalName(dimensionId);
-							String dimColor = areahint.dimensional
-								.ClientDimensionalNameManager.getDimensionalColor(dimensionId);
-							renderManager.showAreaTitle(dimensionalName, dimColor != null ? dimColor : "#FFFFFF");
-							hasShownDimensionalName = true;
-						}
-						}
-					}
-				} else {
-					clearAreaDisplayState();
+			if (!hasShownAreaTitle) {
+				// 等当前维度的数据就绪后再读取此刻的玩家坐标；等待期间也不提交异步检测。
+				if (areahint.world.ClientWorldFolderManager.isAreaDataReady(getDimensionFileName(currentDimension))) {
+					detectCurrentArea(player);
 				}
-			});
+				return;
+			}
+
+			if (areaDetector.shouldDetect()) {
+				asyncAreaDetector.trySubmitDetection(player.getX(), player.getY(), player.getZ());
+			}
+			AsyncAreaDetector.DetectionResult result = asyncAreaDetector.pollResult();
+			if (result != null) {
+				updateAreaTitle(result.areaData, result.formattedName);
+			}
+		});
+	}
+
+	private static void detectCurrentArea(ClientPlayerEntity player) {
+		AreaData area = areaDetector.findAreaRaw(player.getX(), player.getY(), player.getZ());
+		updateAreaTitle(area, areaDetector.formatAreaNameFromData(area));
+	}
+
+	private static void updateAreaTitle(AreaData area, String areaName) {
+		areahint.log.AreaChangeTracker.handlePrecomputedChange(area, currentDimension);
+		if (hasShownAreaTitle && Objects.equals(currentAreaName, areaName)) {
+			return;
 		}
-	
+		currentAreaName = areaName;
+		hasShownAreaTitle = true;
+		if (areaName != null) {
+			renderManager.showAreaTitle(areaName, area.getColor(), getAreaSubtitle(area), getAreaSubtitleColor(area));
+		} else {
+			String id = currentDimension.toString();
+			String name = areahint.dimensional.ClientDimensionalNameManager.getDimensionalName(id);
+			String color = areahint.dimensional.ClientDimensionalNameManager.getDimensionalColor(id);
+			renderManager.showAreaTitle(name, color != null ? color : "#FFFFFF");
+		}
+	}
+
 	/**
 	 * 获取外部配置目录路径
 	 * @return 配置目录路径
@@ -705,6 +666,12 @@ public class AreashintClient implements ClientModInitializer {
 		return areaDetector;
 	}
 	
+	// 数据包、配置或世界信息替换索引时，丢弃仍基于旧索引计算的异步结果。
+	public static void reloadAreaIndex(String fileName) {
+		asyncAreaDetector.reset();
+		areaDetector.loadAreaData(fileName);
+	}
+
 	/**
 	 * 获取渲染管理器实例
 	 * @return 渲染管理器
@@ -735,7 +702,7 @@ public class AreashintClient implements ClientModInitializer {
 	 */
 	public static void clearAreaDisplayState() {
 		currentAreaName = null;
-		hasShownDimensionalName = false;
+		hasShownAreaTitle = false;
 		areahint.log.AreaChangeTracker.reset();
 
 		if (asyncAreaDetector != null) {
@@ -774,8 +741,7 @@ public class AreashintClient implements ClientModInitializer {
 				LOGGER.info("强制重新加载维度{}的区域文件：{}", currentDimension.toString(), dimensionFileName);
 
 				// 先使旧文件产生的在途异步结果失效，防止其覆盖本次同步检测
-				asyncAreaDetector.reset();
-				areaDetector.loadAreaData(dimensionFileName);
+				reloadAreaIndex(dimensionFileName);
 
 				// 关闭状态下只重新加载同步文件，不进行域名计算，也不显示维度域名。
 				if (!ClientConfig.isEnabled()) {
@@ -784,30 +750,9 @@ public class AreashintClient implements ClientModInitializer {
 					return;
 				}
 				
-				// 立即检测当前位置
-				double playerX = player.getX();
-				double playerY = player.getY();
-				double playerZ = player.getZ();
-				AreaData detectedArea = areaDetector.findAreaRaw(playerX, playerY, playerZ);
-				String areaName = detectedArea != null ? areaDetector.formatAreaNameFromData(detectedArea) : null;
-
-				// 同步发布当前实际域名，Xaero 无需等待下一次异步检测即可更新填充差集
-				areahint.log.AreaChangeTracker.handlePrecomputedChange(detectedArea, currentDimension);
-				
-				// 立即显示结果
-				if (areaName != null) {
-					currentAreaName = areaName;
-					String areaColor = detectedArea != null ? detectedArea.getColor() : "#FFFFFF";
-					renderManager.showAreaTitle(areaName, areaColor, getAreaSubtitle(detectedArea), getAreaSubtitleColor(detectedArea));
-					LOGGER.info("网络同步后检测到位于区域：{}", areaName);
-				} else {
-					// 如果不在区域内，显示维度域名
-					String dimensionId = currentDimension.toString();
-					String dimensionalName = areahint.dimensional.ClientDimensionalNameManager.getDimensionalName(dimensionId);
-					String dimColor = areahint.dimensional.ClientDimensionalNameManager.getDimensionalColor(dimensionId);
-					renderManager.showAreaTitle(dimensionalName, dimColor != null ? dimColor : "#FFFFFF");
-					hasShownDimensionalName = true;
-					LOGGER.info("网络同步后显示维度域名：{}", dimensionalName);
+				if (areahint.world.ClientWorldFolderManager.isAreaDataReady(dimensionFileName)
+						&& currentDimension.equals(resolveDimensionIdentifier(client))) {
+					detectCurrentArea(player);
 				}
 			}
 			
@@ -888,7 +833,7 @@ public class AreashintClient implements ClientModInitializer {
 			LOGGER.error("读取区域文件信息失败", e);
 		}
 
-		areaDetector.loadAreaData(dimensionFileName);
+		reloadAreaIndex(dimensionFileName);
 	}
 	
 	/**

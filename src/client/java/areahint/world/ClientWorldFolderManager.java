@@ -9,6 +9,9 @@ import net.minecraft.client.network.ServerInfo;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 客户端世界文件夹管理器
@@ -21,6 +24,21 @@ public class ClientWorldFolderManager {
     private static String currentWorldName = null;
     private static String currentServerAddress = null;
     private static boolean isInitialized = false;
+    // 正式目录收到当前维度的完整文件才可判定首个标题，空数组也是有效快照。
+    private static final Set<String> syncedAreaFiles = new HashSet<>();
+    private static boolean expectsAreaSync;
+    private static long worldFolderReadyAt;
+    private static final long SYNC_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(30);
+
+    public static void markAreaDataReady(String fileName) {
+        syncedAreaFiles.add(fileName);
+    }
+
+    public static boolean isAreaDataReady(String fileName) {
+        // 无同步通道时沿用本地数据；同步失败时按分片过期时长恢复本地检测。
+        return !expectsAreaSync || (isInitialized && (syncedAreaFiles.contains(fileName)
+            || System.nanoTime() - worldFolderReadyAt >= SYNC_TIMEOUT_NANOS));
+    }
     
     /**
      * 重置世界文件夹管理器状态
@@ -32,6 +50,8 @@ public class ClientWorldFolderManager {
         currentWorldName = null;
         currentServerAddress = null;
         isInitialized = false;
+        syncedAreaFiles.clear();
+        expectsAreaSync = false;
     }
     
     /**
@@ -52,7 +72,7 @@ public class ClientWorldFolderManager {
             initializeWorldFolderTemporary(serverAddress, tempWorldName);
 
             // 请求服务端发送世界名称
-            ClientWorldNetworking.requestWorldInfo();
+            expectsAreaSync = ClientWorldNetworking.requestWorldInfo();
             
             AreashintClient.LOGGER.info("客户端世界文件夹临时初始化完成，等待服务端世界信息");
             
@@ -141,6 +161,10 @@ public class ClientWorldFolderManager {
         }
         
         // 设置当前世界文件夹
+        if (!isInitialized || !worldFolderPath.equals(currentWorldFolder)) {
+            worldFolderReadyAt = System.nanoTime();
+            syncedAreaFiles.clear();
+        }
         currentWorldFolder = worldFolderPath;
         currentWorldName = worldName;
         currentServerAddress = serverAddress;
@@ -303,10 +327,7 @@ public class ClientWorldFolderManager {
      * 用于切换世界或断开连接时
      */
     public static void reset() {
-        currentWorldFolder = null;
-        currentWorldName = null;
-        currentServerAddress = null;
-        isInitialized = false;
+        resetState();
         AreashintClient.LOGGER.info("客户端世界文件夹管理器已重置");
     }
     

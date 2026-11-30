@@ -301,6 +301,7 @@ public class ClientNetworking {
             Path authoritativeFile = client.getSingleplayerServer() == null ? null
                 : areahint.world.WorldFolderManager.getWorldDimensionFile(fileName);
             AreaDataSnapshotWriter.write(filePath, fileContent, authoritativeFile);
+            areahint.world.ClientWorldFolderManager.markAreaDataReady(fileName);
 
             AreashintClient.LOGGER.info("已接收并保存 " + dimensionName + " 的区域数据");
             areahint.xaero.AreaOverlayRepository.getInstance().refreshDimension(dimensionName);
@@ -318,7 +319,7 @@ public class ClientNetworking {
             if (client.level != null &&
                     dimensionName.equals(Packets.convertDimensionPathToType(client.level.dimension().identifier().getPath()))) {
                 AreashintClient.LOGGER.info("[调试] 重新加载当前维度的区域数据: " + fileName);
-                AreashintClient.getAreaDetector().loadAreaData(fileName);
+                AreashintClient.reloadAreaIndex(fileName);
                 areahint.gamemode.AreaGamemodeClient.invalidate();
                 areahint.boundviz.BoundVizManager.getInstance().reload();
             }

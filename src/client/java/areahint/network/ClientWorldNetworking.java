@@ -31,7 +31,7 @@ public class ClientWorldNetworking {
     /**
      * 向服务端请求世界信息
      */
-    public static void requestWorldInfo() {
+    public static boolean requestWorldInfo() {
         try {
             if (ClientNetworkCompat.get().canSend(Channel.C2S_REQUEST_WORLD_INFO)) {
                 NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
@@ -39,12 +39,14 @@ public class ClientWorldNetworking {
                 ClientNetworkCompat.get().sendToServer(Channel.C2S_REQUEST_WORLD_INFO, buf);
                 
                 AreashintClient.LOGGER.info("已向服务端请求世界信息");
+                return true;
             } else {
                 AreashintClient.LOGGER.warn("无法发送世界信息请求包，服务端可能不支持");
             }
         } catch (Exception e) {
             AreashintClient.LOGGER.error("请求世界信息时发生错误", e);
         }
+        return false;
     }
     
     /**

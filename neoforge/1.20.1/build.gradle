@@ -1,0 +1,6 @@
+plugins { id 'dev.architectury.loom' version '1.17.494' }
+ext.gameVersion = '1.20.1'
+ext.loaderVersion = '1.20.1-47.1.106'
+ext.minimapVersion = '33Ak0hoU'
+ext.worldMapVersion = '3Wmpi0tR'
+apply from: '../1.20.2/early.gradle'

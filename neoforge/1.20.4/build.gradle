@@ -53,27 +53,8 @@ if (!(new File(repo, 'stonecutter.gradle').getText('UTF-8') =~ /stonecutter\.act
         startParameter.configureOnDemand = true
     }
 }
-def platformTypes = [
-    'net.fabricmc.api.ModInitializer': 'areahint.neoforge.ModInitializer',
-    'net.fabricmc.api.ClientModInitializer': 'areahint.neoforge.ClientModInitializer',
-]
-def clientTypes = [
-    'event.lifecycle.v1.ClientTickEvents', 'networking.v1.ClientPlayConnectionEvents',
-    'keybinding.v1.KeyBindingHelper', 'message.v1.ClientReceiveMessageEvents',
-    'message.v1.ClientSendMessageEvents', 'rendering.v1.HudRenderCallback',
-    'screen.v1.ScreenEvents', 'screen.v1.ScreenKeyboardEvents', 'screen.v1.ScreenMouseEvents'
-]
-clientTypes.each { type ->
-    platformTypes["net.fabricmc.fabric.api.client.${type}".toString()] = "areahint.neoforge.client.${type.tokenize('.').last()}".toString()
-}
-def serverTypes = [
-    'entity.event.v1.ServerPlayerEvents', 'entity.event.v1.ServerEntityWorldChangeEvents',
-    'event.lifecycle.v1.ServerLifecycleEvents', 'event.lifecycle.v1.ServerTickEvents',
-    'networking.v1.ServerPlayConnectionEvents', 'command.v2.CommandRegistrationCallback'
-]
-serverTypes.each { type ->
-    platformTypes["net.fabricmc.fabric.api.${type}".toString()] = "areahint.neoforge.ServerEvents.${type.tokenize('.').last()}".toString()
-}
+apply from: file('../platform-types.gradle')
+def platformTypes = fabricPlatformTypes
 def prepareBaseline = tasks.register('prepareBaseline', Sync) {
     if (prepareVersionSources != null) dependsOn prepareVersionSources
     from('src/main/java', 'src/client/java')

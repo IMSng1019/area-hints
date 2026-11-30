@@ -1,0 +1,6 @@
+plugins { id 'dev.architectury.loom' version '1.17.494' }
+ext.gameVersion = '1.20.3'
+ext.loaderVersion = '20.3.8-beta'
+ext.minimapVersion = '25.2.0_NeoForge_1.20.4'
+ext.worldMapVersion = '1.39.2_NeoForge_1.20.4'
+apply from: '../1.20.2/early.gradle'

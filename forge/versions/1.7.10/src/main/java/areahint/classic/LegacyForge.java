@@ -22,7 +22,7 @@ import net.minecraft.util.ChatComponentTranslation;
 @Mod(modid = "areas_hint", name = "Area Hints", useMetadata = true,
     acceptedMinecraftVersions = "[1.7.10]", acceptableRemoteVersions = "*")
 public final class LegacyForge {
-    private final LegacyServer state = new LegacyServer();
+    private final LegacyServer state = new LegacyServer(false);
     private File configDir;
 
     @Mod.EventHandler

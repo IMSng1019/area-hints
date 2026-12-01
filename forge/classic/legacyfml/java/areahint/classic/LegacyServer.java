@@ -28,6 +28,11 @@ final class LegacyServer {
     private ClassicAreas areas;
     private File configDir;
     private String worldName;
+    private final boolean supportsSpectator;
+
+    LegacyServer() { this(true); }
+
+    LegacyServer(boolean supportsSpectator) { this.supportsSpectator = supportsSpectator; }
 
     void start(File configDir, String levelName, String motd, File worldRoot, String defaultMode) {
         this.configDir = configDir;
@@ -52,6 +57,7 @@ final class LegacyServer {
         } else {
             areas.reload();
         }
+        areas.setSpectatorFallback(supportsSpectator ? null : defaultMode);
         lastTitles.clear();
         lastModes.clear();
         lastDimensions.clear();
@@ -95,6 +101,7 @@ final class LegacyServer {
             }
             String desired = areas.gamemodeAt(dimension, player.posX, player.posY, player.posZ);
             if (desired == null) desired = ClassicServerSettings.getDefaultGamemode();
+            desired = areas.nativeGamemode(desired);
             String previous = lastModes.put(id, dimension + "/" + desired);
             if (!(dimension + "/" + desired).equals(previous)) LegacyTerrain.mode(player, desired);
         }

@@ -33,8 +33,7 @@ final class GameActions {
         if (!key.equals(previous.put(p.getUniqueID(),key)) && p.interactionManager.getGameType() != desired) p.setGameType(desired);
     }
 
-    static boolean teleport(JsonObject area, ServerPlayerEntity player, boolean random) {
-        ServerWorld world = player.getServerWorld();
+    static boolean teleport(JsonObject area, ServerPlayerEntity player, ServerWorld world, boolean random) {
         double[] position = ClassicLanding.find(area,random,new ClassicLanding.Column() {
             public int top(int x,int z) {
                 if (!world.getWorldBorder().contains(new BlockPos(x,0,z))) return -1;

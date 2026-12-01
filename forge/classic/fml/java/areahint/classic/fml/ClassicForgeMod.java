@@ -374,13 +374,21 @@ public final class ClassicForgeMod {
                 } else {
                     String name = raw.replaceFirst("^\"(.*)\"$","$1");
                     JsonObject target;
+                    net.minecraft.world.server.ServerWorld world = player.getServerWorld();
                     if ("tcp".equals(cmd) && args.length >= 3 && "approval".equals(args[1])) {
                         int index;
                         try { index = args.length < 4 ? 0 : Integer.parseInt(args[3]); }
                         catch (NumberFormatException invalid) { throw new IOException("approval.error.index"); }
-                        target = areas.preview(dim,args[2],index,player.getUniqueID(),player.hasPermissionLevel(2));
+                        boolean operator = player.hasPermissionLevel(2);
+                        String targetDimension = areas.previewDimension(args[2],player.getUniqueID(),operator);
+                        if (targetDimension == null) throw new IOException("approval.error.preview_unavailable");
+                        target = areas.preview(targetDimension,args[2],index,player.getUniqueID(),operator);
+                        // 预览的地形、世界边界和最终传送必须使用申请中记录的同一个世界。
+                        world = ClassicPlatform.world(source.getServer(),targetDimension);
+                        if (world == null) throw new IOException("approval.error.preview_unavailable");
+                        name = target.get("name").getAsString();
                     } else target = areas.area(dim,name);
-                    if (target == null || !GameActions.teleport(target,player,"udp".equals(cmd))) {
+                    if (target == null || !GameActions.teleport(target,player,world,"udp".equals(cmd))) {
                         source.sendErrorMessage(new TranslationTextComponent(target == null ? "teleport.server.error.area_not_found" : "teleport.server.error.no_landing",name));
                         return 0;
                     }

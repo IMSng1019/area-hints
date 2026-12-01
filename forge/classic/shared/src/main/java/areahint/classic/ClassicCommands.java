@@ -334,7 +334,12 @@ public final class ClassicCommands {
                 return;
             }
             if (args.length < 4 || !dim.equals(args[2].replace("\"",""))) throw new IOException("gamemode.error.dimension_changed");
-            if (mode && "select".equals(step)) { for (String m : MODES) prompt("mode " + dim + " " + m + " " + value(3)); return; }
+            if (mode && "select".equals(step)) {
+                for (String m : MODES) {
+                    if (m.equals(areas.nativeGamemode(m))) prompt("mode " + dim + " " + m + " " + value(3));
+                }
+                return;
+            }
             if (!(mode ? "mode" : "select").equals(step)) invalid();
             String target = value(mode ? 4 : 3);
             Session s = new Session(op,dim,target,areas.area(dim,target));
@@ -401,6 +406,8 @@ public final class ClassicCommands {
                     if (ClassicArea.string(record,"subtitle")==null) invalid();
                     color(s.color); record.addProperty("subtitlecolor",s.color); break;
                 case "replaceareagamemode":
+                    if (!s.value.equals(areas.nativeGamemode(s.value)))
+                        throw new IOException(ClassicLanguage.server("gamemode.error.invalid_mode", s.value));
                     if (!MODES.contains(s.value)) invalid();
                     record.addProperty("gamemode",s.value); break;
                 case "applyurbanarea":

@@ -24,6 +24,11 @@ public final class ClassicPlatform {
         return server.getWorld(DimensionType.OVERWORLD).getWorldInfo().getWorldName();
     }
 
+    static net.minecraft.world.server.ServerWorld world(MinecraftServer server,String dimension) {
+        DimensionType type = DimensionType.byName(new net.minecraft.util.ResourceLocation(dimension));
+        return type == null ? null : server.getWorld(type);
+    }
+
     static String dimension(ServerPlayerEntity player) {
         return DimensionType.getKey(player.dimension).toString();
     }

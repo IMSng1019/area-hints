@@ -23,6 +23,13 @@ public final class ClassicPlatform {
         return server.getServerConfiguration().getWorldName();
     }
 
+    static net.minecraft.world.server.ServerWorld world(MinecraftServer server,String dimension) {
+        for (net.minecraft.world.server.ServerWorld world : server.getWorlds()) {
+            if (dimension.equals(world.getDimensionKey().getLocation().toString())) return world;
+        }
+        return null;
+    }
+
     static String dimension(ServerPlayerEntity player) {
         return player.getEntityWorld().getDimensionKey().getLocation().toString();
     }

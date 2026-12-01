@@ -15,6 +15,8 @@
 
 在五个 Java 8 版本中，长按绑定键可以打开命令菜单。用 `/areahint check <联合域名>` 查看所属域名、等级、署名、高度和顶点。用 `/areahint tcp <域名>` 或 `/areahint udp <域名>` 前往中心或随机安全落点。编辑命令会在聊天中给出下一步。例如 `/areahint addsignature select 城门`、`/areahint addsignature name Alice`、`/areahint addsignature confirm` 给“城门”添加扩展署名。
 
+在 1.7.10，域名可以指定生存、创造或冒险模式。读取其他版本保存的旁观模式域名时，服务端使用当前世界的默认游戏模式。1.8.9 及其余三个版本可直接使用原版旁观模式。
+
 普通玩家在启用 `submit_approval` 的服务器上提交修改后，可以通过 `/areahint approval list` 和 `/areahint approval show <编号>` 查看申请与版本号。管理员用 `/areahint approval approve <编号> <版本号> [意见]` 批准，也可使用 `return` 打回或 `reject` 拒绝。打回后，申请人可用 `/areahint approval edit <编号> <版本号>` 接续原申请，再执行对应编辑命令；`resubmit` 可原样重提。管理员确认时会校验存档中受影响的记录。服务器开关和默认游戏模式位于 `areas-hint/server-config.json`。
 
 1.18 至 1.19.4 共六个构建节点。构建时先用 Python 3 执行仓库的 `legacy/prepare.py` 生成对应游戏源码，再由 `forge/legacy/` 适配 Forge 的事件、渲染、权限和网络接口。

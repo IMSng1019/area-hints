@@ -34,6 +34,14 @@ public final class ClassicAreas {
     final Map<UUID, JsonObject> revisions = new HashMap<>();
     private final Map<UUID,String> reviewReplies = new HashMap<>();
     private final Map<String,String> descriptionSnapshots = new HashMap<>();
+    // 仅 1.7.10 缺少旁观模式，跨版本存档仍保留原值，应用时使用该世界的原版默认模式。
+    private String spectatorFallback;
+
+    void setSpectatorFallback(String vanillaDefaultMode) { spectatorFallback = vanillaDefaultMode; }
+
+    String nativeGamemode(String mode) {
+        return spectatorFallback != null && "spectator".equals(mode) ? spectatorFallback : mode;
+    }
     private Map<String, Dimension> dimensions;
     private Map<String, Hint> fallbacks;
     private Map<String, JsonObject> dimensionInfo;

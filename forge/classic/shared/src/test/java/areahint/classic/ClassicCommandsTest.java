@@ -91,8 +91,35 @@ final class ClassicCommandsTest {
         cmd(ADMIN,"adddimensionalitydescription confirm");
         check("夜空".equals(areas.description("forge:dimension_7",null,true)));
         check(areas.pollReview(OWNER)!=null && areas.pollReview(OWNER)==null);
+        verifySpectator(config);
         check(ClassicSounds.browse(new String[]{"replacesoundevent","instrument","minecraft:note.harp","3"},
                 Arrays.asList("minecraft:note.harp")).contains("/areahint replacesoundevent select minecraft:note.harp 2.0"));
+    }
+
+    private void verifySpectator(Path config) throws IOException {
+        Path settings = config.getParent().resolve("areas-hint/server-config.json");
+        byte[] previous = java.nio.file.Files.readAllBytes(settings);
+        try {
+            JsonObject enabled = ClassicServerSettings.toJson();
+            enabled.addProperty("force_use_areahint",true);
+            java.nio.file.Files.write(settings,enabled.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            ClassicServerSettings.load(config.toFile(),"creative");
+            String change = "replaceareagamemode mode "+DIM+" spectator 西区";
+            cmd(ADMIN,change);
+            check("spectator".equals(areas.area(DIM,"西区").get("gamemode").getAsString()));
+            // 用同一份已有旁观设置的存档模拟 1.7.10，核对选项、写入拒绝和实际模式。
+            areas.setSpectatorFallback("creative");
+            cmd(ADMIN,"replaceareagamemode select "+DIM+" 西区");
+            check(replies.stream().noneMatch(line -> line.contains(" spectator ")));
+            check("creative".equals(areas.nativeGamemode(areas.area(DIM,"西区").get("gamemode").getAsString())));
+            cmd(ADMIN,"replaceareagamemode mode "+DIM+" survival 西区");
+            fail(ClassicLanguage.server("gamemode.error.invalid_mode","spectator"),()->cmd(ADMIN,change));
+            check("survival".equals(areas.area(DIM,"西区").get("gamemode").getAsString()));
+        } finally {
+            areas.setSpectatorFallback(null);
+            java.nio.file.Files.write(settings,previous);
+            ClassicServerSettings.load(config.toFile(),"survival");
+        }
     }
     private String idFromReply() { return replies.get(0).substring("/areahint approval show ".length()); }
     private void cmd(UUID player,String text) throws IOException {

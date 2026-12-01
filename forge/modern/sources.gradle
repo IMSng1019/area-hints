@@ -96,14 +96,14 @@ def prepare = tasks.register('prepareSources', Sync) {
         }
         spec.filter { String line -> platformLine(line) }
     }
-    if (newInputs) from(rootProject.file('src/1.21.9'),platform)
-    if (bus7) from(rootProject.file('src/bus7'),platform)
+    if (newInputs) from(rootProject.file('overlays/1.21.9/java'),platform)
+    if (bus7) from(rootProject.file('overlays/bus7/java'),platform)
     from(rootProject.file('src/main/java')) {
         // Forge 51 通过无参构造器初始化，两个补丁版本可以共用这个入口。
         if (mc == '1.21.1') exclude '**/AreasHintForge.java'
         platform(delegate)
     }
-    from(new File(repo,'forge/1.20.4/src/main/java'),platform)
+    from(new File(repo,'forge/shared/src/main/java'),platform)
     from(new File(sharedNeo,'src/main/java')) {
         include '**/ModHandshake.java','**/ServerEvents.java','**/ClientTickEvents.java'
         platform(delegate)

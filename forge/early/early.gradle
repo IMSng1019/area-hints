@@ -8,7 +8,7 @@ def targets = [
 def target = targets[mc]
 if (!target) throw new GradleException("Unsupported Forge target: ${mc}")
 def oldNetwork = mc == '1.20.1'
-def baselineForge = new File(repo, 'forge/1.20.4/src/main')
+def sharedForge = new File(repo, 'forge/shared/src/main')
 if (projectDir.name == 'early') layout.buildDirectory = file("build/${mc}")
 def baseline = new Properties()
 new File(repo, 'gradle.properties').withInputStream { baseline.load(it) }
@@ -65,7 +65,7 @@ def platformTypes = fabricPlatformTypes.collectEntries { name, type -> [name, ty
 def prepareBaseline = tasks.register('prepareBaseline', Sync) {
     if (prepareVersionSources != null) dependsOn prepareVersionSources
     if (!oldNetwork) {
-        from(new File(baselineForge, 'java'))
+        from(new File(sharedForge, 'java'))
     }
     def platformRoots = []
     if (oldNetwork) platformRoots.add(new File(repo, 'neoforge/1.20.1/src/main/java'))
@@ -115,7 +115,7 @@ def prepareBaseline = tasks.register('prepareBaseline', Sync) {
     inputs.property('platformTypes', platformTypes)
 }
 sourceSets.main.java.setSrcDirs([prepareBaseline])
-sourceSets.main.resources.setSrcDirs([new File(baselineForge, 'resources')])
+sourceSets.main.resources.setSrcDirs([new File(sharedForge, 'resources'), new File(repo, 'forge/early/src/main/resources')])
 sourceSets.main.resources.srcDirs(new File(repo, 'src/main/resources'), new File(repo, 'src/client/resources'))
 sourceSets.main.resources.exclude 'fabric.mod.json'
 sourceSets.test.java.srcDir(new File(sharedSourceRoot, 'test/java'))

@@ -125,14 +125,15 @@ def sources = tasks.register('prepareForgeSources', Sync) {
 
 sourceSets.main.java.setSrcDirs([sources])
 sourceSets.main.resources.srcDirs(new File(repo, 'src/main/resources'), new File(repo, 'src/client/resources'))
+sourceSets.main.resources.srcDir(file('../shared/src/main/resources'))
 sourceSets.main.resources.exclude 'fabric.mod.json'
 sourceSets.test.java.setSrcDirs([new File(node,'src/test/java'),new File(shared,'test/java')])
 sourceSets.test.resources.srcDir(new File(repo,'src/test/resources'))
 processResources {
     def patch = mc.startsWith('26.1')
-    def values = [modVersion:project.version, mcRange:patch ? '[26.1,26.1.2]' : "[${mc}]",
-            loaderRange:patch ? '[62,65)' : "[${builds[mc].tokenize('.')[0]},${builds[mc].tokenize('.')[0].toInteger()+1})",
-            forgeMinimum:patch ? '62.0.9' : builds[mc]]
+    def values = [version: project.version, mc_range: patch ? '[26.1,26.1.2]' : "[${mc}]",
+            loader: patch ? '[62,65)' : "[${builds[mc].tokenize('.')[0]},${builds[mc].tokenize('.')[0].toInteger()+1})",
+            forge_range: patch ? '[62.0.9,)' : "[${builds[mc]},)"]
     // 同一包同时提供资源和数据，因此范围包含 Mojang 的两种格式号。
     values.resourceFormat = patch ? 84 : (mc == '26.2' ? 88 : 97)
     values.dataFormat = patch ? 101 : (mc == '26.2' ? 107 : 121)

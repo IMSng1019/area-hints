@@ -40,7 +40,7 @@ dependencies {
         // Forge 新增 BucketItem.getFluid()，给原版的同签名方法保留独立开发名。
         mappings loom.layered {
             mappings "net.fabricmc:yarn:${dep('yarn')}:v2"
-            mappings(rootProject.file('bucket.tiny')) { mergeNamespace('intermediary') }
+            mappings(rootProject.file('mappings/bucket.tiny')) { mergeNamespace('intermediary') }
         }
     } else {
         mappings "net.fabricmc:yarn:${dep('yarn')}:v2"
@@ -66,9 +66,9 @@ dependencies {
 
 apply from: rootProject.file('sources.gradle')
 sourceSets.main.resources.setSrcDirs([rootProject.file('src/main/resources'), new File(repo, 'src/main/resources'), new File(repo,'src/client/resources')])
+sourceSets.main.resources.srcDir(rootProject.file('../shared/src/main/resources'))
 sourceSets.main.resources.exclude 'fabric.mod.json'
 processResources {
-    from(rootProject.file('../1.20.4/src/main/resources')) { include 'META-INF/mods.toml' }
     def baselineRange = "[${forgeVersion},${major+1})"
     def metadata = [version: version, loader: "[${neighbors ? neighbors[1] : major},${major+1})",
                     forge_range: neighbors ? "${neighbors[2]},${baselineRange}" : baselineRange,

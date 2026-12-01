@@ -37,6 +37,8 @@ public final class ClassicForgeMod {
     private static final String DISABLED_TAG = "areas_hint.disabled";
     private final Map<UUID, String> lastTitle = new HashMap<>();
     private ClassicAreas areas;
+    private final EditorChannel editor = new EditorChannel(this);
+    private final Map<UUID, String> subscribers = new HashMap<>();
 
     public ClassicForgeMod() {
         MinecraftForge.EVENT_BUS.register(this);
@@ -56,12 +58,16 @@ public final class ClassicForgeMod {
     public void stopped(FMLServerStoppedEvent event) {
         areas = null;
         lastTitle.clear();
+        editor.reset();
+        subscribers.clear();
     }
 
     @SubscribeEvent
     public void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getPlayer() instanceof ServerPlayerEntity) {
             lastTitle.remove(event.getPlayer().getUniqueID());
+            subscribers.remove(event.getPlayer().getUniqueID());
+            editor.logout(event.getPlayer().getUniqueID());
         }
     }
 
@@ -102,6 +108,11 @@ public final class ClassicForgeMod {
         dispatcher.register(literal("areahint")
                 .executes(ctx -> help(ctx.getSource()))
                 .then(literal("help").executes(ctx -> help(ctx.getSource())))
+                .then(literal("easyadd").executes(ctx -> open(ctx.getSource(), "easyadd")))
+                .then(literal("addarea").executes(ctx -> open(ctx.getSource(), "easyadd")))
+                .then(literal("editviz").executes(ctx -> open(ctx.getSource(), "vizedit")))
+                .then(literal("vizedit").executes(ctx -> open(ctx.getSource(), "vizedit")))
+                .then(literal("boundviz").executes(ctx -> open(ctx.getSource(), "boundviz")))
                 .then(literal("on").executes(ctx -> toggle(ctx.getSource(), true)))
                 .then(literal("off").executes(ctx -> toggle(ctx.getSource(), false)))
                 .then(literal("check").executes(ctx -> check(ctx.getSource())))
@@ -113,7 +124,7 @@ public final class ClassicForgeMod {
     }
 
     private int help(CommandSource source) {
-        source.sendFeedback(new StringTextComponent("/areahint on | off | check | help"), false);
+        source.sendFeedback(new StringTextComponent("/areahint on | off | check | easyadd | editviz | boundviz | help"), false);
         if (source.hasPermissionLevel(2)) {
             source.sendFeedback(new TranslationTextComponent("help.command.reload"), false);
             source.sendFeedback(new TranslationTextComponent("help.command.add"), false);
@@ -169,6 +180,7 @@ public final class ClassicForgeMod {
     private int reload(CommandSource source) {
         try {
             loadAreas(source.getServer());
+            broadcast(source.getServer(), null);
             source.sendFeedback(new TranslationTextComponent("message.message.general_51"), false);
             return 1;
         } catch (IOException failure) {
@@ -182,6 +194,7 @@ public final class ClassicForgeMod {
         if (areas == null) return reportUnavailable(source);
         try {
             String name = areas.add(ClassicPlatform.dimension(player), json);
+            broadcast(source.getServer(), ClassicPlatform.dimension(player));
             source.sendFeedback(new TranslationTextComponent("command.success.area.add")
                     .appendSibling(new StringTextComponent(" " + displayText(name))), false);
             return 1;
@@ -195,5 +208,46 @@ public final class ClassicForgeMod {
     private int reportUnavailable(CommandSource source) {
         source.sendErrorMessage(new TranslationTextComponent("message.error.general_60"));
         return 0;
+    }
+
+    private int open(CommandSource source, String action) throws CommandSyntaxException {
+        ServerPlayerEntity player = source.asPlayer();
+        if (areas == null) return reportUnavailable(source);
+        initialSync(player);
+        EditorChannel.toClient(player, action, "");
+        return 1;
+    }
+
+    void initialSync(ServerPlayerEntity player) {
+        if (areas == null) return;
+        String dimension = ClassicPlatform.dimension(player);
+        if (!dimension.equals(subscribers.put(player.getUniqueID(), dimension))) sendSnapshot(player);
+    }
+
+    private void sendSnapshot(ServerPlayerEntity player) {
+        if (!EditorChannel.toClient(player, EditorChannel.SYNC, areas.snapshot(ClassicPlatform.dimension(player)))) {
+            EditorChannel.toClient(player, EditorChannel.ERROR, "vizedit.error.size");
+        }
+    }
+
+    private void broadcast(MinecraftServer server, String dimension) {
+        for (ServerPlayerEntity player : server.getPlayerList().getPlayers()) {
+            String current = ClassicPlatform.dimension(player);
+            if (current.equals(subscribers.get(player.getUniqueID())) && (dimension == null || current.equals(dimension))) {
+                sendSnapshot(player);
+            }
+        }
+    }
+
+    void save(ServerPlayerEntity player, String dimension, String request) {
+        if (areas == null || !dimension.equals(ClassicPlatform.dimension(player))) return;
+        try {
+            String name = areas.edit(dimension, request, player.getGameProfile().getName(), player.hasPermissionLevel(2));
+            broadcast(player.getServer(), dimension);
+            EditorChannel.toClient(player, EditorChannel.SAVED, name);
+        } catch (IOException failure) {
+            LOGGER.warn("域名草稿保存失败：{}", failure.getMessage());
+            EditorChannel.toClient(player, EditorChannel.ERROR, failure.getMessage());
+        }
     }
 }

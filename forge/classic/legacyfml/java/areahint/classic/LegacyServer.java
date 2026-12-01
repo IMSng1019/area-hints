@@ -13,9 +13,10 @@ import org.apache.logging.log4j.Logger;
 
 /** 旧版 FML 的服务端状态只由逻辑服务端线程访问。 */
 final class LegacyServer {
-    static final String USAGE = "/areahint <check|on|off|reload|add JSON>";
+    static final String USAGE = "/areahint <easyadd|editviz|boundviz|check|on|off|reload|add JSON>";
     private static final Logger LOG = LogManager.getLogger("areas_hint");
     private final Map<UUID, String> lastTitles = new HashMap<>();
+    private final LegacyEditing editing = new LegacyEditing();
     private ClassicAreas areas;
     private File configDir;
     private String worldName;
@@ -44,18 +45,22 @@ final class LegacyServer {
     }
 
     void stop() {
+        editing.clear();
         areas = null;
         lastTitles.clear();
     }
 
     void logout(EntityPlayerMP player) {
+        editing.logout(player);
         lastTitles.remove(player.getUniqueID());
     }
 
     void tick(EntityPlayerMP player) {
         // 玩家每五刻检测一次，跨维度时即使域名相同也重新显示。
         UUID id = player.getUniqueID();
-        if (areas == null || player.ticksExisted % 5 != 0 || LegacyPreferences.isDisabled(player)) return;
+        if (areas == null || player.ticksExisted % 5 != 0) return;
+        editing.tick(areas, player);
+        if (LegacyPreferences.isDisabled(player)) return;
         String dimension = ClassicAreas.dimension(player.dimension);
         ClassicAreas.Hint hint = areas.hint(dimension, player.posX, player.posY, player.posZ);
         if (hint.title == null || hint.title.isEmpty()) {
@@ -130,7 +135,7 @@ final class LegacyServer {
             String json = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
             String name = areas.add(dimension, json);
             LegacyForge.reply(player, "command.success.area.add", " " + name);
-        } else {
+        } else if (!editing.command(areas, player, args)) {
             LegacyForge.reply(player, "", USAGE);
         }
     }

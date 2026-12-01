@@ -34,8 +34,12 @@ unimined.minecraft {
 }
 
 sourceSets.main.java.srcDirs += [new File(repo, 'forge/classic/shared/src/main/java'), new File(repo, "forge/classic/${family}/java")]
+sourceSets.main.java.srcDir new File(repo, 'forge/classic/xaero/java')
 sourceSets.main.resources.srcDir new File(repo, "forge/classic/${family}/resources")
 sourceSets.test.java.srcDir new File(repo, 'forge/classic/shared/src/test/java')
+def gameGson = sourceSets.main.compileClasspath.filter { it.name.startsWith('gson-') }
+sourceSets.test.compileClasspath += gameGson
+sourceSets.test.runtimeClasspath += gameGson
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release = 8
@@ -94,7 +98,18 @@ processResources {
 tasks.register('testClassicAreas', JavaExec) {
     dependsOn testClasses
     // Unimined 仅将游戏自带的 Gson 放入主源码编译路径，测试也应使用该版本。
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath.filter { it.name.startsWith('gson-') }
+    classpath = sourceSets.test.runtimeClasspath
     mainClass = 'areahint.classic.ClassicAreasTest'
 }
 check.dependsOn testClassicAreas
+if (classicFml) {
+    sourceSets.test.java.srcDir new File(repo, 'forge/classic/legacyfml/test')
+    def gameNetty = sourceSets.main.compileClasspath.filter { it.name.startsWith('netty-') }
+    sourceSets.test.compileClasspath += gameNetty
+    tasks.register('testClassicFrames', JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath + gameNetty
+        mainClass = 'areahint.classic.LegacyFramesTest'
+    }
+    check.dependsOn testClassicFrames
+}

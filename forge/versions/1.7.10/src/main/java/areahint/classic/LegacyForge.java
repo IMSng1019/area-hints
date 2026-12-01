@@ -28,6 +28,7 @@ public final class LegacyForge {
     @Mod.EventHandler
     public void init(FMLPreInitializationEvent event) {
         configDir = event.getModConfigurationDirectory();
+        LegacyChannel.init(event.getSide());
         FMLCommonHandler.instance().bus().register(this);
         LegacyTitles.register(event.getSide());
     }

@@ -29,6 +29,9 @@ def verify(path, minecraft):
             assert json.loads(jar.read("pack.mcmeta"))["pack"]["pack_format"] == {"1.14.4": 4, "1.16.5": 6}[minecraft]
             entry = "areahint/classic/fml/ClassicForgeMod.class"
         assert {entry, "areahint/classic/ClassicAreas.class", "assets/areas-hint/icon.png"} <= names
+        screen = "LegacyEditorScreen" if legacy else "fml/EditorScreen"
+        for component in (screen, "ClassicEditor", "ClassicCanvas", "ClassicChanges", "xaero/ClassicXaero"):
+            assert f"areahint/classic/{component}.class" in names, component
         assert not names.intersection({"fabric.mod.json", "META-INF/neoforge.mods.toml"})
         classes = [jar.read(name) for name in names if name.endswith(".class")]
         for bytecode in classes:

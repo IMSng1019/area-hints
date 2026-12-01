@@ -32,6 +32,7 @@ public final class ClassicAreas {
     private final Path directory;
     private Map<String, Dimension> dimensions;
     private Map<String, Hint> fallbacks;
+    private Map<String, JsonObject> dimensionInfo;
 
     public static final class Hint {
         static final Hint EMPTY = new Hint(null, null);
@@ -103,6 +104,7 @@ public final class ClassicAreas {
             loaded.put("minecraft:" + path, new Dimension(file, read(file)));
         }
         Map<String, Hint> names = new HashMap<>();
+        Map<String, JsonObject> info = new HashMap<>();
         Path file = directory.resolve("dimensional_names.json");
         for (JsonElement element : read(file)) {
             try {
@@ -111,6 +113,7 @@ public final class ClassicAreas {
                 String name = ClassicArea.string(data, "displayName");
                 if (id != null && name != null) {
                     names.put(id, new Hint(ClassicArea.colored(name, ClassicArea.string(data, "color")), null));
+                    info.put(id, data);
                 }
             } catch (RuntimeException e) {
                 throw new IOException(file.getFileName() + ": " + e.getMessage(), e);
@@ -119,6 +122,7 @@ public final class ClassicAreas {
         // 只有所有文件都解析成功才切换，避免一次失败的 reload 清空其他维度。
         dimensions = loaded;
         fallbacks = names;
+        dimensionInfo = info;
     }
 
     public synchronized Hint hint(String dimensionId, double x, double y, double z) {
@@ -134,6 +138,25 @@ public final class ClassicAreas {
     public synchronized List<String> names(String dimensionId) {
         Dimension current = dimensions.get(dimensionId);
         return current == null ? Collections.<String>emptyList() : current.names;
+    }
+
+    public synchronized String snapshot(String dimensionId) {
+        Dimension current = dimensions.get(dimensionId);
+        return current == null ? "[]" : current.snapshot;
+    }
+
+    public synchronized String edit(String dimensionId, String request, String playerName, boolean operator) throws IOException {
+        Dimension current = dimensions.get(dimensionId);
+        if (current == null) throw new IOException("vizedit.error.dimension");
+        JsonArray entries = read(current.file);
+        ClassicChanges change = new ClassicChanges(entries, dimensionId, dimensionInfo.get(dimensionId), playerName, operator);
+        try {
+            String name = change.apply(new JsonParser().parse(request).getAsJsonObject());
+            writeDimension(dimensionId, current.file, change.document());
+            return name;
+        } catch (RuntimeException failure) {
+            throw new IOException("vizedit.error.invalid", failure);
+        }
     }
 
     public synchronized String add(String dimensionId, String json) throws IOException {
@@ -158,17 +181,21 @@ public final class ClassicAreas {
         }
         object.add("second-vertices", area.bounds());
         entries.add(object);
-        Dimension updated = new Dimension(current.file, entries);
+        writeDimension(dimensionId, current.file, entries);
+        return area.name;
+    }
+
+    private void writeDimension(String dimensionId, Path file, JsonArray entries) throws IOException {
+        Dimension updated = new Dimension(file, entries);
         Path temp = Files.createTempFile(directory, "areahint-", ".tmp");
         try {
             Files.write(temp, JSON.toJson(entries).getBytes(StandardCharsets.UTF_8));
             try {
-                Files.move(temp, current.file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temp, current.file, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
             }
             dimensions.put(dimensionId, updated);
-            return area.name;
         } finally {
             Files.deleteIfExists(temp);
         }
@@ -176,6 +203,7 @@ public final class ClassicAreas {
 
     private static final class Dimension {
         final Path file;
+        final String snapshot;
         final List<ClassicArea> roots = new ArrayList<>();
         final Map<String, List<ClassicArea>> children = new HashMap<>();
         final Map<String, ClassicArea> byName = new HashMap<>();
@@ -183,6 +211,7 @@ public final class ClassicAreas {
 
         Dimension(Path file, JsonArray entries) throws IOException {
             this.file = file;
+            this.snapshot = entries.toString();
             LinkedHashSet<String> displayNames = new LinkedHashSet<>();
             for (JsonElement item : entries) {
                 try {

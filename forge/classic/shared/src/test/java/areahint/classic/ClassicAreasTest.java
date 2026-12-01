@@ -68,6 +68,7 @@ public final class ClassicAreasTest {
         equal(null, areas.hint("mod:moon", 0, 0, 0).title);
         equal("恶堕之域", areas.title(ClassicAreas.dimension(-1), 0, 0, 0));
         equal("蛮荒大陆", ClassicAreas.open(game.resolve("config").toFile(), "另一个世界").title(WORLD, 0, 5, 0));
+        ClassicEditorTest.verify(areas, WORLD);
     }
 
     private interface Operation { void run() throws IOException; }

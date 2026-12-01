@@ -1,12 +1,15 @@
 # Forge 适配目录
 
-从仓库根目录使用 Gradle Wrapper 构建。各版本线共用 `forge/src/main/resources/META-INF/mods.toml`，构建脚本填入模组版本、加载器和游戏版本范围。
+以下命令从仓库根目录执行。1.12.2 及更早版本使用 `mcmod.info`，后续版本使用 `META-INF/mods.toml`。构建时按游戏版本填入加载元数据。
 
 | 目录 | 用途 | 构建示例 |
 | --- | --- | --- |
+| `forge/versions/<版本号>/` | 1.7.10、1.8.9、1.12.2、1.14.4、1.16.5，使用独立的 Gradle Wrapper 构建 Java 8 模组 | `bash forge/classic/gradlew -p forge/versions/1.7.10 build` |
 | `forge/versions/<版本号>/` | 1.18 至 1.20.4 的构建入口，按[安装表](../README.zh-CN.md#forge-安装)选择 JAR 基线 | `./gradlew -p forge/versions/1.19.2 build` |
 | `forge/` | 1.20.6 至 1.21.11 的构建入口，共用源码在 `src/`，各版本的差异在 `versions/` | `./gradlew -p forge -PtargetMc=1.21.8 build` |
 | `forge/modern/` | 26.x 的 ForgeGradle 工程，使用官方命名和 Java 25 | `./gradlew -p forge/modern -Pminecraft=26.3 build` |
+
+构建上表五个 Java 8 成品时，用 JDK 21 启动 `forge/classic` 下的 Gradle Wrapper。Windows 示例为 `.\forge\classic\gradlew.bat -p forge/versions/1.16.5 build`。成品位于 `forge/versions/1.16.5/build/libs/`，安装时选择文件名以模组版本号结尾的 JAR。`build` 包括世界文件和域名检测测试；可用 `python tools/check_classic_forge_jar.py <游戏版本> <成品路径>` 复核字节码、元数据和各语言资源。
 
 `forge/versions/1.20.4/src/` 保存早期版本的资源模板，以及后续版本仍复用的 Forge 入口、握手和网络实现。1.20.1 的旧网络协议适配从对应的 NeoForge 源码生成。26.x 的实现位于 `forge/modern/src/`。
 

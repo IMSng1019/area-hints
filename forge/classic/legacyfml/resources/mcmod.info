@@ -1,0 +1,12 @@
+[
+  {
+    "modid": "areas_hint",
+    "name": "Area Hints - 域名",
+    "description": "Displays the domain name when a player enters an area.",
+    "version": "${version}",
+    "mcversion": "${mcversion}",
+    "url": "https://github.com/IMSng1019/area-hints",
+    "authorList": ["IMSng"],
+    "logoFile": "assets/areas-hint/icon.png"
+  }
+]

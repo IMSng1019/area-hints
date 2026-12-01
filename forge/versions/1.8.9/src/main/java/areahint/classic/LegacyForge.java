@@ -1,0 +1,91 @@
+package areahint.classic;
+
+import java.io.File;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
+import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
+import net.minecraftforge.fml.common.event.FMLServerStoppedEvent;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraft.command.CommandBase;
+import net.minecraft.command.ICommandSender;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.network.play.server.S45PacketTitle;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatComponentTranslation;
+
+/** 注册 1.8.9 的 FML 生命周期与域名指令。 */
+@Mod(modid = "areas_hint", name = "Area Hints", useMetadata = true,
+    acceptedMinecraftVersions = "[1.8.9]", acceptableRemoteVersions = "*")
+public final class LegacyForge {
+    private final LegacyServer state = new LegacyServer();
+    private File configDir;
+
+    @Mod.EventHandler
+    public void init(FMLPreInitializationEvent event) {
+        configDir = event.getModConfigurationDirectory();
+        MinecraftForge.EVENT_BUS.register(this);
+    }
+
+    @Mod.EventHandler
+    public void start(FMLServerStartingEvent event) {
+        MinecraftServer server = event.getServer();
+        state.start(configDir, server.getEntityWorld().getWorldInfo().getWorldName(), server.getMOTD());
+        event.registerServerCommand(new CommandBase() {
+            @Override
+            public String getCommandName() { return "areahint"; }
+
+            @Override
+            public String getCommandUsage(ICommandSender sender) { return LegacyServer.USAGE; }
+
+            @Override
+            public int getRequiredPermissionLevel() { return 0; }
+
+            @Override
+            public void processCommand(ICommandSender sender, String[] args) {
+                state.command(sender, args);
+            }
+        });
+    }
+
+    @Mod.EventHandler
+    public void stop(FMLServerStoppedEvent event) {
+        state.stop();
+    }
+
+    @SubscribeEvent
+    public void tick(TickEvent.PlayerTickEvent event) {
+        if (event.side == Side.SERVER && event.phase == TickEvent.Phase.END && event.player instanceof EntityPlayerMP) {
+            state.tick((EntityPlayerMP) event.player);
+        }
+    }
+
+    @SubscribeEvent
+    public void logout(PlayerLoggedOutEvent event) {
+        if (event.player instanceof EntityPlayerMP) state.logout((EntityPlayerMP) event.player);
+    }
+
+    static boolean isOperator(ICommandSender sender) {
+        return sender.canCommandSenderUseCommand(2, "areahint");
+    }
+
+    static void reply(ICommandSender sender, String key, String text) {
+        String localized = LegacyMessages.lookup(sender, key);
+        sender.addChatMessage(localized != null ? new ChatComponentText(localized + text)
+            : new ChatComponentTranslation(key).appendText(text));
+    }
+
+    static void show(EntityPlayerMP player, String title, String subtitle) {
+        player.playerNetServerHandler.sendPacket(new S45PacketTitle(10, 60, 15));
+        player.playerNetServerHandler.sendPacket(new S45PacketTitle(S45PacketTitle.Type.SUBTITLE, new ChatComponentText(subtitle)));
+        player.playerNetServerHandler.sendPacket(new S45PacketTitle(S45PacketTitle.Type.TITLE, new ChatComponentText(title)));
+    }
+
+    static void clear(EntityPlayerMP player) {
+        player.playerNetServerHandler.sendPacket(new S45PacketTitle(S45PacketTitle.Type.CLEAR, new ChatComponentText("")));
+    }
+}

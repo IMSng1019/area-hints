@@ -111,7 +111,7 @@ These are the targets currently enabled in `settings.gradle`, with dependencies 
 | 26.2 | `26.2` | `25` | `0.19.5` | `0.161.0+26.2` |
 | 26.3 | `26.3` | `25` | `0.19.5` | `0.166.2+26.3` |
 
-For Minecraft 1.16.5, select Java 17 in the launcher and use Java 17 to start a dedicated server.
+For Fabric on Minecraft 1.16.5, select Java 17 in the launcher and use Java 17 to start a dedicated server. The Forge build for 1.16.5 uses Java 8.
 
 Use the same Fabric JAR for every game version in a row. Install Fabric API for the actual game version. For example, Minecraft 1.20.5 uses the 1.20.6 mod JAR with Fabric API for 1.20.5. For 26.1, use 0.145.1+26.1 or a compatible later release.
 
@@ -122,6 +122,8 @@ LuckPerms, BlueMap, Mod Menu, Xaero's Minimap, Xaero's World Map, and VulkanMod 
 ## Installation
 
 **Forge** supports the Minecraft releases with official Forge builds from 1.18 through 26.3. Install the same JAR in the client and server `mods` folders. Minecraft 1.18 and 1.18.1 share the 1.18.1 JAR, and Minecraft 1.19.1 and 1.19.2 share the 1.19.2 JAR. On 1.18 and 1.18.1 the area editor uses its built-in coordinate grid. For other releases, see the [Forge installation table](README.zh-CN.md#forge-安装).
+
+Separate Java 8 Forge builds for **1.7.10, 1.8.9, 1.12.2, 1.14.4 and 1.16.5** provide area and dimension titles from the server's world folder. They support nested polygons, altitude limits, surface names, subtitles and the `check`, `on`, `off`, `add` and `reload` commands. The visual editor, boundary renderer and map integrations are pending for these five versions.
 
 **NeoForge** uses the same area JSON format, world folders and translations as the corresponding Fabric version. Place the matching NeoForge JAR in the client and server `mods` folders. Some Minecraft patches share a JAR. For example, use `area-hints-neoforge-1.21.8-4.8.9.jar` on Minecraft 1.21.6, 1.21.7 and 1.21.8. See the [NeoForge version table](README.zh-CN.md#neoforge-安装).
 

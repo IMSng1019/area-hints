@@ -1,0 +1,100 @@
+import groovy.json.JsonSlurper
+
+def repo = file('../../..')
+def mc = projectDir.name
+def targets = [
+    '1.7.10': [forge: '10.13.4.1614-1.7.10', mappings: '12-1.7.10'],
+    '1.8.9': [forge: '11.15.1.2318-1.8.9', mappings: '22-1.8.9'],
+    '1.12.2': [forge: '14.23.5.2859', mappings: '39-1.12'],
+    '1.14.4': [forge: '28.2.26', mappings: '20190719-1.14.3', loader: 28, pack: 4],
+    '1.16.5': [forge: '36.2.34', mappings: '20210309-1.16.5', loader: 36, pack: 6]
+]
+def target = targets[mc]
+def classicFml = !target.loader
+def family = classicFml ? 'legacyfml' : 'fml'
+def props = new Properties()
+new File(repo, 'gradle.properties').withInputStream { props.load(it) }
+version = props.mod_version
+group = props.maven_group
+base.archivesName = "${props.archives_base_name}-forge-${mc}"
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.minecraftforge.net/' }
+    maven { url = 'https://repo.spongepowered.org/maven/' }
+}
+
+unimined.minecraft {
+    version mc
+    mappings {
+        searge()
+        mcp(classicFml ? 'stable' : 'snapshot', target.mappings)
+    }
+    minecraftForge { loader target.forge }
+}
+
+sourceSets.main.java.srcDirs += [new File(repo, 'forge/classic/shared/src/main/java'), new File(repo, "forge/classic/${family}/java")]
+sourceSets.main.resources.srcDir new File(repo, "forge/classic/${family}/resources")
+sourceSets.test.java.srcDir new File(repo, 'forge/classic/shared/src/test/java')
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 8
+}
+
+def terms = new File(repo, 'src/main/resources/assets/areas-hint/lang')
+def generatedLang = layout.buildDirectory.dir('generated/classicLang')
+def convertLang = tasks.register('convertClassicLang') {
+    inputs.dir terms
+    inputs.property('minecraft', mc)
+    outputs.dir generatedLang
+    doLast {
+        def dest = generatedLang.get().dir('assets/areas-hint/lang').asFile
+        delete(dest)
+        dest.mkdirs()
+        fileTree(terms).matching { include '*.json' }.each { source ->
+            String locale = source.name - '.json'
+            // 1.7 和 1.8 资源加载器保留语言代码中的大写地区名。
+            if (mc != '1.12.2') {
+                def code = locale.split('_', 3)
+                if (code.length >= 2) code[1] = code[1].toUpperCase(Locale.ROOT)
+                locale = code.join('_')
+            }
+            new File(dest, locale + '.lang').withWriter('UTF-8') { writer ->
+                new JsonSlurper().parse(source, 'UTF-8').each { key, value ->
+                    writer.writeLine("${key}=${value.replaceAll(/[\r\n]+/, ' ')}")
+                }
+            }
+        }
+    }
+}
+
+processResources {
+    filteringCharset = 'UTF-8'
+    inputs.properties(mcversion: mc, version: version)
+    from(new File(repo, 'src/main/resources')) {
+        include 'assets/areas-hint/icon.png', 'META-INF/Province-LICENSE'
+    }
+    from(new File(repo, 'LICENSE'))
+    if (classicFml) {
+        from(convertLang)
+        filesMatching('mcmod.info') { expand(mcversion: mc, version: project.version) }
+    } else {
+        from(terms) { into 'assets/areas-hint/lang' }
+        from(new File(repo, 'forge/src/main/resources/META-INF/mods.toml')) {
+            into 'META-INF'
+            expand(version: project.version, loader: "[${target.loader},${target.loader + 1})",
+                    forge_range: "[${target.forge},${target.loader + 1})", mc_range: "[${mc}]")
+        }
+        from(new File(repo, 'forge/versions/1.20.4/src/main/resources/pack.mcmeta')) {
+            expand(pack_format: target.pack)
+        }
+    }
+}
+
+tasks.register('testClassicAreas', JavaExec) {
+    dependsOn testClasses
+    // Unimined 仅将游戏自带的 Gson 放入主源码编译路径，测试也应使用该版本。
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath.filter { it.name.startsWith('gson-') }
+    mainClass = 'areahint.classic.ClassicAreasTest'
+}
+check.dependsOn testClassicAreas

@@ -1,0 +1,133 @@
+package areahint.classic;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+/** 兼容旧版 Gson 的只读几何数据，加载时缓存边界和顶点平均中心。 */
+final class ClassicArea {
+    final String name;
+    final String displayName;
+    final String coloredName;
+    final String subtitle;
+    final String parent;
+    final int level;
+    private final double[] xs;
+    private final double[] zs;
+    private final double bottom;
+    private final double top;
+    private double west = Double.POSITIVE_INFINITY, east = Double.NEGATIVE_INFINITY;
+    private double north = Double.POSITIVE_INFINITY, south = Double.NEGATIVE_INFINITY;
+    private double centerX, centerZ;
+
+    ClassicArea(JsonObject data) {
+        name = string(data, "name");
+        if (name == null) throw new IllegalArgumentException("name");
+        String surface = string(data, "surfacename");
+        displayName = surface == null ? name : surface;
+        coloredName = colored(displayName, string(data, "color"));
+        subtitle = colored(string(data, "subtitle"), string(data, "subtitlecolor"));
+        parent = string(data, "base-name");
+        level = data.get("level").getAsBigDecimal().intValueExact();
+        if (level < 1) throw new IllegalArgumentException("level");
+        JsonObject altitude = data.has("altitude") && !data.get("altitude").isJsonNull()
+                ? data.getAsJsonObject("altitude") : new JsonObject();
+        bottom = limit(altitude, "min", Double.NEGATIVE_INFINITY);
+        top = limit(altitude, "max", Double.POSITIVE_INFINITY);
+        if (bottom > top) throw new IllegalArgumentException("altitude");
+
+        JsonArray polygon = data.getAsJsonArray("vertices");
+        if (polygon.size() < 3) throw new IllegalArgumentException("vertices");
+        xs = new double[polygon.size()];
+        zs = new double[polygon.size()];
+        for (int i = 0; i < polygon.size(); i++) {
+            JsonObject vertex = polygon.get(i).getAsJsonObject();
+            double x = number(vertex, "x");
+            double z = number(vertex, "z");
+            xs[i] = x;
+            zs[i] = z;
+            centerX += x;
+            centerZ += z;
+            west = Math.min(west, x);
+            east = Math.max(east, x);
+            north = Math.min(north, z);
+            south = Math.max(south, z);
+        }
+        centerX /= polygon.size();
+        centerZ /= polygon.size();
+    }
+
+    private static double number(JsonObject object, String key) {
+        double n = object.get(key).getAsDouble();
+        if (!Double.isFinite(n)) throw new IllegalArgumentException(key);
+        return n;
+    }
+
+    private static double limit(JsonObject altitude, String key, double fallback) {
+        return altitude.has(key) && !altitude.get(key).isJsonNull() ? number(altitude, key) : fallback;
+    }
+
+    static String string(JsonObject data, String key) {
+        JsonElement value = data.get(key);
+        if (value == null || value.isJsonNull()) return null;
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) throw new IllegalArgumentException(key);
+        String text = value.getAsString();
+        return text.trim().isEmpty() ? null : text;
+    }
+
+    // 旧版原版标题支持十六色，加载时将 RGB 投影到最近的原版颜色。
+    private static final int[] PALETTE = {0x000000, 0x0000aa, 0x00aa00, 0x00aaaa,
+            0xaa0000, 0xaa00aa, 0xffaa00, 0xaaaaaa, 0x555555, 0x5555ff, 0x55ff55,
+            0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff};
+
+    static String colored(String text, String color) {
+        if (text == null || color == null || !color.matches("#[0-9a-fA-F]{6}")) return text;
+        int rgb = Integer.parseInt(color.substring(1), 16);
+        int closest = 0;
+        int minimum = Integer.MAX_VALUE;
+        for (int i = 0; i < PALETTE.length; i++) {
+            int r = (rgb >> 16) - (PALETTE[i] >> 16);
+            int g = ((rgb >> 8) & 255) - ((PALETTE[i] >> 8) & 255);
+            int b = (rgb & 255) - (PALETTE[i] & 255);
+            int distance = r * r + g * g + b * b;
+            if (distance < minimum) {
+                closest = i;
+                minimum = distance;
+            }
+        }
+        return "§" + Character.forDigit(closest, 16) + text + "§r";
+    }
+
+    boolean contains(double x, double y, double z) {
+        if (y < bottom || y > top || x < west || x > east || z < north || z > south) return false;
+        // 与客户端 RayCasting 相同，水平射线只计算右侧交点，水平边跳过。
+        boolean inside = false;
+        for (int i = 0, j = zs.length - 1; i < zs.length; j = i++) {
+            if ((zs[i] > z) != (zs[j] > z)
+                    && x < xs[j] + (z - zs[j]) * (xs[i] - xs[j]) / (zs[i] - zs[j])) inside = !inside;
+        }
+        return inside;
+    }
+
+    double distanceSquared(double x, double z) {
+        double dx = x - centerX;
+        double dz = z - centerZ;
+        return dx * dx + dz * dz;
+    }
+
+    JsonArray bounds() {
+        JsonArray bounds = new JsonArray();
+        bounds.add(vertex(west, south));
+        bounds.add(vertex(east, south));
+        bounds.add(vertex(east, north));
+        bounds.add(vertex(west, north));
+        return bounds;
+    }
+
+    private static JsonObject vertex(double x, double z) {
+        JsonObject vertex = new JsonObject();
+        vertex.addProperty("x", x);
+        vertex.addProperty("z", z);
+        return vertex;
+    }
+}

@@ -30,7 +30,6 @@ final class LegacyEditing {
             case "boundviz": mode = "bounds"; break;
             case "addarea": case "easyadd":
                 mode = args.length == 1 ? "new" : args[1];
-                if (!("new".equals(mode) || "finish".equals(mode) || "continue".equals(mode) || "cancel".equals(mode))) return false;
                 break;
             default: return false;
         }
@@ -45,6 +44,16 @@ final class LegacyEditing {
             session.started = System.nanoTime();
         }
         if ("cancel".equals(mode)) session.token = "";
+        if (("easyadd".equals(args[0]) || "addarea".equals(args[0])) && args.length > 1) {
+            if (session.token.isEmpty() && !"cancel".equals(mode)) {
+                LegacyForge.reply(player,"vizedit.client.invalid_session","");
+                return true;
+            }
+            com.google.gson.JsonArray parameters = new com.google.gson.JsonArray();
+            for (int i=1; i<args.length; i++) parameters.add(new com.google.gson.JsonPrimitive(args[i]));
+            LegacyChannel.send(player,"easy\n"+dimension+"\n"+session.token+"\n"+parameters);
+            return true;
+        }
         send(player, areas, session, mode);
         return true;
     }
@@ -55,17 +64,21 @@ final class LegacyEditing {
         String dimension = ClassicAreas.dimension(player.dimension);
         Session session = session(player, dimension);
         String incoming = LegacyPeers.poll(connection);
-        if (("sync:" + dimension).equals(incoming)) {
+        if (("record:" + dimension).equals(incoming)) {
+            if (ClassicCommands.record(areas,dimension,player.getUniqueID(),player.posX,player.posZ))
+                LegacyForge.reply(player,"easyadd.message.coordinate.record"," " + player.posX + ", " + player.posZ);
+            else LegacyServer.description(areas,dimension,player);
+        } else if (("sync:" + dimension).equals(incoming)) {
             send(player, areas, session, "sync");
         } else if (incoming != null) {
             String[] message = incoming.split("\n", 3);
             if (message.length == 3 && dimension.equals(message[0]) && !session.token.isEmpty()
                     && session.token.equals(message[1]) && System.nanoTime() - session.started <= 1_800_000_000_000L) {
                 try {
-                    areas.edit(dimension, message[2], player.getGameProfile().getName(), LegacyForge.isOperator(player));
+                    String receipt = areas.submitEdit(dimension, message[2], player.getUniqueID(),player.getGameProfile().getName(), LegacyForge.isOperator(player));
                     session.token = "";
                     send(player, areas, session, "saved");
-                    LegacyForge.reply(player, "vizedit.message.saved", "");
+                    LegacyForge.reply(player, "", receipt);
                 } catch (IOException | IllegalArgumentException e) {
                     // 编辑失败继续保留客户端草稿，包括并发修改和权限拒绝。
                     String key = e.getMessage();
@@ -79,13 +92,35 @@ final class LegacyEditing {
         }
         String snapshot = areas.snapshot(dimension);
         if (!snapshot.equals(session.snapshot)) send(player, areas, session, "sync");
+        if (!session.token.isEmpty()) descriptions(player, areas, session);
     }
 
     private void send(EntityPlayerMP player, ClassicAreas areas, Session session, String action) {
         String snapshot = areas.snapshot(session.dimension);
         boolean sent = LegacyChannel.send(player, action + "\n" + session.dimension + "\n" + session.token + "\n" + snapshot);
+        if (sent && ("new".equals(action) || "editor".equals(action))) descriptions(player,areas,session);
+        if (sent && ("sync".equals(action) || session.snapshot == null)) policy(player,areas);
         if (!sent) LegacyForge.reply(player, "vizedit.error.size", "");
         session.snapshot = snapshot;
+    }
+
+    private void descriptions(EntityPlayerMP player,ClassicAreas areas,Session session) {
+        String snapshot = areas.descriptionSnapshot(session.dimension);
+        if (snapshot.equals(session.descriptions)) return;
+        if (!LegacyChannel.send(player,"descriptions\n"+session.dimension+"\n"+session.token+"\n"+snapshot))
+            LegacyForge.reply(player,"vizedit.error.size","");
+        session.descriptions = snapshot;
+    }
+
+    static void policy(EntityPlayerMP player, ClassicAreas areas) {
+        String dim = ClassicAreas.dimension(player.dimension);
+        com.google.gson.JsonObject policy = new com.google.gson.JsonObject();
+        policy.addProperty("enabled",!LegacyPreferences.isDisabled(player));
+        // 用无限远处的无命中结果复用维度域名、颜色和副标题的回退规则。
+        ClassicAreas.Hint fallback = areas.hint(dim,Double.POSITIVE_INFINITY,0,Double.POSITIVE_INFINITY);
+        policy.addProperty("title",fallback.title);
+        policy.addProperty("subtitle",fallback.subtitle);
+        LegacyChannel.send(player,"policy\n"+dim+"\n\n"+policy);
     }
 
     private static final class Session {
@@ -93,6 +128,7 @@ final class LegacyEditing {
         String token = "";
         long started;
         String snapshot;
+        String descriptions;
         Session(String dimension) { this.dimension = dimension; }
     }
 }

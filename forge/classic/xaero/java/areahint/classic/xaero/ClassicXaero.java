@@ -2,6 +2,7 @@ package areahint.classic.xaero;
 
 import areahint.classic.ClassicAreas;
 import areahint.classic.ClassicEditor;
+import areahint.classic.ClassicClientSettings;
 import java.util.logging.Logger;
 import static areahint.classic.xaero.XaeroMembers.*;
 
@@ -14,6 +15,12 @@ public final class ClassicXaero {
 
     private ClassicXaero() {}
 
+    public interface Text {
+        int width(String value);
+        String translate(String key);
+        void draw(String value, int x, int y, int argb);
+    }
+
     public static boolean isWorldMap(Object screen) {
         for (Class<?> c = screen == null ? null : screen.getClass(); c != null; c = c.getSuperclass()) {
             if ("xaero.map.gui.GuiMap".equals(c.getName())) return true;
@@ -22,7 +29,12 @@ public final class ClassicXaero {
     }
 
     public static void world(Object screen, int width, int height, int guiScale) {
-        if (skipWorld || ClassicEditor.CLIENT.areas().isEmpty() || !isWorldMap(screen)) return;
+        world(screen, width, height, guiScale, -1, -1, null);
+    }
+
+    public static void world(Object screen, int width, int height, int guiScale, int mouseX, int mouseY, Text text) {
+        if (skipWorld || !ClassicClientSettings.get().isXaeroWorldMapOverlayEnabled()
+                || ClassicEditor.CLIENT.areas().isEmpty() || !isWorldMap(screen)) return;
         try {
             Object processor = field(screen, "mapProcessor");
             if (processor == null) return;
@@ -37,9 +49,11 @@ public final class ClassicXaero {
             } else if (!key.toString().endsWith(" / " + dimension + "]")) return;
             double screenScale = number(field(screen, "screenScale"));
             if (!(screenScale > 0)) return;
-            XaeroPolygons.draw(number(field(screen,"cameraX")), number(field(screen,"cameraZ")),
-                    width * 0.5, height * 0.5, number(field(screen,"scale")) / screenScale,
+            double centerX = number(field(screen, "cameraX")), centerZ = number(field(screen, "cameraZ"));
+            double scale = number(field(screen, "scale")) / screenScale;
+            XaeroPolygons.draw(centerX, centerZ, width * 0.5, height * 0.5, scale,
                     0, width * 0.5, height * 0.5, false);
+            if (text != null) XaeroPolygons.labels(text, mouseX, mouseY, width, height, centerX, centerZ, scale);
         } catch (ReflectiveOperationException | LinkageError failure) {
             skipWorld = true;
             LOG.warning("Xaero world map API: " + failure);
@@ -48,7 +62,8 @@ public final class ClassicXaero {
 
     public static void minimap(int width, int height, int guiScale, double cameraX, double cameraZ,
                                float yaw, float partialTicks) {
-        if (skipMini || guiScale < 1 || ClassicEditor.CLIENT.areas().isEmpty()) return;
+        if (skipMini || guiScale < 1 || !ClassicClientSettings.get().isXaeroMinimapOverlayEnabled()
+                || ClassicEditor.CLIENT.areas().isEmpty()) return;
         try {
             Object session = call(type("xaero.common.XaeroMinimapSession"), "getCurrentSession");
             if (session == null) return;

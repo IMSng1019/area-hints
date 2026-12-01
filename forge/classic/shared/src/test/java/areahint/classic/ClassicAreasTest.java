@@ -19,6 +19,7 @@ public final class ClassicAreasTest {
         Path game = Files.createTempDirectory("areas-hint-classic");
         try {
             verify(game);
+            ClassicCommandsTest.verify(game);
         } finally {
             try (Stream<Path> paths = Files.walk(game)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toArray(Path[]::new)) Files.delete(path);
@@ -28,6 +29,7 @@ public final class ClassicAreasTest {
 
     private static void verify(Path game) throws IOException {
         ClassicAreas areas = ClassicAreas.open(game.resolve("config").toFile(), "领域/测试");
+        ClassicPersonalTest.run(game);
         Path file = game.resolve("areas-hint/localhost_领域_测试/overworld.json");
         equal("[]", new String(Files.readAllBytes(file), StandardCharsets.UTF_8).trim());
         equal("蛮荒大陆", areas.title(WORLD, 1, 2, 3));

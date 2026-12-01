@@ -18,21 +18,73 @@ public final class ClassicEditor {
     static final List<String> EDITABLE = Collections.unmodifiableList(Arrays.asList(
             "name", "vertices", "level", "base-name", "altitude", "color", "surfacename", "subtitle", "subtitlecolor"));
     private String dimension;
+    private ClassicAreas.Dimension detector;
     private List<JsonObject> areas = Collections.emptyList();
     private JsonObject original;
     private JsonObject draft = blank();
     private String revision;
     private String selectedRevision;
+    private JsonObject descriptions = new JsonObject(), originalDescriptions = new JsonObject();
+    private String editedDescription;
+    private boolean loadedDescriptions;
 
     public String dimension() { return dimension; }
     public List<JsonObject> areas() { return areas; }
     public JsonObject draft() { return draft; }
+
+    public void loadDescriptions(String json) {
+        descriptions = new JsonParser().parse(json).getAsJsonObject();
+        if (!loadedDescriptions) originalDescriptions = descriptions;
+        loadedDescriptions = true;
+    }
+    private static String surface(JsonObject record) {
+        if (record == null) return "";
+        String surface = ClassicArea.string(record,"surfacename");
+        return surface == null ? ClassicArea.string(record,"name") : surface;
+    }
+    public String description() {
+        if (editedDescription != null) return editedDescription;
+        String source = surface(original);
+        JsonElement doc = source == null ? null : originalDescriptions.get(source);
+        String value = doc != null && doc.isJsonObject() ? ClassicArea.string(doc.getAsJsonObject(),"description") : null;
+        return value == null ? "" : value;
+    }
+    public String mapDescription(String name) {
+        if (name == null) return "";
+        String key = name;
+        if (detector != null && detector.byName.containsKey(name)) key = detector.byName.get(name).displayName;
+        JsonElement doc = descriptions.get(key);
+        String value = doc != null && doc.isJsonObject() ? ClassicArea.string(doc.getAsJsonObject(),"description") : null;
+        return value == null ? "" : value;
+    }
+    public void setDescription(String text) {
+        if (!Objects.equals(description(),text)) editedDescription = text == null ? "" : text;
+    }
+    public String requestDelete() {
+        JsonObject action = new JsonParser().parse(request()).getAsJsonObject();
+        action.addProperty("delete",true);
+        return action.toString();
+    }
+
+    public ClassicAreas.Hint hintAt(double x, double y, double z) {
+        return detector == null ? null : detector.hint(x,y,z);
+    }
+
+    public String areaNameAt(double x,double y,double z) {
+        ClassicArea area = detector == null ? null : detector.find(x,y,z);
+        return area == null ? null : area.name;
+    }
 
     public void load(String dimension, String json) {
         JsonArray array = new JsonParser().parse(json).getAsJsonArray();
         List<JsonObject> next = new ArrayList<>();
         for (JsonElement entry : array) next.add(entry.getAsJsonObject());
         if (!Objects.equals(this.dimension, dimension)) reset();
+        try {
+            detector = new ClassicAreas.Dimension(java.nio.file.Paths.get("snapshot"),array);
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("vizedit.error.invalid",e);
+        }
         this.dimension = dimension;
         areas = Collections.unmodifiableList(next);
         revision = ClassicChanges.revision(array);
@@ -40,12 +92,17 @@ public final class ClassicEditor {
 
     public void reset() {
         dimension = null;
+        detector = null;
+        descriptions = new JsonObject();
+        loadedDescriptions = false;
         revision = null;
         areas = Collections.emptyList();
         select(null);
     }
 
     public void select(String name) {
+        editedDescription = null;
+        originalDescriptions = descriptions;
         original = null;
         draft = blank();
         selectedRevision = revision;
@@ -97,6 +154,12 @@ public final class ClassicEditor {
             if (draft.has(key) || original != null && original.has(key)) fields.add(key, draft.get(key));
         }
         action.add("fields", fields);
+        if (editedDescription != null || original != null && !Objects.equals(surface(original),surface(draft))) {
+            if (editedDescription != null) action.addProperty("description",editedDescription);
+            String target = surface(draft), source = surface(original);
+            if (target != null) action.add("descriptionBefore",originalDescriptions.get(target));
+            if (source != null) action.add("sourceBefore",originalDescriptions.get(source));
+        }
         return action.toString();
     }
 

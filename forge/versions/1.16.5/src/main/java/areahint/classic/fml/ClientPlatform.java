@@ -9,6 +9,22 @@ import org.lwjgl.opengl.GL11;
 
 /** 当前版本的玩家坐标、窗口缩放与相机变换。 */
 final class ClientPlatform {
+    static void mapText(net.minecraftforge.client.event.GuiScreenEvent.DrawScreenEvent.Post event,String text,int x,int y,int color) {
+        Minecraft.getInstance().fontRenderer.drawStringWithShadow(event.getMatrixStack(),text,x,y,color);
+    }
+    static net.minecraft.client.gui.widget.button.Button menuButton(int x,int y,int w,String title,Runnable action) {
+        return new net.minecraft.client.gui.widget.button.Button(x,y,w,20,new net.minecraft.util.text.StringTextComponent(title),b -> action.run());
+    }
+    static net.minecraft.nbt.StringNBT page(String text) { return net.minecraft.nbt.StringNBT.valueOf(text); }
+    static void hud(Minecraft mc,net.minecraftforge.client.event.RenderGameOverlayEvent.Post event,
+                    String text,int x,int y,float scale,int color) {
+        com.mojang.blaze3d.matrix.MatrixStack stack = event.getMatrixStack();
+        stack.push();
+        try {
+            stack.translate(x,y,0); stack.scale(scale,scale,1);
+            mc.fontRenderer.drawStringWithShadow(stack,text,-mc.fontRenderer.getStringWidth(text)/2f,0,color);
+        } finally { stack.pop(); }
+    }
     static String recordName() { return net.minecraft.client.settings.KeyBinding.getDisplayString(ClientEditor.RECORD.getKeyDescription()).get().getString(); }
     static double x(Minecraft mc) { return mc.player.getPosX(); }
     static double y(Minecraft mc) { return mc.player.getPosY(); }

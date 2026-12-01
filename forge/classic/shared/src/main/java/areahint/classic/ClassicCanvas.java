@@ -281,7 +281,7 @@ public final class ClassicCanvas {
         }
     }
 
-    private static JsonArray contour(Area area) throws IOException {
+    static JsonArray contour(Area area) throws IOException {
         JsonArray points=new JsonArray();
         PathIterator path=area.getPathIterator(null,0.15);
         double[] p=new double[6];

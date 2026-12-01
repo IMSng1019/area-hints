@@ -13,6 +13,10 @@
 
 `forge/versions/1.20.4/src/` 保存早期版本的资源模板，以及后续版本仍复用的 Forge 入口、握手和网络实现。1.20.1 的旧网络协议适配从对应的 NeoForge 源码生成。26.x 的实现位于 `forge/modern/src/`。
 
+在五个 Java 8 版本中，长按绑定键可以打开命令菜单。用 `/areahint check <联合域名>` 查看所属域名、等级、署名、高度和顶点。用 `/areahint tcp <域名>` 或 `/areahint udp <域名>` 前往中心或随机安全落点。编辑命令会在聊天中给出下一步。例如 `/areahint addsignature select 城门`、`/areahint addsignature name Alice`、`/areahint addsignature confirm` 给“城门”添加扩展署名。
+
+普通玩家在启用 `submit_approval` 的服务器上提交修改后，可以通过 `/areahint approval list` 和 `/areahint approval show <编号>` 查看申请与版本号。管理员用 `/areahint approval approve <编号> <版本号> [意见]` 批准，也可使用 `return` 打回或 `reject` 拒绝。打回后，申请人可用 `/areahint approval edit <编号> <版本号>` 接续原申请，再执行对应编辑命令；`resubmit` 可原样重提。管理员确认时会校验存档中受影响的记录。服务器开关和默认游戏模式位于 `areas-hint/server-config.json`。
+
 1.18 至 1.19.4 共六个构建节点。构建时先用 Python 3 执行仓库的 `legacy/prepare.py` 生成对应游戏源码，再由 `forge/legacy/` 适配 Forge 的事件、渲染、权限和网络接口。
 
 `forge/sources.gradle` 按游戏版本选择适配文件。例如，1.21.8 构建沿用 `forge/versions/1.21.6/` 的事件回调，1.21.10 和 1.21.11 还会读取 `forge/versions/1.21.9/` 的世界渲染实现与 `forge/versions/1.21.10/mappings/` 的补充映射。

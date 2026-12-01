@@ -24,6 +24,7 @@ final class LegacyEditorClient {
         String dim = player == null ? null : ClassicAreas.dimension(player.dimension);
         if (connection != current || !java.util.Objects.equals(dim, currentDimension)) {
             MODEL.reset();
+            LegacyPersonal.reset();
             recording = busy = bounds = false;
             token = "";
             retryTicks = 0;
@@ -51,6 +52,8 @@ final class LegacyEditorClient {
                 continue;
             }
             try {
+                if ("descriptions".equals(action)) { MODEL.loadDescriptions(parts[3]); continue; }
+                if (LegacyPersonal.message(action, parts[3])) continue;
                 MODEL.load(dim, parts[3]);
             } catch (RuntimeException e) {
                 LegacyClientEvents.status("vizedit.client.invalid_data");
@@ -59,6 +62,7 @@ final class LegacyEditorClient {
             token = parts[2];
             switch (action) {
                 case "editor": case "new":
+                    ClassicEasyAdd.reset();
                     recording = busy = false;
                     MODEL.select(null);
                     open("editor".equals(action) && !MODEL.areas().isEmpty());
@@ -99,12 +103,17 @@ final class LegacyEditorClient {
     static void recordHere(Entity player) {
         if (!recording || player == null || !java.util.Objects.equals(currentDimension, MODEL.dimension())) return;
         MODEL.record(player.posX, player.posZ);
+        ClassicEasyAdd.recordHeight(player.posY);
         LegacyClientEvents.status("easyadd.message.coordinate.record", " " + MODEL.draft().getAsJsonArray("vertices").size());
     }
 
     static void save() {
+        save(MODEL.request());
+    }
+
+    static void save(String request) {
         if (busy || token.isEmpty()) return;
-        busy = LegacyChannel.submit(MODEL.dimension() + "\n" + token + "\n" + MODEL.request());
+        busy = LegacyChannel.submit(MODEL.dimension() + "\n" + token + "\n" + request);
         submitted = System.nanoTime();
         if (!busy) LegacyClientEvents.status("vizedit.error.size");
     }

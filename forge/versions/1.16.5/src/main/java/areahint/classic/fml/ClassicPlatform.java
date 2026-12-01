@@ -30,4 +30,17 @@ public final class ClassicPlatform {
     static ClassicAreas.Hint hint(ClassicAreas areas, String dimension, ServerPlayerEntity player) {
         return areas.hint(dimension, player.getPosX(), player.getPosY(), player.getPosZ());
     }
+
+    static double x(ServerPlayerEntity p) { return p.getPosX(); }
+    static double y(ServerPlayerEntity p) { return p.getPosY(); }
+    static double z(ServerPlayerEntity p) { return p.getPosZ(); }
+    static java.io.File root(MinecraftServer server) {
+        return server.func_240776_a_(net.minecraft.world.storage.FolderName.DOT).normalize().toFile();
+    }
+    static boolean floor(net.minecraft.world.server.ServerWorld world, net.minecraft.util.math.BlockPos pos, net.minecraft.block.BlockState state) {
+        return state.isSolidSide(world,pos,net.minecraft.util.Direction.UP);
+    }
+    static boolean extraDanger(net.minecraft.block.Block b) {
+        return b == net.minecraft.block.Blocks.SOUL_FIRE || b == net.minecraft.block.Blocks.SOUL_CAMPFIRE;
+    }
 }

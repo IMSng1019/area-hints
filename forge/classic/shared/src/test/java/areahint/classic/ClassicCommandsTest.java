@@ -1,0 +1,112 @@
+package areahint.classic;
+
+import com.google.gson.*;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.*;
+
+/** 通过实际指令分派、世界文件和审批落盘验证各版本共用的完整操作流程。 */
+final class ClassicCommandsTest {
+    private static final String DIM = "minecraft:overworld";
+    private static final UUID OWNER = UUID.randomUUID(), ADMIN = UUID.randomUUID(), OTHER = UUID.randomUUID();
+    private ClassicAreas areas;
+    private final List<String> replies = new ArrayList<>();
+
+    static void verify(Path game) throws IOException {
+        new ClassicCommandsTest().run(game);
+    }
+    void run(Path game) throws IOException {
+        Path config = game.resolve("config");
+        ClassicServerSettings.load(config.toFile(),"survival");
+        areas = ClassicAreas.open(config.toFile(),"command-test");
+        ClassicEditor editor = new ClassicEditor();
+        editor.load(DIM,"[]");
+        editor.select(null);
+        editor.draft().addProperty("name","城 A");
+        editor.draft().addProperty("surfacename","平原");
+        editor.record(0,0); editor.record(10,0); editor.record(10,10); editor.record(0,10);
+        String request = areas.submitEdit(DIM,editor.request(),OWNER,"Alice",false);
+        check(areas.area(DIM,"城 A")==null);
+        fail("approval.error.denied", ()->cmd(OTHER,"approval show "+request));
+        fail("approval.error.denied", ()->cmd(OWNER,"approval approve "+request+" 0"));
+        cmd(ADMIN,"approval return "+request+" 0 调整");
+        cmd(OWNER,"approval edit "+request+" 1");
+        editor.draft().addProperty("color","#228800");
+        check(request.equals(areas.submitEdit(DIM,editor.request(),OWNER,"Alice",false)));
+        check(areas.preview(DIM,request,0,OWNER,false).get("color").getAsString().equals("#228800"));
+        areas = ClassicAreas.open(config.toFile(),"command-test");
+        fail("approval.error.stale",()->cmd(ADMIN,"approval approve "+request+" 0"));
+        cmd(ADMIN,"approval approve "+request+" 2 好");
+        check("城 A".equals(areas.areaNameAt(DIM,4,65,4)));
+        cmd(OWNER,"check 平原");
+        check(replies.stream().anyMatch(line->line.contains("城 A")));
+        cmd(OWNER,"addsignature select 城 A");
+        cmd(OWNER,"addsignature name Bob");
+        cmd(OWNER,"addsignature confirm");
+        String signature = idFromReply();
+        cmd(ADMIN,"approval approve "+signature+" 0");
+        check(areas.area(DIM,"城 A").getAsJsonArray("signatures").size()==1);
+        cmd(OWNER,"adddescription select 城 A");
+        cmd(OWNER,"adddescription text 第一行 与空格");
+        cmd(OWNER,"adddescription confirm");
+        String description = idFromReply();
+        cmd(ADMIN,"approval approve "+description+" 0");
+        check("第一行 与空格".equals(areas.description(DIM,"城 A",false)));
+        editor.load(DIM,areas.snapshot(DIM));
+        editor.loadDescriptions(areas.descriptionSnapshot(DIM));
+        editor.select("城 A");
+        check("第一行 与空格".equals(editor.description()));
+        editor.setDescription("城门\n沿河");
+        editor.draft().addProperty("surfacename","河谷");
+        String both = areas.submitEdit(DIM,editor.request(),OWNER,"Alice",false);
+        cmd(ADMIN,"approval approve "+both+" 0");
+        check("城门\n沿河".equals(areas.description(DIM,"城 A",false)));
+        check(areas.area(DIM,"城 A").get("surfacename").getAsString().equals("河谷"));
+        cmd(OWNER,"recolor select 城 A"); cmd(OWNER,"recolor color #FFFFFF"); cmd(OWNER,"recolor confirm");
+        String conflict = idFromReply();
+        cmd(ADMIN,"recolor select 城 A"); cmd(ADMIN,"recolor color #123456"); cmd(ADMIN,"recolor confirm");
+        fail("approval.error.conflict",()->cmd(ADMIN,"approval approve "+conflict+" 0"));
+        check("#123456".equals(areas.area(DIM,"城 A").get("color").getAsString()));
+        cmd(ADMIN,"dividearea select 城 A");
+        check(ClassicCommands.record(areas,DIM,ADMIN,5,0));
+        check(ClassicCommands.record(areas,DIM,ADMIN,5,10));
+        cmd(ADMIN,"dividearea name 1 西区"); cmd(ADMIN,"dividearea name 2 东区");
+        cmd(ADMIN,"dividearea save");
+        check(areas.area(DIM,"城 A")==null && areas.area(DIM,"西区")!=null && areas.area(DIM,"东区")!=null);
+        check(!areas.areaNameAt(DIM,1,48,5).equals(areas.areaNameAt(DIM,9,48,5)));
+        editor.load(DIM,areas.snapshot(DIM));
+        editor.select("东区");
+        String deletion = areas.submitEdit(DIM,editor.requestDelete(),OWNER,"Alice",false);
+        cmd(ADMIN,"approval approve "+deletion+" 0");
+        check(areas.area(DIM,"东区")==null && areas.area(DIM,"西区")!=null);
+        ClassicCommands.logout(areas,ADMIN);
+        check(!ClassicCommands.record(areas,DIM,ADMIN,1,1));
+        check(areas.registerDimension("forge:dimension_7"));
+        cmd(ADMIN,"dimensionalityname select forge:dimension_7");
+        cmd(ADMIN,"dimensionalityname name 星海");
+        cmd(ADMIN,"dimensionalityname confirm");
+        check("星海".equals(areas.dimensionName("forge:dimension_7")));
+        cmd(ADMIN,"adddimensionalitydescription select forge:dimension_7");
+        cmd(ADMIN,"adddimensionalitydescription text 夜空");
+        cmd(ADMIN,"adddimensionalitydescription confirm");
+        check("夜空".equals(areas.description("forge:dimension_7",null,true)));
+        check(areas.pollReview(OWNER)!=null && areas.pollReview(OWNER)==null);
+        check(ClassicSounds.browse(new String[]{"replacesoundevent","instrument","minecraft:note.harp","3"},
+                Arrays.asList("minecraft:note.harp")).contains("/areahint replacesoundevent select minecraft:note.harp 2.0"));
+    }
+    private String idFromReply() { return replies.get(0).substring("/areahint approval show ".length()); }
+    private void cmd(UUID player,String text) throws IOException {
+        replies.clear();
+        check(ClassicCommands.execute(areas,DIM,player,OWNER.equals(player) ? "Alice" : "Tester",ADMIN.equals(player),
+                text.split(" "),replies::add));
+    }
+    interface Call { void run() throws IOException; }
+    private static void fail(String key,Call action) throws IOException {
+        try { action.run(); } catch (IOException e) {
+            if (!key.equals(e.getMessage())) throw e;
+            return;
+        }
+        throw new AssertionError(key);
+    }
+    private static void check(boolean ok) { if (!ok) throw new AssertionError(); }
+}

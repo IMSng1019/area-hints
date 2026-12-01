@@ -30,8 +30,12 @@ def verify(path, minecraft):
             entry = "areahint/classic/fml/ClassicForgeMod.class"
         assert {entry, "areahint/classic/ClassicAreas.class", "assets/areas-hint/icon.png"} <= names
         screen = "LegacyEditorScreen" if legacy else "fml/EditorScreen"
-        for component in (screen, "ClassicEditor", "ClassicCanvas", "ClassicChanges", "xaero/ClassicXaero"):
+        for component in (screen, "ClassicEditor", "ClassicCanvas", "ClassicChanges", "ClassicCommands", "ClassicDocuments",
+                          "ClassicLanding", "ClassicEasyAdd", "ClassicServerSettings", "ClassicIntegrations",
+                          "ClassicGeometryCommands", "ClassicMenu", "ClassicLanguage", "ClassicSounds", "xaero/ClassicXaero"):
             assert f"areahint/classic/{component}.class" in names, component
+        assert ("areahint/classic/ClassicBlueMap.class" in names) == (not legacy)
+        assert not any(name.startswith(("de/bluecolored/bluemap/", "net/luckperms/api/")) for name in names)
         assert not names.intersection({"fabric.mod.json", "META-INF/neoforge.mods.toml"})
         classes = [jar.read(name) for name in names if name.endswith(".class")]
         for bytecode in classes:

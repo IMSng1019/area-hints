@@ -41,7 +41,8 @@ final class EditorChannel {
         NetworkEvent.Context ctx = context.get();
         if (ctx.getDirection() == NetworkDirection.PLAY_TO_SERVER) {
             ServerPlayerEntity player = ctx.getSender();
-            if (player != null && (SAVE.equals(packet.action) || SYNC.equals(packet.action))) {
+            if (player != null && (SAVE.equals(packet.action) || SYNC.equals(packet.action)
+                    || "record".equals(packet.action) || "book".equals(packet.action) || "frequency".equals(packet.action))) {
                 ctx.enqueueWork(() -> receive(player, packet));
             }
         } else if (ctx.getDirection() == NetworkDirection.PLAY_TO_CLIENT) {
@@ -58,6 +59,17 @@ final class EditorChannel {
         }
         if (SYNC.equals(part.action)) {
             if (part.total == 0) mod.initialSync(player);
+            return;
+        }
+        if ("record".equals(part.action) || "book".equals(part.action)) {
+            if (part.total == 0 && part.offset == 0) mod.recordOrDescribe(player,"book".equals(part.action));
+            return;
+        }
+        if ("frequency".equals(part.action)) {
+            if (part.offset == 0 && part.total == part.bytes.length && part.bytes.length <= 24) {
+                try { mod.setFrequency(player,Double.parseDouble(new String(part.bytes,StandardCharsets.UTF_8))); }
+                catch (NumberFormatException invalid) { /* 忽略不合法的个人检测频率。 */ }
+            }
             return;
         }
         Assembly assembly = uploads.computeIfAbsent(id, ignored -> new Assembly());

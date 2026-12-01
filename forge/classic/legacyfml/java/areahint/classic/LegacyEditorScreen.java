@@ -14,10 +14,10 @@ import org.lwjgl.opengl.GL11;
 
 /** 1.7–1.12 的 GuiScreen 共用同一坐标网格、域名选择器和属性表单。 */
 public final class LegacyEditorScreen extends GuiScreen implements ClassicCanvas.Painter {
-    private enum Page { GRID, AREAS, PROPERTIES }
-    private static final String[] KEYS = {"name", "surfacename", "color", "level", "base-name", "min", "max", "subtitle"};
+    private enum Page { GRID, AREAS, PROPERTIES, CONFIRM_DELETE }
+    private static final String[] KEYS = {"name", "surfacename", "color", "level", "base-name", "min", "max", "subtitle", "subtitlecolor", "description"};
     private static final String[] LABELS = {"vizedit.ui.name", "vizedit.ui.surface", "vizedit.ui.color", "vizedit.ui.level",
-            "vizedit.ui.parent", "vizedit.ui.min", "vizedit.ui.max", "screen.areahint.config.group.title"};
+            "vizedit.ui.parent", "vizedit.ui.min", "vizedit.ui.max", "vizedit.properties.subtitle", "vizedit.properties.subtitle_color", "vizedit.properties.description"};
     private final ClassicEditor model = ClassicEditor.CLIENT;
     private final ClassicCanvas canvas;
     private final List<GuiTextField> fields = new ArrayList<>();
@@ -44,13 +44,14 @@ public final class LegacyEditorScreen extends GuiScreen implements ClassicCanvas
         fields.clear();
         for (int i = 0; i < KEYS.length; i++) {
             GuiTextField field = LegacyClientEvents.field(i, fieldX(i), fieldY(i), width / 2 - 14);
-            field.setMaxStringLength(128);
+            field.setMaxStringLength(i==9 ? 32767 : 256);
             JsonElement value;
             if (i == 5 || i == 6) {
                 JsonElement altitude = model.draft().get("altitude");
                 value = altitude != null && altitude.isJsonObject() ? altitude.getAsJsonObject().get(KEYS[i]) : null;
             } else value = model.draft().get(KEYS[i]);
             initial[i] = value == null || value.isJsonNull() ? "" : value.getAsString();
+            if (i==9) initial[i] = model.description().replace("\n","/n");
             field.setText(initial[i]);
             fields.add(field);
         }
@@ -58,7 +59,7 @@ public final class LegacyEditorScreen extends GuiScreen implements ClassicCanvas
     }
 
     private int fieldX(int i) { return 7 + (i % 2) * (width / 2); }
-    private int fieldY(int i) { return 35 + (i / 2) * Math.min(33, Math.max(21, (height - 56) / 4)); }
+    private int fieldY(int i) { return 32 + (i / 2) * Math.min(33, Math.max(24, (height - 59) / 5)); }
 
     private boolean applyFields() {
         try {
@@ -80,11 +81,12 @@ public final class LegacyEditorScreen extends GuiScreen implements ClassicCanvas
             if (changed(2)) draft.addProperty("color", value(2));
             if (changed(3)) draft.addProperty("level", level);
             if (changed(5) || changed(6)) draft.add("altitude", altitude);
-            for (int i : new int[]{1, 4, 7}) {
+            for (int i : new int[]{1, 4, 7, 8}) {
                 if (!changed(i)) continue;
                 if (value(i).isEmpty()) draft.remove(KEYS[i]);
                 else draft.addProperty(KEYS[i], value(i));
             }
+            if (changed(9)) model.setDescription(value(9).replace("/n","\n"));
             invalid = false;
             return true;
         } catch (IllegalArgumentException e) {
@@ -95,7 +97,12 @@ public final class LegacyEditorScreen extends GuiScreen implements ClassicCanvas
 
     private String value(int i) { return fields.get(i).getText().trim(); }
     private boolean changed(int i) { return !initial[i].equals(value(i)); }
-    private static String tr(String key) { return I18n.format(key); }
+    private static String tr(String key) { return LegacyPersonal.tr(key); }
+
+    void properties() {
+        page = Page.PROPERTIES;
+        buildFields();
+    }
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
@@ -105,7 +112,7 @@ public final class LegacyEditorScreen extends GuiScreen implements ClassicCanvas
         if (page == Page.GRID) {
             if (wheel != 0) canvas.zoom(wheel, mouseX, mouseY);
             canvas.draw(this, 5, 57, width - 5, height - 25, model.areas(), vertices());
-            row(15, mouseX, mouseY, "vizedit.ui.new", "vizedit.ui.search", "vizedit.ui.properties");
+            row(15, mouseX, mouseY, "vizedit.ui.new", "vizedit.ui.search", "vizedit.ui.properties", "vizedit.ui.delete");
             row(35, mouseX, mouseY, canvas.toolKey(), "vizedit.ui.undo", "vizedit.ui.redo");
             if (!canvas.errorKey().isEmpty()) text(tr(canvas.errorKey()), 8, height - 36, 0xffffad63);
             row(height - 22, mouseX, mouseY, "commandui.easyadd.record.title", "vizedit.ui.save", "vizedit.ui.close");
@@ -116,6 +123,9 @@ public final class LegacyEditorScreen extends GuiScreen implements ClassicCanvas
                 JsonObject area = model.areas().get(firstRow + i);
                 button(6, 37 + i * 19, width - 12, area.get("name").getAsString(), mouseX, mouseY);
             }
+        } else if (page==Page.CONFIRM_DELETE) {
+            text(tr("vizedit.ui.operation.delete") + "  " + model.draft().get("name").getAsString(), 8, 35, 0xffffae73);
+            row(height-22,mouseX,mouseY,"vizedit.ui.confirm","vizedit.ui.back");
         } else {
             for (int i = 0; i < fields.size(); i++) {
                 text(tr(LABELS[i]), fieldX(i), fieldY(i) - 10, 0xffeeeeee);
@@ -150,7 +160,12 @@ public final class LegacyEditorScreen extends GuiScreen implements ClassicCanvas
         if (LegacyEditorClient.busy) return;
         dragX = x;
         dragY = y;
-        if (page == Page.PROPERTIES) {
+        if (page==Page.CONFIRM_DELETE) {
+            if (button==0 && y>=height-22) {
+                if (slot(x,2)==0) LegacyEditorClient.save(model.requestDelete());
+                else page=Page.GRID;
+            }
+        } else if (page == Page.PROPERTIES) {
             for (GuiTextField field : fields) field.mouseClicked(x, y, button);
             if (button == 0 && y >= height - 22 && (slot(x, 2) == 1 || applyFields())) {
                 invalid = false;
@@ -174,10 +189,13 @@ public final class LegacyEditorScreen extends GuiScreen implements ClassicCanvas
             }
         } else if (page == Page.GRID) {
             if (button == 0 && y >= 15 && y <= 33) {
-                switch (slot(x, 3)) {
+                switch (slot(x, 4)) {
                     case 0: model.select(null); canvas.forgetHistory(); break;
                     case 1: page = Page.AREAS; break;
                     case 2: page = Page.PROPERTIES; buildFields(); break;
+                    case 3:
+                        if (!model.draft().get("name").getAsString().isEmpty()) page=Page.CONFIRM_DELETE;
+                        break;
                     default: break;
                 }
             } else if (button == 0 && y >= 35 && y <= 53) {

@@ -1,6 +1,8 @@
 package areahint.classic.fml;
 
 import areahint.classic.ClassicEditor;
+import areahint.classic.ClassicEasyAdd;
+import areahint.classic.ClassicClientSettings;
 import areahint.classic.xaero.ClassicXaero;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -27,6 +29,7 @@ import org.lwjgl.opengl.GL11;
 public final class ClientEditor {
     static final ClassicEditor EDITOR = ClassicEditor.CLIENT;
     static final KeyBinding RECORD = new KeyBinding("key.areahint.unified.record", GLFW.GLFW_KEY_X, "key.category.areahint.general");
+    static final KeyBinding DESCRIPTION = new KeyBinding("key.areahint.description.query", GLFW.GLFW_KEY_UNKNOWN, "key.category.areahint.general");
     private static final EditorChannel.Assembly download = new EditorChannel.Assembly();
     private static String current;
     private static Object connection;
@@ -36,6 +39,9 @@ public final class ClientEditor {
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {
         ClientRegistry.registerKeyBinding(RECORD);
+        ClientRegistry.registerKeyBinding(DESCRIPTION);
+        try { ClassicClientSettings.load(Minecraft.getInstance().gameDir); }
+        catch (java.io.IOException e) { org.apache.logging.log4j.LogManager.getLogger("areas_hint").warn("读取个人配置失败",e); }
         MinecraftForge.EVENT_BUS.register(new ClientEditor());
     }
 
@@ -44,17 +50,21 @@ public final class ClientEditor {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getInstance();
         updateWorld(mc);
+        while (DESCRIPTION.isPressed()) if (mc.currentScreen == null && current != null) EditorChannel.toServer("book",current,"");
         boolean pressed = false;
         while (RECORD.isPressed()) pressed = true;
         if (mc.player != null && current != null && current.equals(EDITOR.dimension()) && mc.currentScreen == null) {
             if (RECORD.isKeyDown()) {
                 if (++held == 10) {
                     if (recording) mc.displayGuiScreen(new EditorScreen());
-                    else open(false);
+                    else mc.displayGuiScreen(new CommandMenu());
                 }
-            } else if ((pressed || held > 0) && held < 10 && recording) {
-                EDITOR.record(ClientPlatform.x(mc), ClientPlatform.z(mc));
-                notify("easyadd.message.coordinate.record");
+            } else if ((pressed || held > 0) && held < 10) {
+                if (recording) {
+                    EDITOR.record(ClientPlatform.x(mc), ClientPlatform.z(mc));
+                    ClassicEasyAdd.recordHeight(ClientPlatform.y(mc));
+                    notify("easyadd.message.coordinate.record");
+                } else EditorChannel.toServer("record",current,"");
             }
         }
         if (!RECORD.isKeyDown() || mc.currentScreen != null) held = 0;
@@ -68,12 +78,17 @@ public final class ClientEditor {
                 && RECORD.matchesKey(event.getKeyCode(),event.getScanCode())) {
             open(false);
             event.setCanceled(true);
+        } else if (event.getGui() == ClientPresentation.description && (RECORD.matchesKey(event.getKeyCode(),event.getScanCode())
+                || DESCRIPTION.matchesKey(event.getKeyCode(),event.getScanCode()))) {
+            Minecraft.getInstance().displayGuiScreen(null);
+            ClientPresentation.description=null;
+            event.setCanceled(true);
         }
     }
 
     static void notifyRecording() {
         String key = ClientPlatform.recordName();
-        String hint = net.minecraft.client.resources.I18n.format("commandui.easyadd.record.action_hint").replace("{0}", key);
+        String hint = ClientPresentation.label("commandui.easyadd.record.action_hint").replace("{0}", key);
         Minecraft.getInstance().ingameGUI.getChatGUI().printChatMessage(new net.minecraft.util.text.StringTextComponent(hint));
     }
 
@@ -84,6 +99,8 @@ public final class ClientEditor {
         connection = mc.getConnection();
         current = dim;
         recording = false;
+        ClassicEasyAdd.reset();
+        ClientPresentation.clear();
         message = "";
         download.clear();
         EDITOR.reset();
@@ -98,14 +115,32 @@ public final class ClientEditor {
         String value = download.read(part);
         if (value == null) return;
         switch (part.action) {
-            case EditorChannel.SYNC:
-                EDITOR.load(current, value);
+            case "hint": ClientPresentation.hint(value); break;
+            case "clear": ClientPresentation.clear(); break;
+            case "book": ClientPresentation.book(value); break;
+            case "debug":
+                org.apache.logging.log4j.LogManager.getLogger("areas_hint").info("[debug] {}",value);
+                mc.ingameGUI.getChatGUI().printChatMessage(new net.minecraft.util.text.StringTextComponent(value));
                 break;
-            case EditorChannel.SAVED:
+            case "notice": notify(value); break;
+            case "config":
+                ClientPresentation.configure(value);
+                break;
+            case "easyargs":
+                easyArgs(value);
+                break;
+            case EditorChannel.SYNC:
+                boolean first = !current.equals(EDITOR.dimension());
+                EDITOR.load(current, value);
+                if (first) ClientPresentation.sendFrequency();
+                break;
+            case "descriptions": EDITOR.loadDescriptions(value); break;
+            case "submitted": case EditorChannel.SAVED:
                 recording = false;
                 message = "";
                 if (mc.currentScreen instanceof BaseEditorScreen) mc.displayGuiScreen(null);
-                notify("vizedit.message.saved");
+                notify("submitted".equals(part.action) ? "vizedit.message.submitted" : "vizedit.message.saved");
+                if ("submitted".equals(part.action)) mc.ingameGUI.getChatGUI().printChatMessage(new net.minecraft.util.text.StringTextComponent(value));
                 break;
             case EditorChannel.ERROR:
                 message = value;
@@ -122,6 +157,25 @@ public final class ClientEditor {
         }
     }
 
+    private static void easyArgs(String value) {
+        Minecraft mc = Minecraft.getInstance();
+        String[] words = value.trim().split("\\s+");
+        try {
+            String action = ClassicEasyAdd.apply(EDITOR,java.util.Arrays.copyOfRange(words,1,words.length),ClientPlatform.y(mc));
+            recording = "record".equals(action);
+            if (recording || "cancel".equals(action)) {
+                mc.displayGuiScreen(null);
+                if (recording) notifyRecording();
+            } else if ("save".equals(action)) {
+                if (!EditorChannel.toServer(EditorChannel.SAVE,current,EDITOR.request())) notify("vizedit.error.size");
+            } else {
+                EditorScreen screen = new EditorScreen();
+                if ("properties".equals(action)) screen.showProperties();
+                mc.displayGuiScreen(screen);
+            }
+        } catch (IllegalArgumentException invalid) { notify(invalid.getMessage()); }
+    }
+
     private static void open(boolean create) {
         if (!recording) {
             String selected = !create && !EDITOR.areas().isEmpty() ? EDITOR.areas().get(0).get("name").getAsString() : null;
@@ -133,13 +187,18 @@ public final class ClientEditor {
     }
 
     static void notify(String key) {
-        Minecraft.getInstance().ingameGUI.getChatGUI().printChatMessage(new TranslationTextComponent(key));
+        Minecraft.getInstance().ingameGUI.getChatGUI().printChatMessage(new net.minecraft.util.text.StringTextComponent(ClientPresentation.label(key)));
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void map(GuiScreenEvent.DrawScreenEvent.Post event) {
         MainWindow window = ClientPlatform.window(Minecraft.getInstance());
-        ClassicXaero.world(event.getGui(), window.getScaledWidth(), window.getScaledHeight(), (int) window.getGuiScaleFactor());
+        ClassicXaero.world(event.getGui(), window.getScaledWidth(), window.getScaledHeight(), (int) window.getGuiScaleFactor(),
+                event.getMouseX(),event.getMouseY(),new ClassicXaero.Text() {
+                    public int width(String value) { return Minecraft.getInstance().fontRenderer.getStringWidth(value); }
+                    public String translate(String key) { return ClientPresentation.label(key); }
+                    public void draw(String text,int x,int y,int color) { ClientPlatform.mapText(event,text,x,y,color); }
+                });
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -149,6 +208,7 @@ public final class ClientEditor {
                 || mc.currentScreen != null || mc.gameSettings.hideGUI) return;
         float t = event.getPartialTicks();
         MainWindow window = ClientPlatform.window(mc);
+        ClientPresentation.render(mc,event,window,recording);
         double x = mc.player.lastTickPosX + (ClientPlatform.x(mc) - mc.player.lastTickPosX) * t;
         double z = mc.player.lastTickPosZ + (ClientPlatform.z(mc) - mc.player.lastTickPosZ) * t;
         float yaw = mc.player.prevRotationYaw + (mc.player.rotationYaw - mc.player.prevRotationYaw) * t;

@@ -242,6 +242,14 @@ Areas Hint 是一个适用于 **Fabric**、**Forge** 和 **NeoForge** 的区域�
 | 1.14.4 | 23.3.14 | 1.29.17 |
 | 1.16.5 | 26.6.0 | 1.47.0 |
 
+经典 Forge 的 Xaero 世界地图会在缩放到足够大小时显示域名。将鼠标移入多边形，可查看真实名称、联合域名、等级、上级、签名、高度、颜色和已有描述。小地图与世界地图的覆盖层分别读取个人配置里的 `xaeroMinimapOverlayEnabled` 和 `xaeroWorldMapOverlayEnabled`。
+
+在服务器端，Forge 1.14.4 可配合 BlueMap 3.8，Forge 1.16.5 可配合 BlueMap 3.16。域名保存或重载后，BlueMap 自动更新对应维度的立体边界和高度；删除域名时一并移除标记。请同时满足所选 BlueMap 发行版的 Java 要求。[BlueMap 3.8](https://github.com/BlueMap-Minecraft/BlueMap/releases/tag/v3.8) · [BlueMap 3.16](https://github.com/BlueMap-Minecraft/BlueMap/releases/tag/v3.16)
+
+五个版本均可查询服务器提供的 LuckPerms API 5。旧版 SpongeForge 或兼容 Bukkit 的混合服务端也可以通过宿主服务注册表提供 API 4.4。Forge 1.7.10 有社区发布的 API 5 移植。[LuckPerms Forge 1.7.10 发行清单](https://github.com/AlphaConqueror/LuckPerms-Forge-1.7.10/releases)
+
+节点使用 `areahint.command.<指令>`。明确设置的允许或拒绝优先，未配置节点时使用该指令的默认权限和归属规则。经典客户端使用 OpenGL。VulkanMod 上游发行清单从 Minecraft 1.18.2 开始，支持 Fabric 和 Quilt。[LuckPerms Forge 发行清单](https://modrinth.com/plugin/luckperms/versions?l=forge) · [VulkanMod 发行清单](https://modrinth.com/mod/vulkanmod/versions)
+
 ### NeoForge 安装
 
 按游戏版本选择下表中的 JAR 版本，将同一个包放进客户端和服务端的 `mods` 目录。文件名中的版本是构建基线。例如 Minecraft 1.21.7 使用 `area-hints-neoforge-1.21.8-4.8.9.jar`。

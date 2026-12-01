@@ -2,6 +2,7 @@ package areahint.classic.xaero;
 
 import areahint.classic.ClassicEditor;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -14,21 +15,126 @@ final class XaeroPolygons {
     private static final List<XaeroPolygons> shapes = new ArrayList<>();
     private final double[] x, z, px, py, crossings;
     private final int rgb;
+    private final JsonObject data;
+    private final String name, display;
+    private final int level;
+    private double centerX, centerZ, extent;
 
     private XaeroPolygons(JsonObject data) {
+        this.data = data;
+        name = value(data, "name", "");
+        display = value(data, "surfacename", name);
+        level = data.get("level").getAsInt();
         JsonArray vertices = data.getAsJsonArray("vertices");
         x = new double[vertices.size()];
         z = new double[x.length];
         px = new double[x.length];
         py = new double[x.length];
         crossings = new double[x.length];
+        double west = Double.POSITIVE_INFINITY, east = Double.NEGATIVE_INFINITY;
+        double north = Double.POSITIVE_INFINITY, south = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < x.length; i++) {
             JsonObject point = vertices.get(i).getAsJsonObject();
             x[i] = point.get("x").getAsDouble();
             z[i] = point.get("z").getAsDouble();
+            centerX += x[i]; centerZ += z[i];
+            west = Math.min(west,x[i]); east = Math.max(east,x[i]);
+            north = Math.min(north,z[i]); south = Math.max(south,z[i]);
         }
+        centerX /= x.length;
+        centerZ /= x.length;
+        extent = Math.max(east-west, south-north);
         String hex = data.has("color") && data.get("color").isJsonPrimitive() ? data.get("color").getAsString() : "";
         rgb = hex.matches("#[0-9a-fA-F]{6}") ? Integer.parseInt(hex.substring(1), 16) : 0x66ccff;
+    }
+
+    private static String value(JsonObject data, String key, String fallback) {
+        JsonElement item = data.get(key);
+        if (item == null || !item.isJsonPrimitive() || item.getAsString().trim().isEmpty()) return fallback;
+        return item.getAsString();
+    }
+
+    static void labels(ClassicXaero.Text text, int mx, int my, int w, int h, double camX, double camZ, double scale) {
+        if (!(scale > 0)) return;
+        XaeroPolygons hovered = null;
+        double worldX = camX + (mx - w * 0.5) / scale, worldZ = camZ + (my - h * 0.5) / scale;
+        for (XaeroPolygons shape : shapes) {
+            double dx = (shape.centerX - camX) * scale + w * 0.5, dy = (shape.centerZ - camZ) * scale + h * 0.5;
+            if (dx >= 0 && dx < w && dy >= 0 && dy < h) {
+                int nameWidth = text.width(shape.display);
+                if (shape.extent * scale >= Math.max(36, nameWidth + 8)) {
+                    text.draw(shape.display, (int) dx - nameWidth / 2, (int) dy - 4, 0xff000000 | shape.rgb);
+                }
+            }
+            if ((hovered == null || shape.level > hovered.level) && shape.inside(worldX,worldZ)) hovered = shape;
+        }
+        if (hovered != null && mx >= 0 && my >= 0 && mx < w && my < h) hovered.tooltip(text, mx, my, w, h);
+    }
+
+    private boolean inside(double wx, double wz) {
+        boolean in = false;
+        for (int i = 0, j = x.length - 1; i < x.length; j = i++) {
+            if ((z[i] > wz) != (z[j] > wz) && wx < x[i] + (wz-z[i]) * (x[j]-x[i]) / (z[j]-z[i])) in = !in;
+        }
+        return in;
+    }
+
+    private void tooltip(ClassicXaero.Text text, int mouseX, int mouseY, int width, int height) {
+        String none = text.translate("xaero.areahint.none");
+        String unlimited = text.translate("xaero.areahint.unlimited");
+        JsonObject bounds = data.has("altitude") && data.get("altitude").isJsonObject() ? data.getAsJsonObject("altitude") : new JsonObject();
+        java.util.LinkedHashSet<String> signers = new java.util.LinkedHashSet<>();
+        String primary = value(data, "signature", "");
+        if (!primary.isEmpty()) signers.add(primary);
+        if (data.has("signatures") && data.get("signatures").isJsonArray()) {
+            for (JsonElement signer : data.getAsJsonArray("signatures")) if (signer.isJsonPrimitive()) signers.add(signer.getAsString());
+        }
+        String[] keys = {"name", "surface", "level", "base", "signature", "altitude", "color"};
+        String[] values = {name, value(data,"surfacename",none), Integer.toString(level), value(data,"base-name",none),
+                signers.isEmpty() ? none : String.join(", ",signers), value(bounds,"min",unlimited) + " ~ " + value(bounds,"max",unlimited),
+                value(data,"color","#FFFFFF")};
+        List<String> lines = new ArrayList<>();
+        int maxWidth = Math.max(16, Math.min(260, width - 12)), maxLines = Math.max(1,(height - 10) / 10);
+        for (int i = 0; i < keys.length && lines.size() < maxLines; i++) {
+            wrap(lines, text.translate("xaero.areahint.tooltip." + keys[i]).replace("%s",values[i]), text, maxWidth, maxLines);
+        }
+        String description = ClassicEditor.CLIENT.mapDescription(name);
+        if (description != null && !description.isEmpty()) wrap(lines, description, text, maxWidth, maxLines);
+        int boxWidth = 0;
+        for (String line : lines) boxWidth = Math.max(boxWidth, text.width(line));
+        int left = Math.max(4, Math.min(mouseX + 10, width - boxWidth - 5));
+        int top = Math.max(4, Math.min(mouseY + 12, height - 10 * lines.size() - 4));
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
+        try {
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA,GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glColor4f(0.05f,0.04f,0.08f,0.94f);
+            GL11.glBegin(GL11.GL_QUADS);
+            GL11.glVertex2d(left-3,top-3); GL11.glVertex2d(left+boxWidth+3,top-3);
+            GL11.glVertex2d(left+boxWidth+3,top+lines.size()*10); GL11.glVertex2d(left-3,top+lines.size()*10);
+            GL11.glEnd();
+        } finally { GL11.glPopAttrib(); }
+        for (String line : lines) { text.draw(line, left, top, 0xffeeeeee); top += 10; }
+    }
+
+    // 同一算法处理英文与无空格的中日韩描述；只测量可见行，避免长文拖慢地图。
+    private static void wrap(List<String> lines, String value, ClassicXaero.Text text, int width, int limit) {
+        int start = 0, length = 0;
+        for (int i = 0; i < value.length() && lines.size() < limit;) {
+            int end = i + Character.charCount(value.codePointAt(i));
+            int advance = text.width(value.substring(i,end));
+            if (value.charAt(i) == '\n' || (i > start && length + advance > width)) {
+                lines.add(value.substring(start,i));
+                start = value.charAt(i) == '\n' ? end : i;
+                length = 0;
+            }
+            if (start <= i) length += advance;
+            i = end;
+        }
+        if (lines.size() < limit && start < value.length()) lines.add(value.substring(start));
     }
 
     static void draw(double cameraX, double cameraZ, double cx, double cy, double scale,

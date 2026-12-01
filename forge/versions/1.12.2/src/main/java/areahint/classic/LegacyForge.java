@@ -35,7 +35,8 @@ public final class LegacyForge {
     @Mod.EventHandler
     public void start(FMLServerStartingEvent event) {
         MinecraftServer server = event.getServer();
-        state.start(configDir, server.getEntityWorld().getWorldInfo().getWorldName(), server.getMOTD());
+        state.start(configDir, server.getEntityWorld().getWorldInfo().getWorldName(), server.getMOTD(),
+                server.getEntityWorld().getSaveHandler().getWorldDirectory(), server.getGameType().getName());
         event.registerServerCommand(new CommandBase() {
             @Override
             public String getName() { return "areahint"; }
@@ -59,6 +60,11 @@ public final class LegacyForge {
     }
 
     @SubscribeEvent
+    public void serverTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) ClassicIntegrations.tick();
+    }
+
+    @SubscribeEvent
     public void tick(TickEvent.PlayerTickEvent event) {
         if (event.side == Side.SERVER && event.phase == TickEvent.Phase.END && event.player instanceof EntityPlayerMP) {
             state.tick((EntityPlayerMP) event.player);
@@ -74,7 +80,22 @@ public final class LegacyForge {
         return sender.canUseCommand(2, "areahint");
     }
 
+    static boolean hasLevel(ICommandSender sender,int level) {
+        return sender.canUseCommand(level,"areahint");
+    }
+
+    static void disconnect(EntityPlayerMP player) {
+        String msg = "Areas Hint - https://modrinth.com/mod/area-hints";
+        if (LegacyChannel.connection(player) != null) player.connection.disconnect(new net.minecraft.util.text.TextComponentString(msg));
+    }
+
     static void reply(ICommandSender sender, String key, String text) {
+        if (key.isEmpty() && text.startsWith("/areahint ")) {
+            net.minecraft.util.text.TextComponentString link = new net.minecraft.util.text.TextComponentString(text);
+            link.getStyle().setClickEvent(new net.minecraft.util.text.event.ClickEvent(net.minecraft.util.text.event.ClickEvent.Action.SUGGEST_COMMAND,text));
+            sender.sendMessage(link);
+            return;
+        }
         String localized = LegacyMessages.lookup(sender, key);
         sender.sendMessage(localized != null ? new TextComponentString(localized + text)
             : new TextComponentTranslation(key).appendText(text));

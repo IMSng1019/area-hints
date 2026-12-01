@@ -35,6 +35,39 @@ unimined.minecraft {
 
 sourceSets.main.java.srcDirs += [new File(repo, 'forge/classic/shared/src/main/java'), new File(repo, "forge/classic/${family}/java")]
 sourceSets.main.java.srcDir new File(repo, 'forge/classic/xaero/java')
+if (!classicFml) {
+    // 老版本 BlueMap 的公开 API 随实际 Forge 发行包提供；只参与编译和独立集成测试。
+    repositories.ivy {
+        url = 'https://github.com/BlueMap-Minecraft/BlueMap/releases/download'
+        patternLayout { artifact 'v[revision]/[artifact].[ext]' }
+        metadataSources { artifact() }
+        content { includeGroup 'classic.bluemap' }
+    }
+    def blueMapVersion = mc == '1.14.4' ? '3.8' : '3.16'
+    def blueMap = "classic.bluemap:BlueMap-${blueMapVersion}-forge-${mc}:${blueMapVersion}@jar"
+    dependencies {
+        compileOnly blueMap
+        testImplementation blueMap
+    }
+    sourceSets.main.java.srcDir new File(repo, 'forge/classic/bluemap/java')
+    sourceSets.test.java.srcDir new File(repo, 'forge/classic/bluemap/test')
+    tasks.register('testClassicBlueMap', JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath.filter { it.name.startsWith('gson-') }
+        mainClass = 'areahint.classic.ClassicBlueMapTest'
+    }
+    check.dependsOn testClassicBlueMap
+}
+// 复用主版的配置默认值、选项与倍率；Gson 2.2.4 不支持 alternate，旧拼写由读取层处理。
+def classicConfigModel = tasks.register('prepareClassicConfig', Sync) {
+    from(new File(repo, 'src/main/java/areahint/data/ConfigData.java')) {
+        into 'areahint/data'
+        filter { String line -> line.replace(', alternate = {"subtitleSize"}', '') }
+    }
+    filteringCharset = 'UTF-8'
+    into layout.buildDirectory.dir('generated/classicConfig')
+}
+sourceSets.main.java.srcDir classicConfigModel
 sourceSets.main.resources.srcDir new File(repo, "forge/classic/${family}/resources")
 sourceSets.test.java.srcDir new File(repo, 'forge/classic/shared/src/test/java')
 def gameGson = sourceSets.main.compileClasspath.filter { it.name.startsWith('gson-') }

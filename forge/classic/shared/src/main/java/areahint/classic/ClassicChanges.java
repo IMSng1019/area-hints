@@ -17,12 +17,14 @@ final class ClassicChanges {
     private final JsonObject dimensionInfo;
     private final String author;
     private final boolean operator;
+    private final UUID playerId;
 
-    ClassicChanges(JsonArray records, String dimension, JsonObject dimensionInfo, String author, boolean operator) throws IOException {
+    ClassicChanges(JsonArray records, String dimension, JsonObject dimensionInfo, UUID playerId, String author, boolean operator) throws IOException {
         this.records = records;
         this.dimension = dimension;
         this.dimensionInfo = dimensionInfo == null ? new JsonObject() : dimensionInfo;
         this.author = author;
+        this.playerId = playerId;
         this.operator = operator;
         if (author == null || author.trim().isEmpty()) throw error("denied");
         for (JsonElement entry : records) {
@@ -35,8 +37,16 @@ final class ClassicChanges {
         String target = text(message, "target");
         JsonObject original = target == null ? null : byName.get(target);
         if (target != null && (original == null || !original.equals(message.get("before")))) throw error("conflict");
+        if (message.has("delete") && message.get("delete").getAsBoolean()) {
+            if (original == null) throw error("invalid");
+            require("delete",operator || signed(original));
+            for (JsonObject possibleChild : byName.values())
+                if (target.equals(text(possibleChild,"base-name"))) throw error("children");
+            byName.remove(target);
+            return target;
+        }
         JsonObject fields = message.getAsJsonObject("fields");
-        if (fields == null || fields.entrySet().isEmpty()) throw error("no_changes");
+        if (fields == null || fields.entrySet().isEmpty() && !message.has("description")) throw error("no_changes");
         JsonObject edited = original == null ? new JsonObject() : new JsonParser().parse(original.toString()).getAsJsonObject();
         if (original == null) {
             edited.addProperty("signature", author);
@@ -58,6 +68,10 @@ final class ClassicChanges {
             if (fields.has(key) && color != null && !color.matches("#[a-fA-F0-9]{6}|FLASH_(BW|RAINBOW)_(ALL|CHAR)")) throw error("color");
         }
         if (original != null) checkPermissions(original, edited, fields);
+        else {
+            require("easyadd",true);
+            if (text(edited,"subtitle") != null) require("addsubtitle",true);
+        }
         if (original == null || fields.has("vertices")) edited.add("second-vertices", result.bounds());
         int delta = original == null ? 0 : result.level-original.get("level").getAsInt();
         if (original != null && (!name.equals(target) || delta != 0)) {
@@ -89,7 +103,7 @@ final class ClassicChanges {
             if (!visited.add(parent)) throw error("cycle");
             for (JsonObject child : children.getOrDefault(parent, Collections.emptyList())) {
                 if (delta != 0) {
-                    if (!operator && !signed(child)) throw error("denied");
+                    require("rename",operator || signed(child));
                     long level = (long)child.get("level").getAsInt() + delta;
                     if (level < 1 || level > Integer.MAX_VALUE) throw error("level");
                     child.addProperty("level",level);
@@ -117,24 +131,33 @@ final class ClassicChanges {
     }
 
     private void checkPermissions(JsonObject old, JsonObject edited, JsonObject fields) throws IOException {
-        if (operator || signed(old)) return;
+        boolean owner = operator || signed(old);
         String name = text(old, "name"), parent = text(old, "base-name");
         boolean parentSigned = signed(byName.get(parent)) || ((dimension.equals(parent) ||
                 parent != null && parent.equals(text(dimensionInfo,"displayName"))) && signed(dimensionInfo));
         for (Map.Entry<String,JsonElement> field : fields.entrySet()) {
             String key = field.getKey();
             if (Objects.equals(field.getValue(),old.get(key))) continue;
-            if ("vertices".equals(key) && parentSigned) {
-                // 上级签名者可扩展，但只要新边界移除了原面积就必须由本域名签名者批准。
+            if ("vertices".equals(key)) {
                 Area removed = shape(old);
                 removed.subtract(shape(edited));
-                if (removed.isEmpty()) continue;
-            }
-            if ("altitude".equals(key) && byName.values().stream().anyMatch(child ->
-                    name.equals(text(child,"base-name")) && signed(child))) continue;
-            if (("subtitlecolor".equals(key) || "subtitle".equals(key) && text(edited,"subtitle") != null) && parentSigned) continue;
-            throw error("denied");
+                Area added = shape(edited);
+                added.subtract(shape(old));
+                if (!removed.isEmpty()) require("shrinkarea",owner);
+                if (!added.isEmpty()) require("expandarea",owner || parentSigned);
+            } else if ("altitude".equals(key)) {
+                require("sethigh",owner || byName.values().stream().anyMatch(child -> name.equals(text(child,"base-name")) && signed(child)));
+            } else if ("subtitlecolor".equals(key)) require("replacesubtitlecolor",owner || parentSigned);
+            else if ("subtitle".equals(key)) {
+                boolean deleting = text(edited,"subtitle")==null;
+                require(deleting ? "deletesubtitle" : "addsubtitle",owner || !deleting && parentSigned);
+            } else if ("color".equals(key)) require("recolor",owner);
+            else require("rename",owner);
         }
+    }
+
+    private void require(String node,boolean fallback) throws IOException {
+        if (!ClassicIntegrations.permission(playerId,node,fallback)) throw error("denied");
     }
 
     static Area shape(JsonObject data) {

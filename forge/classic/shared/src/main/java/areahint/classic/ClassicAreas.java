@@ -11,11 +11,9 @@ import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -23,6 +21,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** 五个旧 Forge 入口共用的世界文件和域名检测；每次开启服务端创建独立实例。 */
 public final class ClassicAreas {
@@ -30,6 +29,11 @@ public final class ClassicAreas {
     private static final String[] DEFAULT_NAMES = {"蛮荒大陆", "恶堕之域", "终末之地"};
     private static final Gson JSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
     private final Path directory;
+    final ClassicDocuments documents;
+    final Map<UUID, ClassicCommands.Session> commands = new HashMap<>();
+    final Map<UUID, JsonObject> revisions = new HashMap<>();
+    private final Map<UUID,String> reviewReplies = new HashMap<>();
+    private final Map<String,String> descriptionSnapshots = new HashMap<>();
     private Map<String, Dimension> dimensions;
     private Map<String, Hint> fallbacks;
     private Map<String, JsonObject> dimensionInfo;
@@ -47,6 +51,7 @@ public final class ClassicAreas {
 
     private ClassicAreas(Path directory) {
         this.directory = directory;
+        this.documents = new ClassicDocuments(directory);
     }
 
     public static ClassicAreas open(File configDir, String worldName) throws IOException {
@@ -68,6 +73,7 @@ public final class ClassicAreas {
         }
         createDefault(directory.resolve("dimensional_names.json"), JSON.toJson(defaults));
         ClassicAreas result = new ClassicAreas(directory);
+        result.documents.recover();
         result.reload();
         return result;
     }
@@ -123,6 +129,8 @@ public final class ClassicAreas {
         dimensions = loaded;
         fallbacks = names;
         dimensionInfo = info;
+        descriptionSnapshots.clear();
+        ClassicIntegrations.changed();
     }
 
     public synchronized Hint hint(String dimensionId, double x, double y, double z) {
@@ -146,20 +154,32 @@ public final class ClassicAreas {
     }
 
     public synchronized String edit(String dimensionId, String request, String playerName, boolean operator) throws IOException {
+        return submitEdit(dimensionId, request, null, playerName, operator);
+    }
+
+    public synchronized String submitEdit(String dimensionId, String request, UUID playerId, String playerName, boolean operator) throws IOException {
         Dimension current = dimensions.get(dimensionId);
         if (current == null) throw new IOException("vizedit.error.dimension");
         JsonArray entries = read(current.file);
-        ClassicChanges change = new ClassicChanges(entries, dimensionId, dimensionInfo.get(dimensionId), playerName, operator);
+        ClassicChanges change = new ClassicChanges(copy(entries).getAsJsonArray(), dimensionId, dimensionInfo.get(dimensionId), playerId, playerName, operator);
         try {
-            String name = change.apply(new JsonParser().parse(request).getAsJsonObject());
-            writeDimension(dimensionId, current.file, change.document());
-            return name;
+            JsonObject action = new JsonParser().parse(request).getAsJsonObject();
+            String name = change.apply(action);
+            JsonArray updated = change.document();
+            JsonObject description = editDescription(dimensionId,playerId,playerName,operator,action,
+                    ClassicCommands.find(updated,"name",name));
+            String subject = ClassicArea.string(action,"target");
+            return save(current.file, "name", entries, updated, playerId, playerName, operator, "vizedit", dimensionId, name,description,subject==null ? name : subject);
         } catch (RuntimeException failure) {
             throw new IOException("vizedit.error.invalid", failure);
         }
     }
 
     public synchronized String add(String dimensionId, String json) throws IOException {
+        return submitAdd(dimensionId, json, null, "", true);
+    }
+
+    public synchronized String submitAdd(String dimensionId, String json, UUID playerId, String playerName, boolean operator) throws IOException {
         Dimension current = dimensions.get(dimensionId);
         if (current == null) throw new IOException("未知维度 " + dimensionId);
         // 以磁盘上的最新 JSON 为基础，避免覆盖手工新增的域名及未识别字段。
@@ -175,38 +195,232 @@ public final class ClassicAreas {
         }
         if (onDisk.byName.containsKey(area.name)) throw new IOException("域名已存在: " + area.name);
         ClassicArea parent = onDisk.byName.get(area.parent);
-        if ((area.level == 1 && area.parent != null)
+        if ((area.level == 1 && area.parent != null && !area.parent.equals(dimensionId) && !area.parent.equals(dimensionName(dimensionId)))
                 || (area.level > 1 && (parent == null || parent.level != area.level - 1))) {
             throw new IOException("上级域名与等级不符: " + area.name);
         }
         object.add("second-vertices", area.bounds());
-        entries.add(object);
-        writeDimension(dimensionId, current.file, entries);
-        return area.name;
+        JsonArray proposed = copy(entries).getAsJsonArray();
+        proposed.add(object);
+        return save(current.file, "name", entries, proposed, playerId, playerName, operator, "add", dimensionId, area.name);
     }
 
-    private void writeDimension(String dimensionId, Path file, JsonArray entries) throws IOException {
-        Dimension updated = new Dimension(file, entries);
-        Path temp = Files.createTempFile(directory, "areahint-", ".tmp");
-        try {
-            Files.write(temp, JSON.toJson(entries).getBytes(StandardCharsets.UTF_8));
-            try {
-                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+    static JsonElement copy(JsonElement element) { return new JsonParser().parse(element.toString()); }
+
+    Path areaFile(String dimension) throws IOException {
+        Dimension current = dimensions.get(dimension);
+        if (current == null) throw new IOException("vizedit.error.dimension");
+        return current.file;
+    }
+
+    Path dimensionFile() { return directory.resolve("dimensional_names.json"); }
+
+    synchronized String save(Path path, String key, JsonElement before, JsonElement after, UUID id, String player,
+                             boolean operator, String operation, String dimension, String name) throws IOException {
+        return save(path,key,before,after,id,player,operator,operation,dimension,name,null,name);
+    }
+
+    private String save(Path path, String key, JsonElement before, JsonElement after, UUID id, String player,
+                        boolean operator, String operation, String dimension, String name, JsonObject related,String subject) throws IOException {
+        if (!ClassicDocuments.read(path).equals(before)) throw new IOException("approval.error.conflict");
+        validateDocument(path, after);
+        boolean urban = "applyurbanarea".equals(operation);
+        if (urban && !ClassicServerSettings.isSubmitUrbanArea()) throw new IOException("approval.error.disabled");
+        if (id != null && !operator && (urban || ClassicServerSettings.isSubmitApproval())) {
+            JsonObject edit = revisions.get(id);
+            boolean revising = edit != null && operation.equals(ClassicArea.string(edit,"operation")) &&
+                    dimension.equals(ClassicArea.string(edit,"dimension"));
+            String requestId = documents.submit(path, key, before, after, id, player, operation, dimension, revising ? edit : null,related,subject);
+            if (revising) revisions.remove(id);
+            return requestId;
+        }
+        if (related == null) ClassicDocuments.write(path, after);
+        else documents.transaction(path,before,after,related,null);
+        refreshDocument(path);
+        return name;
+    }
+
+    void validateDocument(Path path, JsonElement document) throws IOException {
+        for (Map.Entry<String,Dimension> entry : dimensions.entrySet()) {
+            Dimension current=entry.getValue();
+            if (current.file.equals(path)) {
+                Dimension validated = new Dimension(path, document.getAsJsonArray());
+                for (ClassicArea area : validated.byName.values()) {
+                    if (area.level == 1) {
+                        if (area.parent!=null && (validated.byName.containsKey(area.parent) ||
+                                !entry.getKey().equals(area.parent) && !dimensionName(entry.getKey()).equals(area.parent))) {
+                            // 手工存档可能保留改名前的维度名，仅保留本次未改动的旧上级。
+                            ClassicArea old=current.byName.get(area.name);
+                            if (old==null || old.level!=1 || !area.parent.equals(old.parent) || validated.byName.containsKey(area.parent))
+                                throw new IOException("vizedit.error.parent");
+                        }
+                        continue;
+                    }
+                    ClassicArea parent = validated.byName.get(area.parent);
+                    if (parent == null || parent.level != area.level - 1) throw new IOException("vizedit.error.parent");
+                }
+                return;
             }
-            dimensions.put(dimensionId, updated);
-        } finally {
-            Files.deleteIfExists(temp);
         }
     }
 
-    private static final class Dimension {
+    void refreshDocument(Path path) throws IOException {
+        descriptionSnapshots.clear();
+        if (dimensionFile().equals(path)) { reload(); return; }
+        for (Map.Entry<String,Dimension> entry : dimensions.entrySet()) {
+            if (entry.getValue().file.equals(path)) {
+                entry.setValue(new Dimension(path, read(path)));
+                ClassicIntegrations.changed();
+                return;
+            }
+        }
+    }
+
+    public synchronized JsonObject area(String dimension, String name) {
+        Dimension current = dimensions.get(dimension);
+        JsonObject result = current == null ? null : current.records.get(name);
+        return result == null ? null : copy(result).getAsJsonObject();
+    }
+
+    public synchronized String areaNameAt(String dimension, double x, double y, double z) {
+        Dimension current = dimensions.get(dimension);
+        ClassicArea area = current == null ? null : current.find(x,y,z);
+        return area == null ? null : area.name;
+    }
+
+    public synchronized String gamemodeAt(String dimension, double x, double y, double z) {
+        Dimension current = dimensions.get(dimension);
+        ClassicArea area = current == null ? null : current.find(x,y,z);
+        return area == null ? null : ClassicArea.string(current.records.get(area.name), "gamemode");
+    }
+
+    public synchronized String dimensionName(String id) {
+        JsonObject info = dimensionInfo.get(id);
+        return info == null ? id : ClassicArea.string(info, "displayName");
+    }
+
+    public synchronized String dimensionColor(String id) {
+        JsonObject info=dimensionInfo.get(id);
+        return info==null ? null : ClassicArea.string(info,"color");
+    }
+
+    /** 在首次进入模组维度时登记原始标识，首次命名与后续维度描述共用这条记录。 */
+    public synchronized boolean registerDimension(String id) throws IOException {
+        if (id==null || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+") || dimensionInfo.containsKey(id)) return false;
+        JsonArray entries = read(dimensionFile());
+        if (ClassicCommands.find(entries,"dimensionId",id)==null) {
+            JsonObject info = new JsonObject();
+            info.addProperty("dimensionId",id);
+            info.addProperty("displayName",id);
+            entries.add(info);
+            ClassicDocuments.write(dimensionFile(),entries);
+        }
+        reload();
+        return true;
+    }
+
+    public synchronized String previewDimension(String request, UUID viewer, boolean operator) throws IOException {
+        return ClassicArea.string(documents.visible(request,viewer,operator),"dimension");
+    }
+
+    void reviewed(UUID applicant,String request) { reviewReplies.put(applicant,request); }
+    public synchronized String pollReview(UUID player) { return reviewReplies.remove(player); }
+
+    public synchronized JsonObject preview(String dim, String id, int index, UUID viewer, boolean operator) throws IOException {
+        JsonObject request = documents.visible(id,viewer,operator);
+        if (!dim.equals(ClassicArea.string(request,"dimension")) || !"name".equals(ClassicArea.string(request,"key")))
+            throw new IOException("approval.error.preview_unavailable");
+        JsonArray entries = request.getAsJsonArray("after");
+        if (entries.size()==0) entries = request.getAsJsonArray("before");
+        if (index<0 || index>=entries.size()) throw new IOException("approval.error.preview_unavailable");
+        return copy(entries.get(index)).getAsJsonObject();
+    }
+
+    Path descriptionFile(String dim, String name, boolean dimensional) throws IOException {
+        JsonObject area = dimensional ? null : area(dim, name);
+        String surface = area == null ? name : new ClassicArea(area).displayName;
+        String label = dimensional ? dimensionName(dim) : surface;
+        return descriptionPath(dim,label,dimensional);
+    }
+
+    private Path descriptionPath(String dim,String label,boolean dimensional) throws IOException {
+        if (label == null || label.isEmpty()) throw new IOException("vizedit.error.invalid");
+        String safe = label.replaceAll("[<>:\"|?*\\\\/\\p{Cntrl}]", "_").trim().replaceAll("^[.\\s]+|[.\\s]+$", "");
+        if (safe.isEmpty()) safe = "Unknown";
+        if (safe.matches("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?")) safe += "_";
+        Path folder = directory.resolve("database");
+        if (!dimensional) folder = folder.resolve(areaFile(dim).getFileName().toString().replaceFirst("\\.json$", ""));
+        return folder.resolve(safe + ".json");
+    }
+
+    public synchronized String descriptionSnapshot(String dim) {
+        if (!dimensions.containsKey(dim)) return "{}";
+        String cached = descriptionSnapshots.get(dim);
+        if (cached != null) return cached;
+        JsonObject docs = new JsonObject();
+        for (String surface : names(dim)) {
+            try {
+                JsonElement doc = ClassicDocuments.read(descriptionPath(dim,surface,false));
+                if (doc.isJsonObject()) docs.add(surface,doc);
+            } catch (IOException e) {
+                ClassicIntegrations.LOG.warning(surface+" "+e);
+            }
+        }
+        String snapshot = docs.toString();
+        descriptionSnapshots.put(dim,snapshot);
+        return snapshot;
+    }
+
+    private JsonObject editDescription(String dim,UUID playerId,String author,boolean operator,JsonObject action,JsonObject next) throws IOException {
+        if (next == null) return null;
+        JsonObject original = action.get("before").isJsonObject() ? action.getAsJsonObject("before") : null;
+        String surface = new ClassicArea(next).displayName;
+        String oldSurface = original == null ? null : new ClassicArea(original).displayName;
+        boolean explicit = action.has("description");
+        if (!explicit && (oldSurface == null || surface.equals(oldSurface))) return null;
+        Path path = descriptionPath(dim,surface,false);
+        JsonElement target = ClassicDocuments.read(path);
+        JsonElement source = oldSurface == null ? com.google.gson.JsonNull.INSTANCE :
+                ClassicDocuments.read(descriptionPath(dim,oldSurface,false));
+        if (!explicit && (source.isJsonNull() || !target.isJsonNull())) return null;
+        if (!target.equals(action.get("descriptionBefore")) || !source.equals(action.get("sourceBefore")))
+            throw new IOException("vizedit.error.conflict");
+        if (target.isJsonObject() && !surface.equals(ClassicArea.string(target.getAsJsonObject(),"surfaceName")) ||
+                source.isJsonObject() && !oldSurface.equals(ClassicArea.string(source.getAsJsonObject(),"surfaceName")))
+            throw new IOException("vizedit.error.description_conflict");
+        String text = explicit ? action.get("description").getAsString() : ClassicArea.string(source.getAsJsonObject(),"description");
+        if (text==null || text.trim().isEmpty()) text="";
+        if (text.length()>32767) throw new IOException("description.error.too_long");
+        if (explicit) {
+            JsonObject subject = original==null ? next : original;
+            String parent = ClassicArea.string(subject,"base-name");
+            boolean signed = operator || ClassicCommands.signed(subject,author) || ClassicCommands.signed(area(dim,parent),author) ||
+                    (dim.equals(parent) || dimensionName(dim).equals(parent)) && ClassicCommands.signed(dimensionInfo.get(dim),author);
+            String node = text.isEmpty() ? "deletedescription" : "adddescription";
+            if (!signed || !ClassicIntegrations.permission(playerId,node,true)) throw new IOException("vizedit.error.denied");
+        }
+        if (text.isEmpty()) return target.isJsonNull() ? null : documents.related(path,target,com.google.gson.JsonNull.INSTANCE);
+        if (target.isJsonObject() && text.equals(ClassicArea.string(target.getAsJsonObject(),"description"))) return null;
+        JsonObject doc = target.isJsonObject() ? copy(target).getAsJsonObject() : new JsonObject();
+        doc.addProperty("schemaVersion",1); doc.addProperty("dimension",dim.substring(dim.indexOf(':')+1));
+        doc.addProperty("targetType","area"); doc.addProperty("targetName",ClassicArea.string(next,"name"));
+        doc.addProperty("surfaceName",surface); doc.addProperty("description",text);
+        doc.addProperty("author",author); doc.addProperty("updatedAt",System.currentTimeMillis());
+        return documents.related(path,target,doc);
+    }
+
+    public synchronized String description(String dim, String name, boolean dimensional) throws IOException {
+        JsonElement doc = ClassicDocuments.read(descriptionFile(dim,name,dimensional));
+        return doc.isJsonObject() ? ClassicArea.string(doc.getAsJsonObject(),"description") : null;
+    }
+
+    static final class Dimension {
         final Path file;
         final String snapshot;
         final List<ClassicArea> roots = new ArrayList<>();
         final Map<String, List<ClassicArea>> children = new HashMap<>();
         final Map<String, ClassicArea> byName = new HashMap<>();
+        final Map<String, JsonObject> records = new HashMap<>();
         final List<String> names;
 
         Dimension(Path file, JsonArray entries) throws IOException {
@@ -216,7 +430,8 @@ public final class ClassicAreas {
             for (JsonElement item : entries) {
                 try {
                     ClassicArea area = new ClassicArea(item.getAsJsonObject());
-                    byName.put(area.name, area);
+                    if (byName.put(area.name, area) != null) throw new IllegalArgumentException("duplicate: " + area.name);
+                    records.put(area.name, item.getAsJsonObject());
                     displayNames.add(area.displayName);
                     if (area.level == 1) roots.add(area);
                     else children.computeIfAbsent(area.parent, key -> new ArrayList<>()).add(area);
@@ -227,11 +442,10 @@ public final class ClassicAreas {
             names = Collections.unmodifiableList(new ArrayList<>(displayNames));
         }
 
-        Hint hint(double x, double y, double z) {
+        ClassicArea find(double x, double y, double z) {
             List<ClassicArea> candidates = roots;
             int level = 1;
             ClassicArea parent = null;
-            String title = null;
             while (candidates != null) {
                 double nearest = Double.POSITIVE_INFINITY;
                 ClassicArea selected = null;
@@ -245,12 +459,19 @@ public final class ClassicAreas {
                 }
                 if (selected == null) break;
                 // 与默认 mixed 标题一致，二级显示父子路径，三级及以下显示自身。
-                title = level == 2 ? parent.coloredName + "·" + selected.coloredName : selected.coloredName;
                 parent = selected;
                 candidates = children.get(selected.name);
                 level++;
             }
-            return parent == null ? null : new Hint(title, parent.subtitle);
+            return parent;
+        }
+
+        Hint hint(double x, double y, double z) {
+            ClassicArea area = find(x,y,z);
+            if (area == null) return null;
+            ClassicArea parent = byName.get(area.parent);
+            String title = area.level == 2 && parent != null ? parent.coloredName + "·" + area.coloredName : area.coloredName;
+            return new Hint(title, area.subtitle);
         }
     }
 }

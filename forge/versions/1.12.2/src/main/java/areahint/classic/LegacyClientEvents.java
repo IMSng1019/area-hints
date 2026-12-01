@@ -25,12 +25,15 @@ import org.lwjgl.input.Mouse;
 /** 仅在物理客户端注册 1.12.2 的录点按键、屏幕和世界渲染回调。 */
 public final class LegacyClientEvents {
     private static final KeyBinding RECORD = new KeyBinding("key.areahint.unified.record", Keyboard.KEY_X, "key.categories.misc");
+    private static final KeyBinding QUERY = new KeyBinding("key.areahint.description.query", Keyboard.KEY_NONE, "key.categories.misc");
     private int held;
     private boolean previous;
     private NetworkManager lastConnection;
 
     static void register() {
         ClientRegistry.registerKeyBinding(RECORD);
+        ClientRegistry.registerKeyBinding(QUERY);
+        LegacyPersonal.load(Minecraft.getMinecraft().gameDir);
         LegacyClientEvents listener = new LegacyClientEvents();
         MinecraftForge.EVENT_BUS.register(listener);
     }
@@ -46,7 +49,48 @@ public final class LegacyClientEvents {
     static void status(String key, String... suffix) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.player != null) mc.player.sendMessage(new TextComponentString(
-                I18n.format(key) + (suffix.length > 0 ? suffix[0] : "")));
+                LegacyPersonal.tr(key) + (suffix.length > 0 ? suffix[0] : "")));
+    }
+
+    static void literal(String text) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.player != null) mc.player.sendMessage(new net.minecraft.util.text.TextComponentString(text));
+    }
+
+    static void command(String text) {
+        if (Minecraft.getMinecraft().player != null) Minecraft.getMinecraft().player.sendChatMessage(text);
+    }
+
+    static void sound(String id,float volume,float pitch) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.player == null) return;
+        net.minecraft.util.SoundEvent sound = net.minecraft.util.SoundEvent.REGISTRY.getObject(new net.minecraft.util.ResourceLocation(id));
+        if (sound != null) mc.player.playSound(sound,volume,pitch);
+    }
+
+    static boolean soundExists(String id) {
+        return Minecraft.getMinecraft().getSoundHandler().getAccessor(new net.minecraft.util.ResourceLocation(id))!=null;
+    }
+
+    static Iterable<String> soundIds() {
+        java.util.List<String> ids=new java.util.ArrayList<>();
+        for (net.minecraft.util.ResourceLocation id : net.minecraft.util.SoundEvent.REGISTRY.getKeys()) ids.add(id.toString());
+        return ids;
+    }
+
+    static void book(String title,String body) {
+        Minecraft mc = Minecraft.getMinecraft();
+        net.minecraft.item.ItemStack stack = new net.minecraft.item.ItemStack(net.minecraft.init.Items.WRITTEN_BOOK);
+        net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+        tag.setString("title",title.substring(0, Math.min(32,title.length())));
+        tag.setString("author","Areas Hint");
+        net.minecraft.nbt.NBTTagList pages = new net.minecraft.nbt.NBTTagList();
+        for (String page : LegacyBooks.pages(body)) {
+            pages.appendTag(new net.minecraft.nbt.NBTTagString(new com.google.gson.JsonPrimitive(page).toString()));
+        }
+        tag.setTag("pages",pages);
+        stack.setTagCompound(tag);
+        mc.displayGuiScreen(new net.minecraft.client.gui.GuiScreenBook(mc.player,stack,false));
     }
 
     @SubscribeEvent
@@ -55,6 +99,8 @@ public final class LegacyClientEvents {
         Minecraft mc = Minecraft.getMinecraft();
         NetworkManager connection = mc.getConnection() == null ? null : mc.getConnection().getNetworkManager();
         LegacyEditorClient.tick(connection, player());
+        if (QUERY.isPressed() && mc.currentScreen == null && player() != null && LegacyPeers.connected(connection))
+            mc.player.sendChatMessage("/areahint description");
         int code = RECORD.getKeyCode();
         boolean down = code > 0 ? Keyboard.isKeyDown(code) : code >= -100 && code < 0 && Mouse.isButtonDown(code + 100);
         if (connection != lastConnection) {
@@ -68,8 +114,11 @@ public final class LegacyClientEvents {
             } else if (held > 0 && held < 10) LegacyEditorClient.recordHere(player());
         } else if (down && !previous && player() != null && ClassicXaero.isWorldMap(mc.currentScreen)) {
             mc.player.sendChatMessage("/areahint editviz");
+        } else if (player() != null && mc.currentScreen == null && LegacyPeers.connected(connection)) {
+            if (down && ++held == 10) mc.displayGuiScreen(new LegacyMenuScreen());
+            if (!down && held > 0 && held < 10) LegacyChannel.submit("record:" + ClassicAreas.dimension(player().dimension));
         }
-        if (!down || !LegacyEditorClient.recording) held = 0;
+        if (!down || mc.currentScreen != null) held = 0;
         previous = down;
     }
 
@@ -83,7 +132,8 @@ public final class LegacyClientEvents {
         Minecraft mc = Minecraft.getMinecraft();
         if (!ClassicXaero.isWorldMap(mc.currentScreen)) return;
         ScaledResolution size = new ScaledResolution(mc);
-        ClassicXaero.world(mc.currentScreen, size.getScaledWidth(), size.getScaledHeight(), size.getScaleFactor());
+        ClassicXaero.world(mc.currentScreen, size.getScaledWidth(), size.getScaledHeight(), size.getScaleFactor(),
+                event.getMouseX(),event.getMouseY(),LegacyPersonal.MAP_TEXT);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -94,6 +144,7 @@ public final class LegacyClientEvents {
         if (player == null || mc.gameSettings.hideGUI || mc.currentScreen != null) return;
         float partial = event.getPartialTicks();
         ScaledResolution size = event.getResolution();
+        LegacyPersonal.hud(size.getScaledWidth(),size.getScaledHeight(),partial);
         ClassicXaero.minimap(size.getScaledWidth(), size.getScaledHeight(), size.getScaleFactor(),
                 player.lastTickPosX + (player.posX - player.lastTickPosX) * partial,
                 player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * partial,

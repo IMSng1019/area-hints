@@ -36,7 +36,8 @@ public final class LegacyForge {
     @Mod.EventHandler
     public void start(FMLServerStartingEvent event) {
         MinecraftServer server = event.getServer();
-        state.start(configDir, server.getEntityWorld().getWorldInfo().getWorldName(), server.getMOTD());
+        state.start(configDir, server.getEntityWorld().getWorldInfo().getWorldName(), server.getMOTD(),
+                server.getEntityWorld().getSaveHandler().getWorldDirectory(), server.getGameType().getName());
         event.registerServerCommand(new CommandBase() {
             // 1.7.10 的 ICommand 实现原始 Comparable，重映射后须显式提供桥方法。
             @Override
@@ -64,6 +65,11 @@ public final class LegacyForge {
     }
 
     @SubscribeEvent
+    public void serverTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) ClassicIntegrations.tick();
+    }
+
+    @SubscribeEvent
     public void tick(TickEvent.PlayerTickEvent event) {
         if (event.side == Side.SERVER && event.phase == TickEvent.Phase.END && event.player instanceof EntityPlayerMP) {
             state.tick((EntityPlayerMP) event.player);
@@ -79,7 +85,22 @@ public final class LegacyForge {
         return sender.canCommandSenderUseCommand(2, "areahint");
     }
 
+    static boolean hasLevel(ICommandSender sender,int level) {
+        return sender.canCommandSenderUseCommand(level,"areahint");
+    }
+
+    static void disconnect(EntityPlayerMP player) {
+        String msg = "Areas Hint - https://modrinth.com/mod/area-hints";
+        if (LegacyChannel.connection(player) != null) player.playerNetServerHandler.kickPlayerFromServer(msg);
+    }
+
     static void reply(ICommandSender sender, String key, String text) {
+        if (key.isEmpty() && text.startsWith("/areahint ")) {
+            net.minecraft.util.ChatComponentText link = new net.minecraft.util.ChatComponentText(text);
+            link.getChatStyle().setChatClickEvent(new net.minecraft.event.ClickEvent(net.minecraft.event.ClickEvent.Action.SUGGEST_COMMAND,text));
+            sender.addChatMessage(link);
+            return;
+        }
         String localized = LegacyMessages.lookup(sender, key);
         sender.addChatMessage(localized != null ? new ChatComponentText(localized + text)
             : new ChatComponentTranslation(key).appendText(text));

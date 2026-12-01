@@ -125,6 +125,14 @@ LuckPerms, BlueMap, Mod Menu, Xaero's Minimap, Xaero's World Map, and VulkanMod 
 
 Separate Java 8 Forge builds for **1.7.10, 1.8.9, 1.12.2, 1.14.4 and 1.16.5** provide area and dimension titles from the server's world folder. With the mod on both sides, use `/areahint easyadd` to create a domain, `/areahint editviz` to edit its polygon and properties, and `/areahint boundviz` to display boundaries in the world. While recording vertices in the world, tap the binding (X by default) to add the current position and hold it to return to the editor. These builds also display domain overlays on the matching Xaero Minimap and World Map releases.
 
+Xaero's World Map displays domain names when the polygon is large enough on screen. Hover over a domain to see its properties and description. The client settings `xaeroMinimapOverlayEnabled` and `xaeroWorldMapOverlayEnabled` control the two overlays independently.
+
+BlueMap 3.8 on Forge 1.14.4 and BlueMap 3.16 on Forge 1.16.5 display domain boundaries and altitude ranges. Markers update when a domain changes or the world files are reloaded. Check the Java requirement of the BlueMap release you install. [BlueMap 3.8](https://github.com/BlueMap-Minecraft/BlueMap/releases/tag/v3.8) · [BlueMap 3.16](https://github.com/BlueMap-Minecraft/BlueMap/releases/tag/v3.16)
+
+All five builds can query a server-side LuckPerms API 5 provider. Older SpongeForge or Bukkit-compatible server hosts can also supply LuckPerms API 4.4 through their service registry. Forge 1.7.10 has a community API 5 port. [LuckPerms Forge 1.7.10 releases](https://github.com/AlphaConqueror/LuckPerms-Forge-1.7.10/releases)
+
+An explicit grant or denial for `areahint.command.<command>` takes precedence. An undefined permission uses the command's default permission and ownership rules. Classic clients use OpenGL. Upstream VulkanMod lists Fabric and Quilt releases starting at Minecraft 1.18.2. [LuckPerms Forge releases](https://modrinth.com/plugin/luckperms/versions?l=forge) · [VulkanMod releases](https://modrinth.com/mod/vulkanmod/versions)
+
 **NeoForge** uses the same area JSON format, world folders and translations as the corresponding Fabric version. Place the matching NeoForge JAR in the client and server `mods` folders. Some Minecraft patches share a JAR. For example, use `area-hints-neoforge-1.21.8-4.8.9.jar` on Minecraft 1.21.6, 1.21.7 and 1.21.8. See the [NeoForge version table](README.zh-CN.md#neoforge-安装).
 
 **Fabric**

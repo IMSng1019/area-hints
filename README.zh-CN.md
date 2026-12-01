@@ -1316,15 +1316,15 @@ Minecraft `1.21.2` 保留域名核心功能与独立可视化编辑器，暂不�
 # 构建所有 Fabric 版本
 ./gradlew build --no-parallel
 
-# 按上表选择 Forge 构建基线
-./gradlew -p forge/early '-PtargetMc=1.20.1' build
-./gradlew -p forge/1.20.4 build
-./gradlew -p forge/modern '-PtargetMc=1.21.8' build
-./gradlew -p forge/next '-Pminecraft=26.3' build
+# 构建 Forge 的早期版本、主版本线或 26.x
+./gradlew -p forge/versions/1.20.1 build
+./gradlew -p forge/versions/1.20.4 build
+./gradlew -p forge '-PtargetMc=1.21.8' build
+./gradlew -p forge/modern '-Pminecraft=26.3' build
 
 # 构建 NeoForge，按上表选择基线
-./gradlew -p neoforge/1.20.4 build
-./gradlew -p neoforge/shared '-PtargetMc=1.21.8' build
+./gradlew -p neoforge/versions/1.20.4 build
+./gradlew -p neoforge '-PtargetMc=1.21.8' build
 ./gradlew -p neoforge/modern '-Pminecraft=26.3' build
 
 # 只构建一个目标
@@ -1353,8 +1353,8 @@ Windows PowerShell 中将 `./gradlew` 换成 `.\gradlew.bat`，例如：
 
 ```text
 versions/1.20.4/build/libs/area-hints-fabric-1.20.4-4.8.9.jar
-forge/1.20.4/build/libs/area-hints-forge-1.20.4-4.8.9.jar
-neoforge/1.20.4/build/libs/area-hints-neoforge-1.20.4-4.8.9.jar
+forge/versions/1.20.4/build/libs/area-hints-forge-1.20.4-4.8.9.jar
+neoforge/versions/1.20.4/build/libs/area-hints-neoforge-1.20.4-4.8.9.jar
 versions/1.21.4/build/libs/area-hints-fabric-1.21.4-4.8.9.jar
 modern/versions/26.3/build/libs/area-hints-fabric-26.3-4.8.9.jar
 ```

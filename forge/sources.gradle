@@ -1,0 +1,145 @@
+def repo = rootProject.file('..')
+def mc = providers.gradleProperty('targetMc').get()
+def ver = org.gradle.util.internal.VersionNumber.parse(mc)
+def atLeast = { String v -> ver >= org.gradle.util.internal.VersionNumber.parse(v) }
+def bus7 = atLeast('1.21.6')
+def newInputs = atLeast('1.21.9')
+def fabric = new File(repo, "versions/${mc}")
+def active = (new File(repo, 'stonecutter.gradle').getText('UTF-8') =~ /stonecutter\.active\s+["']([^"']+)["']/)[0][1] == mc
+def generated = active ? new File(repo, 'src') : new File(fabric, 'build/generated/stonecutter')
+def generate = tasks.register('generateFabricSources', GradleBuild) {
+    onlyIf { !active }
+    dir = repo
+    tasks = ['stonecutterGenerate','stonecutterGenerateClient','stonecutterGenerateTest'].collect { ":${mc}:${it}".toString() }
+    startParameter.configureOnDemand = true
+}
+apply from: new File(repo, 'neoforge/platform-types.gradle')
+apply from: new File(repo, 'neoforge/xaero-tooltip.gradle')
+def fabricTypes = fabricPlatformTypes.collectEntries { key,value -> [key,value.replace('areahint.neoforge','areahint.forge')] }
+fabricTypes['net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents'] = 'areahint.forge.client.WorldRenderEvents'
+fabricTypes['RenderPipelines.register('] = 'areahint.forge.mixin.RenderPipelineInvoker.areashint$register('
+
+// 世界绘制的参数须逐项匹配原版签名，1.21.6 起投影切换为 GPU 缓冲区。
+def tickType = atLeast('1.21') ? 'net.minecraft.client.render.RenderTickCounter' : 'float'
+def worldArgs = []
+if (atLeast('1.21.2')) worldArgs << 'net.minecraft.client.util.ObjectAllocator allocator'
+worldArgs << "${tickType} tick"
+if (!atLeast('1.21')) worldArgs << 'long limit'
+worldArgs += ['boolean outline','Camera camera']
+if (!bus7) worldArgs << 'net.minecraft.client.render.GameRenderer renderer'
+if (!atLeast('1.21.4')) worldArgs << 'net.minecraft.client.render.LightmapTextureManager lightmap'
+worldArgs += ['Matrix4f view','Matrix4f projection']
+if (newInputs) worldArgs << 'Matrix4f cullProjection'
+if (bus7) worldArgs += ['com.mojang.blaze3d.buffers.GpuBufferSlice fog','org.joml.Vector4f fogColor','boolean sky']
+
+def platformLine = { String line ->
+    line = line.replace('HUD_TICK_TYPE',tickType).replace('WORLD_RENDER_ARGS',worldArgs.join(', '))
+            .replace('areahint.neoforge','areahint.forge').replace('AreasHintNeoForge','AreasHintForge')
+            .replace('net.neoforged.neoforge.common.NeoForge','net.minecraftforge.common.MinecraftForge')
+            .replace('NeoForge.EVENT_BUS','MinecraftForge.EVENT_BUS')
+            .replace('net.neoforged.neoforge.','net.minecraftforge.').replace('net.neoforged.','net.minecraftforge.')
+            .replace('net.minecraftforge.event.tick.ServerTickEvent','net.minecraftforge.event.TickEvent.ServerTickEvent')
+            .replace('net.minecraftforge.client.event.ClientTickEvent','net.minecraftforge.event.TickEvent.ClientTickEvent')
+            .replace('getScrollDeltaX()', 'getDeltaX()').replace('getScrollDeltaY()', 'getDeltaY()')
+            .replace('NetworkState', 'NetworkPhase')
+            .replace('NetworkCompatImpl1204','NetworkCompatImpl1206')
+            .replace('new Identifier(channel.namespace() == null ? Areashint.MOD_ID : channel.namespace(), channel.path())',
+                     'Identifier.tryParse((channel.namespace() == null ? Areashint.MOD_ID : channel.namespace()) + ":" + channel.path())')
+            .replace('new ClickEvent(ClickEvent.Action.OPEN_URL, ModHandshake.DOWNLOAD_URL)', 'HandshakeDownloadLink.clickEvent()')
+    if (atLeast('1.21.11')) line = line.replace('client.util.ObjectAllocator', 'client.util.memory.ObjectAllocator')
+            .replace('client/util/ObjectAllocator;', 'client/util/memory/ObjectAllocator;')
+    if (bus7) {
+        line = line.replace('import net.minecraftforge.eventbus.api.EventPriority;', 'import net.minecraftforge.eventbus.api.listener.Priority;')
+                .replace('MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,', 'GatherLoginConfigurationTasksEvent.BUS.addListener(Priority.LOWEST,')
+                .replace('MinecraftForge.EVENT_BUS.addListener(LuckPermsCompat::gatherNodes)', 'net.minecraftforge.server.permission.events.PermissionGatherEvent.Nodes.BUS.addListener(LuckPermsCompat::gatherNodes)')
+                .replace('context.getModEventBus().addListener(ClientBootstrap::registerKeys)', newInputs ?
+                        'net.minecraftforge.client.event.RegisterKeyMappingsEvent.BUS.addListener(ClientBootstrap::registerKeys)' :
+                        'net.minecraftforge.client.event.RegisterKeyMappingsEvent.getBus(context.getModBusGroup()).addListener(ClientBootstrap::registerKeys)')
+                .replaceAll(/MinecraftForge\.EVENT_BUS\.addListener\(([\w.]+)\.class, /, '$1.BUS.addListener(')
+                .replaceAll(/MinecraftForge\.EVENT_BUS\.addListener\(\(([\w.]+) event\) ->/, '$1.BUS.addListener(($1 event) ->')
+                .replace('if (!callback.test(event.getMessage())) event.setCanceled(true);', 'return !callback.test(event.getMessage());')
+        // 输入前置事件的谓词可中断传播，普通通知通过 Consumer 派发。
+        line = line.replaceAll(/new ScreenCallback<>\(ScreenEvent\.([\w.]+)\.class\)/) { all,type ->
+            def event = "ScreenEvent.${type}"
+            type.endsWith('.Pre') ? "new ScreenCallback<>(listener -> ${event}.BUS.addListener(listener))" :
+                    "new ScreenCallback<>(listener -> ${event}.BUS.addListener(event -> { listener.test(event); }))"
+        }
+        line = line.replaceAll(/\b(PRESS|RELEASE|SCROLL)\.add\(/,'$1.addCancellation(')
+                .replaceFirst(/if \(!callback\.allow\((.*?)\)\) event\.setCanceled\(true\);/, 'return !callback.allow($1);')
+        if (line.contains('if (!callback.allow(screen, event.getMouseX(), event.getMouseY(), event.getDeltaX(), event.getDeltaY())) {'))
+            line = '            return !callback.allow(screen, event.getMouseX(), event.getMouseY(), event.getDeltaX(), event.getDeltaY());'
+        if (newInputs) {
+            line = line.replace('getKeyEvent()', 'getInfo()')
+                    .replace('event.getMouseButtonEvent()', 'new Click(event.getMouseX(), event.getMouseY(), new net.minecraft.client.input.MouseInput(event.getButton(), 0))')
+                    .replace('event.getReleaseResult()', 'event.wasHandled()')
+            if (line.contains('ServerTickEvent.Post.BUS')) line = line.replace('event.getServer()', 'event.server()')
+        }
+    } else {
+        line = line.replaceAll(/MinecraftForge\.EVENT_BUS\.addListener\(([\w.]+\.class|eventType),/,
+                'MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, $1,')
+    }
+    return line
+}
+def sharedNeo = new File(repo,'neoforge')
+def oldNeo = new File(sharedNeo,'versions/1.20.4/src')
+def prepare = tasks.register('prepareSources', Sync) {
+    dependsOn generate
+    into layout.buildDirectory.dir('generated/forge')
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    inputs.property('minecraft',mc)
+    inputs.files(rootProject.file('sources.gradle'),new File(repo,'neoforge/xaero-tooltip.gradle'),new File(repo,'neoforge/platform-types.gradle'))
+    def platform = { spec ->
+        spec.filteringCharset = 'UTF-8'
+        spec.includeEmptyDirs = false
+        spec.eachFile { entry ->
+            entry.path = entry.path.replace('areahint/neoforge/', 'areahint/forge/').replace('Impl1204.java','Impl1206.java')
+        }
+        spec.filter { String line -> platformLine(line) }
+    }
+    if (newInputs) from(rootProject.file('versions/1.21.9/src/main/java'),platform)
+    if (bus7) from(rootProject.file('versions/1.21.6/src/main/java'),platform)
+    from(rootProject.file('src/main/java')) {
+        // Forge 51 通过无参构造器初始化，两个补丁版本可以共用这个入口。
+        if (mc == '1.21.1') exclude '**/AreasHintForge.java'
+        platform(delegate)
+    }
+    from(rootProject.file('versions/1.20.4/src/main/java'),platform)
+    from(new File(sharedNeo,'src/main/java')) {
+        include '**/ModHandshake.java','**/ServerEvents.java','**/ClientTickEvents.java'
+        platform(delegate)
+    }
+    from(new File(sharedNeo, atLeast('1.21.5') ? 'versions/1.21.5/src/main/java' : 'src/main/java')) {
+        include '**/HandshakeDownloadLink.java','**/RenderPipelineInvoker.java'
+        platform(delegate)
+    }
+    def screens = newInputs ? new File(sharedNeo,'versions/1.21.9/src/main/java') : new File(oldNeo,'main/java')
+    from(screens) {
+        include '**/ScreenKeyboardEvents.java','**/ScreenMouseEvents.java'
+        // 布尔谓词直接返回滚轮处理结果，省去旧事件的 setCanceled 分支。
+        if (bus7) filter { String line ->
+            if (line.trim() == 'event.setCanceled(true);' || line == '            }') return null
+            return line
+        }
+        platform(delegate)
+    }
+    from(new File(oldNeo,'main/java')) {
+        exclude '**/AreasHintNeoForge.java','**/NetworkPayloads.java','**/network/**','**/handshake/**',
+                '**/HudRenderCallback.java','**/ServerEvents.java','**/ClientTickEvents.java',
+                '**/ScreenMouseEvents.java','**/ScreenKeyboardEvents.java'
+        if (bus7) exclude '**/ScreenCallback.java'
+        platform(delegate)
+    }
+    from([new File(fabric,'src/main/java'),new File(fabric,'src/client/java'),new File(generated,'main/java'),new File(generated,'client/java')]) {
+        exclude '**/AreashintDataGenerator.java','**/modmenu/**','**/RecolorClientCommand.java','**/AreahintPayloadTypes.java',
+                '**/AreahintPayload.java','**/WorldRenderer1219Mixin.java'
+        filteringCharset = 'UTF-8'
+        filter { String line ->
+            fabricTypes.each { before,after -> line = line.replace(before,after) }
+            return adaptXaeroTooltip(mc,line)
+        }
+    }
+}
+sourceSets.main.java.setSrcDirs([prepare])
+sourceSets.test.java.setSrcDirs([new File(fabric, 'src/test/java'),new File(generated,'test/java'),new File(oldNeo,'test/java')])
+sourceSets.test.resources.srcDir(new File(repo,'src/test/resources'))
+tasks.named('compileTestJava') { dependsOn generate }

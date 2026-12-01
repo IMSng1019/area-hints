@@ -1,0 +1,99 @@
+plugins {
+    id 'dev.architectury.loom' version '1.17.494'
+}
+
+def repo = file('../../..')
+def neoVersion = '20.4.253'
+def baseline = new Properties()
+new File(repo, 'gradle.properties').withInputStream { baseline.load(it) }
+version = baseline.mod_version
+group = baseline.maven_group
+base.archivesName = "${baseline.archives_base_name}-neoforge-1.20.4"
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.creeperhost.net/' }
+    maven {
+        url = 'https://maven.neoforged.net/releases/'
+        content { includeGroupByRegex 'net\\.neoforged(\\..*)?' }
+    }
+    maven {
+        url = 'https://repo.bluecolored.de/releases'
+        content { includeGroup 'de.bluecolored.bluemap' }
+    }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.20.4'
+    mappings "net.fabricmc:yarn:${baseline['deps.1.20.4.yarn']}:v2"
+    neoForge "net.neoforged:neoforge:${neoVersion}"
+    compileOnly baseline['deps.1.20.4.bluemap']
+    compileOnly baseline['deps.1.20.4.luckperms']
+    modCompileOnly 'maven.modrinth:xaeros-minimap:25.2.0_NeoForge_1.20.4'
+    modCompileOnly 'maven.modrinth:xaeros-world-map:1.39.2_NeoForge_1.20.4'
+    testImplementation platform('org.junit:junit-bom:5.12.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// 版本专属源码优先；替换共享源码中的平台回调以复用已验证的业务逻辑。
+def generatedSources = layout.buildDirectory.dir('generated/sources/baseline')
+def sharedSourceRoot = new File(repo, 'src')
+def prepareVersionSources = null
+// 切换 Fabric 开发版本后，由 Stonecutter 还原 1.20.4 源码，无需更改用户的活跃节点。
+if (!(new File(repo, 'stonecutter.gradle').getText('UTF-8') =~ /stonecutter\.active\s+["']1\.20\.4["']/).find()) {
+    sharedSourceRoot = new File(repo, 'versions/1.20.4/build/generated/stonecutter')
+    prepareVersionSources = tasks.register('generateFabricBaseline', GradleBuild) {
+        dir = repo
+        tasks = [':1.20.4:stonecutterGenerate', ':1.20.4:stonecutterGenerateClient', ':1.20.4:stonecutterGenerateTest']
+        startParameter.configureOnDemand = true
+    }
+}
+apply from: file('../../platform-types.gradle')
+def platformTypes = fabricPlatformTypes
+def prepareBaseline = tasks.register('prepareBaseline', Sync) {
+    if (prepareVersionSources != null) dependsOn prepareVersionSources
+    from('src/main/java', 'src/client/java')
+    from([new File(repo, 'versions/1.20.4/src/main/java'), new File(repo, 'versions/1.20.4/src/client/java'),
+            new File(sharedSourceRoot, 'main/java'), new File(sharedSourceRoot, 'client/java')]) {
+        exclude '**/AreashintDataGenerator.java', '**/modmenu/**', '**/RecolorClientCommand.java'
+        filteringCharset = 'UTF-8'
+        filter { String line ->
+            platformTypes.each { previous, current -> line = line.replace(previous, current) }
+            return line
+        }
+    }
+    into generatedSources
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    inputs.property('platformTypes', platformTypes)
+}
+sourceSets.main.java.setSrcDirs([prepareBaseline])
+sourceSets.main.resources.srcDirs(new File(repo, 'src/main/resources'), new File(repo, 'src/client/resources'))
+sourceSets.main.resources.exclude 'fabric.mod.json'
+sourceSets.test.java.srcDir(new File(sharedSourceRoot, 'test/java'))
+sourceSets.test.resources.srcDir(new File(repo, 'src/test/resources'))
+
+processResources {
+    inputs.property('version', project.version)
+    inputs.property('neo_version', neoVersion)
+    filesMatching('META-INF/mods.toml') { expand(version: project.version, neo_version: neoVersion) }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+// Gradle 可用较新的 JDK 启动，游戏启动器须使用 1.20.4 对应的 Java 17。
+tasks.withType(JavaExec).configureEach {
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+test { useJUnitPlatform() }
+jar { from(new File(repo, 'LICENSE')) }

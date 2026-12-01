@@ -1,5 +1,0 @@
-plugins {
-    id 'dev.architectury.loom' version '1.17.494'
-}
-
-apply from: file('../early/early.gradle')

@@ -1,0 +1,152 @@
+def repo = file('../../..')
+def mc = projectDir.name
+def targets = [
+    '1.20.1':[forge: '47.4.29', loader: '[46,48)', forgeRange: '[46.0.14],[47.4.29,48)', gameRange: '[1.20,1.20.1]', pack: 15, minimap: '33Ak0hoU', worldMap: '3Wmpi0tR'],
+    '1.20.2':[forge: '48.1.0', loader: '[48,49)', forgeRange: '[48.1.0,49)', gameRange: '[1.20.2]', pack: 18, minimap: '25.2.0_Forge_1.20.2', worldMap: '1.39.2_Forge_1.20.2'],
+    '1.20.4':[forge: '49.2.13', loader: '[49,50)', forgeRange: '[49.0.2],[49.2.13,50)', gameRange: '[1.20.3,1.20.4]', pack: 22, minimap: '25.2.0_Forge_1.20.4', worldMap: '1.39.2_Forge_1.20.4']
+]
+def target = targets[mc]
+if (!target) throw new GradleException("Unsupported Forge target: ${mc}")
+def oldNetwork = mc == '1.20.1'
+def baselineForge = new File(repo, 'forge/versions/1.20.4/src/main')
+def baseline = new Properties()
+new File(repo, 'gradle.properties').withInputStream { baseline.load(it) }
+version = baseline.mod_version
+group = baseline.maven_group
+base.archivesName = "${baseline.archives_base_name}-forge-${mc}"
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.creeperhost.net/' }
+    maven {
+        url = 'https://maven.neoforged.net/releases/'
+        content { includeGroupByRegex 'net\\.neoforged(\\..*)?' }
+    }
+    maven {
+        url = 'https://repo.bluecolored.de/releases'
+        content { includeGroup 'de.bluecolored.bluemap' }
+    }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${mc}"
+    mappings "net.fabricmc:yarn:${baseline['deps.' + mc + '.yarn']}:v2"
+    forge "net.minecraftforge:forge:${mc}-${target.forge}"
+    compileOnly baseline['deps.1.20.4.bluemap']
+    compileOnly baseline['deps.1.20.4.luckperms']
+    modCompileOnly "maven.modrinth:xaeros-minimap:${target.minimap}"
+    modCompileOnly "maven.modrinth:xaeros-world-map:${target.worldMap}"
+    testImplementation platform('org.junit:junit-bom:5.12.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// 版本专属源码优先；替换共享源码中的平台回调以复用已验证的业务逻辑。
+def generatedSources = layout.buildDirectory.dir('generated/sources/baseline')
+def sharedSourceRoot = new File(repo, 'src')
+def prepareVersionSources = null
+// 切换 Fabric 开发版本后，由 Stonecutter 还原 1.20.4 源码，无需更改用户的活跃节点。
+def active = (new File(repo, 'stonecutter.gradle').getText('UTF-8') =~ /stonecutter\.active\s+["']([^"']+)["']/)[0][1]
+if (active != mc) {
+    sharedSourceRoot = new File(repo, "versions/${mc}/build/generated/stonecutter")
+    prepareVersionSources = tasks.register('generateFabricBaseline', GradleBuild) {
+        dir = repo
+        tasks = ['stonecutterGenerate','stonecutterGenerateClient','stonecutterGenerateTest'].collect { ":${mc}:${it}".toString() }
+        startParameter.configureOnDemand = true
+    }
+}
+apply from: new File(repo, 'neoforge/platform-types.gradle')
+def platformTypes = fabricPlatformTypes.collectEntries { name, type -> [name, type.replace('areahint.neoforge', 'areahint.forge')] }
+def prepareBaseline = tasks.register('prepareBaseline', Sync) {
+    if (prepareVersionSources != null) dependsOn prepareVersionSources
+    if (!oldNetwork) {
+        from(new File(baselineForge, 'java'))
+    }
+    def platformRoots = []
+    if (oldNetwork) platformRoots.add(new File(repo, 'neoforge/versions/1.20.1/src/main/java'))
+    if (oldNetwork) platformRoots.add(new File(repo, 'neoforge/versions/1.20.2/src/main/java'))
+    platformRoots.add(new File(repo, 'neoforge/versions/1.20.4/src/main/java'))
+    from(platformRoots) {
+        if (!oldNetwork) exclude '**/NetworkPayloads.java', '**/network/**', '**/ClientModHandshake.java', '**/ServerModHandshake.java'
+        if (!oldNetwork) exclude '**/AreasHintNeoForge.java'
+        eachFile { entry ->
+            entry.path = entry.path.replace('areahint/neoforge/', 'areahint/forge/').replace('AreasHintNeoForge.java', 'AreasHintForge.java')
+        }
+        includeEmptyDirs = false
+        filteringCharset = 'UTF-8'
+        filter { String line ->
+            if (oldNetwork) {
+                line = line.replace('PlayNetworkDirection', 'NetworkDirection')
+                    .replace('import net.neoforged.neoforge.network.INetworkDirection;', 'import org.apache.commons.lang3.tuple.Pair;')
+                    .replace('event.getSource();', 'event.getSource().get();')
+                    .replace('new INetworkDirection.PacketData(buf, 0), id(channel));', 'Pair.of(buf, 0), id(channel)).getThis();')
+                    .replace('event.getScrollDeltaX(), event.getScrollDeltaY()', '0.0, event.getScrollDelta()')
+            }
+            line.replace('areahint.neoforge', 'areahint.forge')
+                .replace('AreasHintNeoForge', 'AreasHintForge')
+                .replace('net.neoforged.neoforge.common.NeoForge', 'net.minecraftforge.common.MinecraftForge')
+                .replace('NeoForge.EVENT_BUS', 'MinecraftForge.EVENT_BUS')
+                .replace('net.neoforged.neoforge.', 'net.minecraftforge.')
+                .replace('net.neoforged.bus.api.', 'net.minecraftforge.eventbus.api.')
+                .replace('net.neoforged.', 'net.minecraftforge.')
+                .replace('getScrollDeltaX()', 'getDeltaX()')
+                .replace('getScrollDeltaY()', 'getDeltaY()')
+                .replaceAll(/MinecraftForge\.EVENT_BUS\.addListener\(([\w.]+\.class|eventType),/,
+                        'MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, $1,')
+        }
+    }
+    from([new File(repo, "versions/${mc}/src/main/java"), new File(repo, "versions/${mc}/src/client/java"),
+            new File(sharedSourceRoot, 'main/java'), new File(sharedSourceRoot, 'client/java')]) {
+        exclude '**/AreashintDataGenerator.java', '**/modmenu/**', '**/RecolorClientCommand.java'
+        filteringCharset = 'UTF-8'
+        filter { String line ->
+            platformTypes.each { previous, current -> line = line.replace(previous, current) }
+            return line
+        }
+    }
+    into generatedSources
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    inputs.property('mc', mc)
+    inputs.property('platformTypes', platformTypes)
+}
+sourceSets.main.java.setSrcDirs([prepareBaseline])
+sourceSets.main.resources.setSrcDirs([new File(baselineForge, 'resources')])
+sourceSets.main.resources.srcDirs(new File(repo, 'src/main/resources'), new File(repo, 'src/client/resources'))
+sourceSets.main.resources.exclude 'fabric.mod.json'
+sourceSets.test.java.srcDir(new File(sharedSourceRoot, 'test/java'))
+if (!oldNetwork) sourceSets.test.java.srcDir(new File(repo, 'neoforge/versions/1.20.4/src/test/java'))
+sourceSets.test.resources.srcDir(new File(repo, 'src/test/resources'))
+
+processResources {
+    from(new File(repo, 'forge/src/main/resources')) { include 'META-INF/mods.toml' }
+    def values = [version: project.version, loader: target.loader, forge_range: target.forgeRange, mc_range: target.gameRange]
+    inputs.properties(values)
+    inputs.property('packFormat', target.pack)
+    filesMatching('META-INF/mods.toml') { expand(values) }
+    filesMatching('pack.mcmeta') { expand(pack_format: target.pack) }
+    // Forge 的 Mixin 服务要求每份配置声明兼容版本。
+    filesMatching('*.mixins.json') {
+        filter { String line -> line.trim() == '{' ? line + '\n    "minVersion": "0.8",' : line }
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+// Gradle 可用较新的 JDK 启动，游戏启动器须使用 1.20.4 对应的 Java 17。
+tasks.withType(JavaExec).configureEach {
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+test { useJUnitPlatform() }
+// 同时向开发启动器和发布包清单登记 Mixin。
+loom.getForge().mixinConfigs('areas-hint.mixins.json', 'areas-hint.client.mixins.json', 'areas-hint.forge-client.mixins.json')
+jar { from(new File(repo, 'LICENSE')) }

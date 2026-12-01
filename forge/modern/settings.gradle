@@ -1,22 +1,16 @@
 pluginManagement {
     repositories {
-        mavenCentral()
-        maven { url = 'https://maven.architectury.dev/' }
-        maven { url = 'https://maven.fabricmc.net/' }
-        maven { url = 'https://maven.creeperhost.net/' }
-        maven { url = 'https://maven.minecraftforge.net/' }
-        maven { url = 'https://maven.neoforged.net/releases/' }
+        maven { url = 'https://maven.minecraftforge.net' }
         gradlePluginPortal()
     }
 }
-
-def mc = providers.gradleProperty('targetMc').get()
-if (!(mc ==~ /1\.(20|21)\.\d+/)) throw new GradleException("Invalid targetMc: ${mc}")
-rootProject.name = 'areas-hint-forge'
-rootProject.buildFileName = 'controller.gradle'
-// 各节点独立使用 Loom 项目缓存，并复用已下载的游戏文件。
-include(mc)
-def node = project(":${mc}")
-node.projectDir = file(".gradle/nodes/${mc}")
-node.projectDir.mkdirs()
-node.buildFileName = '../../../build.gradle'
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+// 旧入口曾使用 targetMc，避免沿用旧命令时意外构建默认的 26.x 版本。
+def oldTarget = gradle.startParameter.projectProperties['targetMc']
+if (oldTarget != null) {
+    def projectArgs = oldTarget.startsWith('26.') ? "-p forge/modern '-Pminecraft=${oldTarget}'" : "-p forge '-PtargetMc=${oldTarget}'"
+    throw new GradleException("Forge 构建入口已调整，请使用 ./gradlew ${projectArgs} build")
+}
+rootProject.name = 'areas-hint-forge-modern'

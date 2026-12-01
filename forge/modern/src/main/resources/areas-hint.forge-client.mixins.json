@@ -2,7 +2,7 @@
     "required": true,
     "minVersion": "0.8",
     "package": "areahint.forge.mixin",
-    "compatibilityLevel": "JAVA_21",
-    "client": ["ClientCommandMixin", "ForgeHudMixin", "ForgeWorldMixin"${pipeline}],
+    "compatibilityLevel": "JAVA_25",
+    "client": ["ClientCommandMixin", "RenderPipelinesInvoker", "WorldExtractionMixin"],
     "injectors": { "defaultRequire": 1 }
 }

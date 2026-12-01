@@ -17,7 +17,9 @@ version = props.mod_version
 group = props.maven_group
 base.archivesName = "${props.archives_base_name}-neoforge-${mc}"
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
-def atFile = file(mc == '26.3' ? 'renderpearl/accesstransformer.cfg' : 'blaze3d/accesstransformer.cfg')
+// 26.1.2 和 26.2 共用 Blaze3D 的访问规则，26.3 切换为 RenderPearl 命名。
+def atVersion = mc == '26.3' ? '26.3' : '26.1.2'
+def atFile = file("versions/${atVersion}/src/main/resources/META-INF/accesstransformer.cfg")
 neoForge {
     version = neo
     accessTransformers = files(atFile)
@@ -78,8 +80,8 @@ def sources = tasks.register('prepareNeoSources', Sync) {
     dependsOn generate
     into layout.buildDirectory.dir('generated/sources/main')
     from('src/main/java')
-    if (mc in ['26.2', '26.3']) from('src/pooled/java')
-    from('../1.20.4/src/main/java') {
+    if (mc in ['26.2', '26.3']) from('versions/26.2/src/main/java')
+    from('../versions/1.20.4/src/main/java') {
         include '**/ModInitializer.java','**/ClientModInitializer.java','**/Registration.java','**/ClientSendMessageEvents.java'
     }
     from([new File(node,'src/main/java'), new File(node,'src/client/java'),new File(shared,'main/java'),new File(shared,'client/java')]) {

@@ -51,10 +51,9 @@ jobs:
           MC: ${{ matrix.minecraft }}
         run: |
           case "$MC" in
-            1.20.4) project=forge/1.20.4; output="$project/build"; args=() ;;
-            1.20.[12]) project=forge/early; output="$project/build/$MC"; args=("-PtargetMc=$MC") ;;
-            26.*) project=forge/next; output="$project/build/$MC"; args=("-Pminecraft=$MC") ;;
-            *) project=forge/modern; output="$project/build/$MC"; args=("-PtargetMc=$MC") ;;
+            1.20.[124]) project="forge/versions/$MC"; output="$project/build"; args=() ;;
+            26.*) project=forge/modern; output="$project/build/$MC"; args=("-Pminecraft=$MC") ;;
+            *) project=forge; output="$project/build/$MC"; args=("-PtargetMc=$MC") ;;
           esac
           bash gradlew -p "$project" "${args[@]}" build --no-parallel
           python3 tools/check_neoforge_jar.py --forge "$output"/libs/*.jar
@@ -82,9 +81,9 @@ jobs:
           MC: ${{ matrix.minecraft }}
         run: |
           case "$MC" in
-            1.20.[1-4]) project="neoforge/$MC"; output="$project/build"; args=() ;;
+            1.20.[1-4]) project="neoforge/versions/$MC"; output="$project/build"; args=() ;;
             26.*) project=neoforge/modern; output="$project/build/$MC"; args=("-Pminecraft=$MC") ;;
-            *) project=neoforge/shared; output="$project/build/$MC"; args=("-PtargetMc=$MC") ;;
+            *) project=neoforge; output="$project/build/$MC"; args=("-PtargetMc=$MC") ;;
           esac
           bash gradlew -p "$project" "${args[@]}" build --no-parallel
           python3 tools/check_neoforge_jar.py "$output"/libs/*.jar

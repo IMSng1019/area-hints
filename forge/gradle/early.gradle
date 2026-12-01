@@ -1,21 +1,35 @@
 def repo = file('../../..')
 def mc = projectDir.name
 def targets = [
+    '1.18.1':[forge: '39.1.2', loader: '[38,40)', forgeRange: '[38.0.17],[39.1.2,40)', gameRange: '[1.18,1.18.1]', pack: 8],
+    '1.18.2':[forge: '40.3.12', loader: '[40,41)', forgeRange: '[40.3.12,41)', gameRange: '[1.18.2]', pack: 8],
+    '1.19':[forge: '41.1.0', loader: '[41,42)', forgeRange: '[41.1.0,42)', gameRange: '[1.19]', pack: 9],
+    '1.19.2':[forge: '43.5.2', loader: '[42,44)', forgeRange: '[42.0.9],[43.5.2,44)', gameRange: '[1.19.1,1.19.2]', pack: 9],
+    '1.19.3':[forge: '44.1.23', loader: '[44,45)', forgeRange: '[44.1.23,45)', gameRange: '[1.19.3]', pack: 12],
+    '1.19.4':[forge: '45.4.5', loader: '[45,46)', forgeRange: '[45.4.5,46)', gameRange: '[1.19.4]', pack: 13],
     '1.20.1':[forge: '47.4.29', loader: '[46,48)', forgeRange: '[46.0.14],[47.4.29,48)', gameRange: '[1.20,1.20.1]', pack: 15, minimap: '33Ak0hoU', worldMap: '3Wmpi0tR'],
     '1.20.2':[forge: '48.1.0', loader: '[48,49)', forgeRange: '[48.1.0,49)', gameRange: '[1.20.2]', pack: 18, minimap: '25.2.0_Forge_1.20.2', worldMap: '1.39.2_Forge_1.20.2'],
     '1.20.4':[forge: '49.2.13', loader: '[49,50)', forgeRange: '[49.0.2],[49.2.13,50)', gameRange: '[1.20.3,1.20.4]', pack: 22, minimap: '25.2.0_Forge_1.20.4', worldMap: '1.39.2_Forge_1.20.4']
 ]
 def target = targets[mc]
 if (!target) throw new GradleException("Unsupported Forge target: ${mc}")
-def oldNetwork = mc == '1.20.1'
+def legacy = mc.startsWith('1.18') || mc.startsWith('1.19')
+def oldNetwork = legacy || mc == '1.20.1'
 def baselineForge = new File(repo, 'forge/versions/1.20.4/src/main')
 def baseline = new Properties()
 new File(repo, 'gradle.properties').withInputStream { baseline.load(it) }
+if (legacy) {
+    new File(repo, "versions/${mc}/gradle.properties").withInputStream { baseline.load(it) }
+}
+def dep = { key -> baseline["deps.${legacy ? mc : '1.20.4'}.${key}"] }
 version = baseline.mod_version
 group = baseline.maven_group
 base.archivesName = "${baseline.archives_base_name}-forge-${mc}"
 
 repositories {
+    if (mc == '1.19') {
+        maven { url = 'https://www.cursemaven.com'; content { includeGroup 'curse.maven' } }
+    }
     mavenCentral()
     maven { url = 'https://maven.creeperhost.net/' }
     maven {
@@ -36,10 +50,17 @@ dependencies {
     minecraft "com.mojang:minecraft:${mc}"
     mappings "net.fabricmc:yarn:${baseline['deps.' + mc + '.yarn']}:v2"
     forge "net.minecraftforge:forge:${mc}-${target.forge}"
-    compileOnly baseline['deps.1.20.4.bluemap']
-    compileOnly baseline['deps.1.20.4.luckperms']
-    modCompileOnly "maven.modrinth:xaeros-minimap:${target.minimap}"
-    modCompileOnly "maven.modrinth:xaeros-world-map:${target.worldMap}"
+    compileOnly dep('bluemap')
+    compileOnly dep('luckperms')
+    if (mc == '1.19') {
+        modCompileOnly 'curse.maven:xaeros-minimap-263420:3876772'
+        modCompileOnly 'curse.maven:xaeros-world-map-317780:3876754'
+    } else if (mc != '1.18.1') {
+        def minimap = legacy ? dep('xaero_minimap').replace('_Fabric_', '_Forge_') : target.minimap
+        def worldMap = legacy ? dep('xaero_world_map').replace('_Fabric_', '_Forge_') : target.worldMap
+        modCompileOnly "maven.modrinth:xaeros-minimap:${minimap}"
+        modCompileOnly "maven.modrinth:xaeros-world-map:${worldMap}"
+    }
     testImplementation platform('org.junit:junit-bom:5.12.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -51,12 +72,29 @@ def sharedSourceRoot = new File(repo, 'src')
 def prepareVersionSources = null
 // 切换 Fabric 开发版本后，由 Stonecutter 还原 1.20.4 源码，无需更改用户的活跃节点。
 def active = (new File(repo, 'stonecutter.gradle').getText('UTF-8') =~ /stonecutter\.active\s+["']([^"']+)["']/)[0][1]
-if (active != mc) {
-    sharedSourceRoot = new File(repo, "versions/${mc}/build/generated/stonecutter")
+def inputVersion = legacy ? '1.20.1' : mc
+if (active != inputVersion || legacy) {
+    sharedSourceRoot = new File(repo, "versions/${inputVersion}/build/generated/stonecutter")
     prepareVersionSources = tasks.register('generateFabricBaseline', GradleBuild) {
         dir = repo
-        tasks = ['stonecutterGenerate','stonecutterGenerateClient','stonecutterGenerateTest'].collect { ":${mc}:${it}".toString() }
+        tasks = ['stonecutterGenerate','stonecutterGenerateClient','stonecutterGenerateTest'].collect { ":${inputVersion}:${it}".toString() }
         startParameter.configureOnDemand = true
+    }
+}
+def python = providers.gradleProperty('python').getOrElse(System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
+if (legacy) {
+    def fabricSources = sharedSourceRoot
+    sharedSourceRoot = layout.buildDirectory.dir('generated/legacy').get().asFile
+    def legacyRoot = sharedSourceRoot
+    def generator = prepareVersionSources
+    prepareVersionSources = tasks.register('prepareLegacyGame', Exec) {
+        dependsOn generator
+        inputs.dir(fabricSources)
+        inputs.dir(new File(repo, 'versions/1.20.1/src'))
+        inputs.files(fileTree(new File(repo, 'legacy')) { exclude '**/__pycache__/**' })
+        inputs.property('minecraft', mc)
+        outputs.dir(legacyRoot)
+        commandLine python, '-B', new File(repo, 'legacy/prepare.py'), new File(repo, 'versions/1.20.1'), legacyRoot, mc
     }
 }
 apply from: new File(repo, 'neoforge/platform-types.gradle')
@@ -113,9 +151,38 @@ def prepareBaseline = tasks.register('prepareBaseline', Sync) {
     inputs.property('mc', mc)
     inputs.property('platformTypes', platformTypes)
 }
-sourceSets.main.java.setSrcDirs([prepareBaseline])
+if (legacy) {
+    def output = layout.buildDirectory.dir('generated/sources/forgeLegacy')
+    def scripts = new File(repo, 'forge/legacy')
+    def prepareLegacy = tasks.register('prepareLegacyForge', Exec) {
+        dependsOn prepareBaseline
+        inputs.dir(generatedSources)
+        inputs.files(fileTree(scripts) { exclude '**/__pycache__/**' })
+        inputs.property('minecraft', mc)
+        outputs.dir(output)
+        commandLine python, '-B', new File(scripts, 'prepare.py'), generatedSources.get().asFile, output.get().asFile, mc
+    }
+    sourceSets.main.java.setSrcDirs([prepareLegacy])
+    tasks.named('processResources') {
+        dependsOn prepareLegacy
+        // 旧版分别在界面关闭或指令发送时注入，配置只登记实际编译的类。
+        def mixinDir = output.map { it.dir('areahint/forge/mixin') }
+        inputs.files(mixinDir)
+        filesMatching('areas-hint.forge-client.mixins.json') {
+            filter { String line ->
+                def names = fileTree(mixinDir).matching { include '*.java' }.files.collect {
+                    it.name - '.java'
+                }.sort()
+                line.replace('["ClientCommandMixin"]', groovy.json.JsonOutput.toJson(names))
+            }
+        }
+    }
+} else {
+    sourceSets.main.java.setSrcDirs([prepareBaseline])
+}
 sourceSets.main.resources.setSrcDirs([new File(baselineForge, 'resources')])
-sourceSets.main.resources.srcDirs(new File(repo, 'src/main/resources'), new File(repo, 'src/client/resources'))
+def resources = legacy ? sharedSourceRoot : new File(repo, 'src')
+sourceSets.main.resources.srcDirs(new File(resources, 'main/resources'), new File(resources, 'client/resources'))
 sourceSets.main.resources.exclude 'fabric.mod.json'
 sourceSets.test.java.srcDir(new File(sharedSourceRoot, 'test/java'))
 if (!oldNetwork) sourceSets.test.java.srcDir(new File(repo, 'neoforge/versions/1.20.4/src/test/java'))

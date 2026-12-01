@@ -26,7 +26,8 @@ def verify(path, forge=False, expected_mc=None):
             assert "forge" in deps and "neoforge" not in deps, deps
             # 只有核对过游戏与 Forge 二进制接口的相邻补丁才可共用发布包。
             baseline = re.search(r"-forge-([\d.]+)-", path.name).group(1)
-            shared = {"1.20.1": "1.20", "1.20.4": "1.20.3", "1.21.1": "1.21",
+            shared = {"1.18.1": "1.18", "1.19.2": "1.19.1",
+                      "1.20.1": "1.20", "1.20.4": "1.20.3", "1.21.1": "1.21",
                       "1.21.8": "1.21.6", "1.21.10": "1.21.9", "26.1.2": "26.1"}
             expected = f"[{shared[baseline]},{baseline}]" if baseline in shared else f"[{baseline}]"
             assert deps["minecraft"] == (expected_mc or expected), deps

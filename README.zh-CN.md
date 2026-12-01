@@ -201,6 +201,12 @@ Areas Hint 是一个适用于 **Fabric**、**Forge** 和 **NeoForge** 的区域�
 
 | Minecraft | Forge JAR 文件名中的游戏版本 | Forge 构建（与左栏顺序一致） | 游戏 Java |
 | --- | --- | --- | --- |
+| 1.18、1.18.1 | 1.18.1 | 38.0.17、39.1.2 | 17 |
+| 1.18.2 | 1.18.2 | 40.3.12 | 17 |
+| 1.19 | 1.19 | 41.1.0 | 17 |
+| 1.19.1、1.19.2 | 1.19.2 | 42.0.9、43.5.2 | 17 |
+| 1.19.3 | 1.19.3 | 44.1.23 | 17 |
+| 1.19.4 | 1.19.4 | 45.4.5 | 17 |
 | 1.20、1.20.1 | 1.20.1 | 46.0.14、47.4.29 | 17 |
 | 1.20.2 | 1.20.2 | 48.1.0 | 17 |
 | 1.20.3、1.20.4 | 1.20.4 | 49.0.2、49.2.13 | 17 |
@@ -214,6 +220,8 @@ Areas Hint 是一个适用于 **Fabric**、**Forge** 和 **NeoForge** 的区域�
 | 26.2、26.3 | 各自对应版本 | 65.1.5、66.1.9 | 25 |
 
 请使用各游戏版本对应的 Forge 构建。官方未发布 Minecraft 1.20.5 和 1.21.2 的 Forge。[Forge 官方发布清单](https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json)
+
+在 1.18 和 1.18.1，域名可视化编辑器使用内置坐标网格。从 1.18.2 起，可使用对应版本的 Xaero 地图覆盖层。
 
 ### NeoForge 安装
 
@@ -1317,6 +1325,7 @@ Minecraft `1.21.2` 保留域名核心功能与独立可视化编辑器，暂不�
 ./gradlew build --no-parallel
 
 # 构建 Forge 的早期版本、主版本线或 26.x
+./gradlew -p forge/versions/1.19.2 build
 ./gradlew -p forge/versions/1.20.1 build
 ./gradlew -p forge/versions/1.20.4 build
 ./gradlew -p forge '-PtargetMc=1.21.8' build

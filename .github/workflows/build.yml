@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        minecraft: ['1.20.1', '1.20.2', '1.20.4', '1.20.6', '1.21.1', '1.21.3', '1.21.4', '1.21.5', '1.21.8', '1.21.10', '1.21.11', '26.1.2', '26.2', '26.3']
+        minecraft: ['1.18.1', '1.18.2', '1.19', '1.19.2', '1.19.3', '1.19.4', '1.20.1', '1.20.2', '1.20.4', '1.20.6', '1.21.1', '1.21.3', '1.21.4', '1.21.5', '1.21.8', '1.21.10', '1.21.11', '26.1.2', '26.2', '26.3']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -51,7 +51,7 @@ jobs:
           MC: ${{ matrix.minecraft }}
         run: |
           case "$MC" in
-            1.20.[124]) project="forge/versions/$MC"; output="$project/build"; args=() ;;
+            1.18.*|1.19|1.19.*|1.20.[124]) project="forge/versions/$MC"; output="$project/build"; args=() ;;
             26.*) project=forge/modern; output="$project/build/$MC"; args=("-Pminecraft=$MC") ;;
             *) project=forge; output="$project/build/$MC"; args=("-PtargetMc=$MC") ;;
           esac

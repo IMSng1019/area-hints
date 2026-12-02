@@ -16,6 +16,20 @@ public final class IntegrationChecks {
     private IntegrationChecks() {}
 
     public static Object screenshot(Object minecraft, JsonObject request) throws Exception {
+        if (request.has("mapView")) {
+            Object screen = GameClient.screen(minecraft);
+            String type = screen == null ? "" : screen.getClass().getSimpleName();
+            if ("minimap".equals(request.get("mapView").getAsString())) {
+                if (java.util.Arrays.asList("GameMenuScreen", "PauseScreen", "IngameMenuScreen", "GuiIngameMenu", "class_433").contains(type)) {
+                    // 同一游戏 tick 检查实际界面；暂停菜单遮住 HUD 时通知测试端重新采集整组。
+                    GameClient.close(minecraft);
+                    return null;
+                }
+                if (screen != null) throw new IllegalStateException("Expected minimap HUD, found " + screen.getClass().getName());
+            } else if (screen == null || !"xaero.map.gui.GuiMap".equals(screen.getClass().getName())) {
+                throw new IllegalStateException("Expected Xaero world map, found " + type);
+            }
+        }
         return FrameCapture.capture(minecraft, request);
     }
 
@@ -26,7 +40,7 @@ public final class IntegrationChecks {
             case "compare": return FrameCapture.compare(request);
             case "title-pixels": return FrameCapture.titlePixels(request);
             case "open-map": return openMap();
-            case "map-pointer": return mapPointer(minecraft, request.get("click").getAsBoolean());
+            case "map-pointer": return mapPointer(minecraft, request);
             case "config-menu": return configMenu(minecraft, request.get("loader").getAsString());
             case "renderer": return renderer();
             case "bluemap": return blueMap(request.get("label").getAsString());
@@ -63,33 +77,64 @@ public final class IntegrationChecks {
         return true;
     }
 
-    private static boolean mapPointer(Object client, boolean click) throws Exception {
+    private static JsonObject mapPointer(Object client, JsonObject request) throws Exception {
         Object screen = GameClient.screen(client);
         if (!Reflect.type("xaero.map.gui.GuiMap").isInstance(screen)) throw new IllegalStateException("World map closed");
         Object mouse = Reflect.field(client, "mouse", "mouseHandler", "field_1729", "f_91067_");
         Object window = Reflect.call(client, new String[]{"getWindow", "method_22683", "m_91268_", "func_228018_at_"});
         long handle = ((Number) Reflect.call(window, new String[]{"getHandle","handle","getWindow","method_4490","m_85439_"})).longValue();
-        double x = ((Number) Reflect.call(window, new String[]{"getWidth", "method_4480", "m_85441_"})).doubleValue() * .5;
-        double y = ((Number) Reflect.call(window, new String[]{"getHeight", "method_4507", "m_85442_"})).doubleValue() * .5;
+        int targetX = request.get("x").getAsInt(), targetZ = request.get("z").getAsInt();
+        double zoom = ((Number) Reflect.field(screen, "scale")).doubleValue();
+        double cameraX = ((Number) Reflect.field(screen, "cameraX")).doubleValue();
+        double cameraZ = ((Number) Reflect.field(screen, "cameraZ")).doubleValue();
+        // Xaero 按帧缓冲像素缩放，鼠标回调使用窗口坐标；游戏 Window 同时适用于 GLFW 和 SDL。
+        int width = ((Number) Reflect.get(window, "getScreenWidth", "method_4480", "m_85443_", "getWidth")).intValue();
+        int height = ((Number) Reflect.get(window, "getScreenHeight", "method_4507", "m_85444_", "getHeight")).intValue();
+        int bufferWidth = ((Number) Reflect.get(window, "getFramebufferWidth", "method_4489", "m_85441_", "getWidth")).intValue();
+        int bufferHeight = ((Number) Reflect.get(window, "getFramebufferHeight", "method_4506", "m_85442_", "getHeight")).intValue();
+        JsonObject result = new JsonObject();
+        result.addProperty("clicked", false);
+        if (zoom <= 0 || bufferWidth <= 0 || bufferHeight <= 0) return result;
+        double x = width * (.5 + (targetX + .5 - cameraX) * zoom / bufferWidth);
+        double y = height * (.5 + (targetZ + .5 - cameraZ) * zoom / bufferHeight);
         try {
             Reflect.call(mouse, new String[]{"onCursorPos","onMove","method_1600","m_91561_"}, handle, x, y);
         } catch (NoSuchMethodException newer) {
             Reflect.call(mouse, new String[]{"onMove"}, handle, x, y, 0.0, 0.0);
         }
-        if (click) {
+        // GuiMap 在渲染时更新命中元素；刚移动光标的 tick 可能仍缓存上一次的域名或空白地块。
+        int blockX = ((Number) Reflect.field(screen, "mouseBlockPosX")).intValue();
+        int blockZ = ((Number) Reflect.field(screen, "mouseBlockPosZ")).intValue();
+        Object viewed = Reflect.field(screen, "viewed");
+        Object element = viewed == null ? null : invoke(viewed, "getElement");
+        String area = element != null && "OverlayArea".equals(element.getClass().getSimpleName())
+                ? String.valueOf(invoke(element, "name")) : "";
+        result.addProperty("blockX", blockX);
+        result.addProperty("blockZ", blockZ);
+        result.addProperty("hoveredArea", area);
+        if (Math.abs(blockX - targetX) <= 1 && Math.abs(blockZ - targetZ) <= 1 && request.get("area").getAsString().equals(area)) {
+            int rightButton;
+            try {
+                // 26.3 的 SDL 右键是 3；旧版 GLFW 右键是 1。
+                rightButton = ((Number) Reflect.field(Reflect.type("com.mojang.blaze3d.platform.InputConstants"), "MOUSE_BUTTON_RIGHT")).intValue();
+            } catch (ClassNotFoundException | NoSuchFieldException older) {
+                rightButton = ((Number) Reflect.field(Reflect.type("org.lwjgl.glfw.GLFW"), "GLFW_MOUSE_BUTTON_RIGHT")).intValue();
+            }
+            result.addProperty("button", rightButton);
             // 同一客户端 tick 内发出第二组右键事件，避免 IPC 延迟超出游戏里的双击窗口。
             for (int i = 0; i < 2; i++) {
-                mouseButton(mouse, handle, 1);
-                mouseButton(mouse, handle, 0);
+                mouseButton(mouse, handle, rightButton, 1);
+                mouseButton(mouse, handle, rightButton, 0);
             }
+            result.addProperty("clicked", true);
         }
-        return true;
+        return result;
     }
 
-    private static void mouseButton(Object mouse, long handle, int action) throws Exception {
+    private static void mouseButton(Object mouse, long handle, int button, int action) throws Exception {
         String[] names = {"onMouseButton", "onPress", "onButton", "method_1601", "m_91530_"};
         try {
-            Reflect.call(mouse, names, handle, 1, action, 0);
+            Reflect.call(mouse, names, handle, button, action, 0);
             return;
         } catch (NoSuchMethodException inputRecord) {
             // 新版 MC 把按键编号及修饰键合并为事件对象；从实际签名取得映射后的记录类。
@@ -97,9 +142,9 @@ public final class IntegrationChecks {
                 Class<?>[] parameters = method.getParameterTypes();
                 if (parameters.length != 3 || parameters[0] != long.class || parameters[2] != int.class) continue;
                 if (!java.util.Arrays.asList(names).contains(method.getName())) continue;
-                Object button = parameters[1].getDeclaredConstructor(int.class, int.class).newInstance(1, 0);
+                Object input = parameters[1].getDeclaredConstructor(int.class, int.class).newInstance(button, 0);
                 method.setAccessible(true);
-                method.invoke(mouse, handle, button, action);
+                method.invoke(mouse, handle, input, action);
                 return;
             }
             throw inputRecord;

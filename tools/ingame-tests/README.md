@@ -28,11 +28,11 @@ $testPython = '.\.deps\ingame-test-venv\Scripts\python.exe'
 # 核对所有已支持的实际游戏版本，选择已有产物及环境
 & $testPython tools/ingame-tests/run.py --all --no-build --minecraft-dir L:\cs
 
-# 用本轮构建的 JAR 复测所有地图交互用例
-& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --case 'integration.xaero.*'
+# 用本轮构建的 JAR 复测全部联动，包括独立服权限和地图标记
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --minecraft-dir L:\cs --no-build --provision --accept-eula --case 'integration.*'
 
 # 在所有 Forge 目标上执行注册清单对账
-& $testPython tools/ingame-tests/run.py --loader forge --case commands.inventory
+& $testPython tools/ingame-tests/run.py --loader forge --minecraft-dir L:\cs --case commands.inventory
 ```
 
 - 默认运行所选目标的全部适用用例。`--case` 可重复指定，复测特定失败项。`--profile core`、`--profile integrations`、`--profile vulkan` 可按环境筛选。Sodium 与 VulkanMod 分开启动。

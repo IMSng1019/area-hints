@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -15,6 +16,31 @@ def target(loader, mc):
 
 
 class IntegrationCoverageTest(unittest.TestCase):
+    def test_pause_between_overlay_frames_restarts_minimap_comparison(self):
+        ctx = Mock()
+        compared = []
+
+        def inspect(ctx, check, **fields):
+            if check == "compare":
+                compared.extend(fields["frames"])
+                return {"fillPixels": 8, "edgePixels": 2}
+            return fields.get("enabled", True)
+
+        def wait(predicate, description):
+            for _ in range(3):
+                if value := predicate():
+                    return value
+            self.fail(description)
+
+        ctx.wait.side_effect = wait
+        # 第三张图应是 HUD，但失焦后游戏弹出了暂停菜单，之后才恢复正常绘制。
+        frames = ["off-before", "on-before", None, "off-1", "on-1", "off-2", "on-2"]
+        with patch.object(integrations, "_teleport"), patch.object(integrations, "_ticks"), \
+                patch.object(integrations, "_inspect", side_effect=inspect), \
+                patch.object(integrations, "_capture", side_effect=frames):
+            integrations._xaero_pixels(ctx, True)
+        self.assertEqual(["off-1", "on-1", "off-2", "on-2"], compared)
+
     def test_actual_runtime_version_controls_map_coverage(self):
         for version in ("1.18", "1.18.1", "1.21.2"):
             self.assertIn("integration.xaero.worldmap", integrations.exclusions(target("fabric", version)))

@@ -74,9 +74,10 @@ def _teleport(ctx, x, z):
     ctx.wait(arrived, f"测试玩家应到达 ({x},80,{z})")
 
 
-def _capture(ctx, label):
+def _capture(ctx, label, **conditions):
     name = f"{label}-{uuid.uuid4().hex[:10]}"
-    ctx.call("screenshot", name=name)
+    if ctx.call("screenshot", name=name, **conditions) is None:
+        return None
     path = Path(ctx.game_dir) / "ingame-test" / "evidence" / (name + ".png")
 
     def written():
@@ -102,14 +103,22 @@ def _xaero_pixels(ctx, minimap):
         _open_map(ctx)
     original = _inspect(ctx, "overlay", minimap=minimap)
     kind = "minimap" if minimap else "worldmap"
-    captures = []
-    try:
+    def capture_cycle():
+        captures = []
         # 两次开、关循环排除地图新加载、玩家指针或小地图时钟引起的像素变化。
         for active in (False, True, False, True):
             if _inspect(ctx, "overlay", minimap=minimap, enabled=active) != active:
                 raise AssertionError("Xaero 域名覆盖层开关未生效")
             _ticks(ctx)
-            captures.append(_capture(ctx, "xaero-" + kind))
+            frame = _capture(ctx, "xaero-" + kind, mapView=kind)
+            if frame is None:
+                # 暂停菜单打断了同一视角的四帧对照，恢复到 HUD 后从第一帧重新采样。
+                return None
+            captures.append(frame)
+        return captures
+
+    try:
+        captures = ctx.wait(capture_cycle, "等待连续四张可对照的 Xaero 地图画面")
         result = _inspect(ctx, "compare", minimap=minimap, frames=captures, rgb=0x16B9F2)
         if result["fillPixels"] < 8 or result["edgePixels"] < 2:
             raise AssertionError(f"{kind} 应按 IngameTown 的颜色画出填充和边界，得到 {result}，截图 {captures}")
@@ -134,12 +143,16 @@ def _xaero_interaction(ctx):
                 ctx.call("key", name="bound", down=False)
             ctx.wait(lambda: "Editor" in (ctx.state().get("screen") or ""), "Xaero 地图上的绑定键应打开编辑器")
         else:
-            _inspect(ctx, "map-pointer", click=False)
-            _ticks(ctx)
-            _inspect(ctx, "map-pointer", click=True)
+            # 此点位于主城内，与玩家图标、出生点和次级域名均有间隔。
+            ctx.wait(lambda: _inspect(ctx, "map-pointer", x=24, z=8, area="IngameTown")["clicked"],
+                     "等待 Xaero 的地图光标在 (24,8) 命中 IngameTown 后双击右键")
             ctx.wait(lambda: ctx.state().get("screen") == "AreaManagementScreen",
                      "在只有 IngameTown 的位置双击右键，应由服务端返回该域名的管理面板")
         _capture(ctx, "xaero-interaction")
+    except AssertionError:
+        # 上层通用失败截图在清理之后，这里保留仍能看到指针、坐标和右键菜单的现场。
+        _capture(ctx, "xaero-interaction-failed")
+        raise
     finally:
         _inspect(ctx, "overlay", minimap=False, enabled=original)
         ctx.call("close")

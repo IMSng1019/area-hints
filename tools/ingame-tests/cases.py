@@ -4,7 +4,7 @@ import json
 import re
 
 from command_coverage import compare_commands, expected_paths, is_classic
-from gameplay_checks import Game, plain, rectangle
+from gameplay_checks import Game, fresh_chat, plain, rectangle
 
 
 def _inventory(game):
@@ -59,15 +59,24 @@ def _debug(game):
     errors = []
     try:
         game.step("debug off")
-        for setting, expected in (("debug on", r"(enabled|\bon\b|开启|已启用|打开|true)"),
-                                  ("debug", r"(disabled|\boff\b|关闭|禁用|false)")):
+        for setting, enabled in (("debug on", True), ("debug", False)):
             game.step(setting)
+            before = game.state()["chat"]
+            game.cmd("debug status")
+            def status_line():
+                lines = [plain(line) for line in fresh_chat(before, game.state()["chat"])]
+                # 按状态回复的前缀筛选，持续刷新的位置/射线调试消息与本条命令无关。
+                pattern = r"(?:debug mode|调试模式)" if game.classic else r"(?:debug mode|调试模式)\s*[:：]"
+                return next((line for line in reversed(lines) if re.search(pattern, line, re.I)), None)
             try:
-                game.feedback("debug status", expected)
+                response = game.wait(status_line, "debug status 的新回复")
             except AssertionError:
-                # 保留错误回复并继续独立的另一条分支，避免漏测无参切换。
-                chat = game.state().get("chat", [])
-                errors.append(f"{setting} 后的状态回复：{plain(chat[-1]) if chat else '未收到消息'}")
+                errors.append(f"{setting} 后没有收到状态回复")
+                continue
+            negative = re.search(r"disabled|not enabled|\boff\b|关闭|禁用|未启用|false", response, re.I)
+            positive = re.search(r"enabled|\bon\b|开启|已启用|打开|true", response, re.I)
+            if not (positive and not negative if enabled else negative):
+                errors.append(f"{setting} 后的状态回复：{response}")
     finally:
         game.step("debug off")
     if errors:

@@ -9,6 +9,21 @@ import org.lwjgl.opengl.GL11;
 
 /** 当前版本的玩家坐标、窗口缩放与相机变换。 */
 final class ClientPlatform {
+    static boolean peer(Minecraft mc) {
+        return mc.getConnection()!=null && (mc.isIntegratedServerRunning() || EditorChannel.CHANNEL.isRemotePresent(mc.getConnection().getNetworkManager()));
+    }
+    static void hudText(net.minecraftforge.client.event.RenderGameOverlayEvent.Post event,String value,float x,float y,float scale,int color) {
+        com.mojang.blaze3d.matrix.MatrixStack stack=event.getMatrixStack();
+        stack.push();
+        try {
+            stack.translate(x,y,0);
+            stack.scale(scale,scale,1);
+            Minecraft.getInstance().fontRenderer.drawStringWithShadow(stack,value,0,0,color);
+        } finally { stack.pop(); }
+    }
+    static void hudBox(net.minecraftforge.client.event.RenderGameOverlayEvent.Post event,float x,float y,float w,float h,int color) {
+        net.minecraft.client.gui.AbstractGui.fill(event.getMatrixStack(),Math.round(x),Math.round(y),Math.round(x+w),Math.round(y+h),color);
+    }
     static void mapText(net.minecraftforge.client.event.GuiScreenEvent.DrawScreenEvent.Post event,String text,int x,int y,int color) {
         Minecraft.getInstance().fontRenderer.drawStringWithShadow(event.getMatrixStack(),text,x,y,color);
     }

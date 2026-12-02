@@ -26,6 +26,7 @@ public final class ClassicCommands {
         final Set<Integer> removed = new TreeSet<>();
         final JsonObject[] parts = { new JsonObject(), new JsonObject() };
         String value, color, surface;
+        String chatStep, topHeight;
         JsonElement originalDescription;
         boolean confirmed;
         String approvalId;
@@ -61,6 +62,35 @@ public final class ClassicCommands {
 
     public static void logout(ClassicAreas areas, UUID id) {
         if (areas != null) synchronized (areas) { areas.commands.remove(id); areas.revisions.remove(id); }
+    }
+
+    /** 只消费该玩家当前维度会话正在等待的普通文字，实际权限和保存仍走同一个命令处理器。 */
+    public static String[] chatInput(ClassicAreas areas, String dim, UUID id, String message) throws IOException {
+        if (areas == null || message == null || message.startsWith("/")) return null;
+        Session session = areas.commands.get(id);
+        if (session == null || !dim.equals(session.dimension) || session.chatStep == null) return null;
+        String value = message.trim();
+        if ("cancel".equalsIgnoreCase(value) || "取消".equals(value)) return new String[]{session.op,"cancel"};
+        if ("height.max".equals(session.chatStep) || "height.min".equals(session.chatStep)) {
+            double y;
+            try { y = Double.parseDouble(value); }
+            catch (NumberFormatException invalid) { throw new IOException("vizedit.error.altitude"); }
+            if (!Double.isFinite(y)) throw new IOException("vizedit.error.altitude");
+            if ("height.max".equals(session.chatStep)) {
+                session.topHeight = value;
+                session.chatStep = "height.min";
+                return new String[0];
+            }
+            if (y > Double.parseDouble(session.topHeight)) throw new IOException("vizedit.error.altitude");
+            return new String[]{session.op,"custom",value,session.topHeight};
+        }
+        return new String[]{session.op,session.chatStep,message};
+    }
+
+    /** GUI 有独立草稿和输入框，打开时结束此前尚未完成的聊天输入。 */
+    public static void releaseChat(ClassicAreas areas,UUID id) {
+        Session s = areas == null ? null : areas.commands.get(id);
+        if (s != null) s.chatStep = null;
     }
 
     private static final class Action {
@@ -140,7 +170,12 @@ public final class ClassicCommands {
             if ("sethigh".equals(op) && ("unlimited".equals(step) || "custom".equals(step)) && args.length > 2 &&
                     areas.area(dim, value(2)) != null) {
                 s = select(value(2));
-                if ("custom".equals(step)) { prompt("custom <min> <max>"); return; }
+                if ("custom".equals(step)) {
+                    s.chatStep = "height.max";
+                    reply.accept(ClassicLanguage.server("command.prompt.altitude_4"));
+                    prompt("custom <min> <max>");
+                    return;
+                }
             }
             if (s == null || !s.op.equals(op) || !s.dimension.equals(dim)) {
                 if (areas.area(dim,value(1)) != null) { select(value(1)); return; }
@@ -149,10 +184,18 @@ public final class ClassicCommands {
             if (ClassicGeometryCommands.stage(s, step, value(2), reply)) return;
             if ("name".equals(step) || "text".equals(step) || "surface".equals(step) || "color".equals(step) || "custom".equals(step)) {
                 String input = value(2);
-                if (input.isEmpty() || input.length() > 32767) invalid();
-                if ("color".equals(step)) { color(input); s.color = input; }
+                if ((input.isEmpty() && !"surface".equals(step)) || input.length() > 32767) invalid();
+                if ("color".equals(step)) s.color = normalizeColor(input);
                 else if ("surface".equals(step)) s.surface = input;
                 else s.value = input;
+                s.chatStep = null;
+                if ("rename".equals(op) && "name".equals(step)) {
+                    s.chatStep = "surface";
+                    prompt("surface <name>");
+                } else if (("addsubtitle".equals(op) || "replacesubtitle".equals(op)) && "text".equals(step)) {
+                    s.chatStep = "color";
+                    prompt("color <#RRGGBB>");
+                }
                 prompt("confirm");
                 return;
             }
@@ -258,11 +301,13 @@ public final class ClassicCommands {
                 if ("dividearea".equals(op)) { prompt("name 1 <name>"); prompt("name 2 <name>"); }
                 prompt("addhint".equals(op) || "deletehint".equals(op) ? "submit" : "save");
             }
-            else if (op.contains("color")) prompt("color <#RRGGBB>");
-            else if (op.contains("signature") || "rename".equals(op) || "dimensionalityname".equals(op)) prompt("name <name>");
+            else if (op.contains("color")) { s.chatStep = "color"; prompt("color <#RRGGBB>"); }
+            else if (op.contains("signature") || "rename".equals(op) || "dimensionalityname".equals(op)) {
+                s.chatStep = "name"; prompt("name <name>");
+            }
             else if ("sethigh".equals(op)) { prompt("custom <min> <max>"); prompt("unlimited"); }
             else if (op.startsWith("delete")) prompt("confirm");
-            else prompt("text <text>");
+            else { s.chatStep = "text"; prompt("text <text>"); }
             return s;
         }
         JsonObject dimension(String name) throws IOException {
@@ -391,7 +436,10 @@ public final class ClassicCommands {
                             s.value.equals(dim) || s.value.equals(areas.dimensionName(dim))) throw new IOException("vizedit.error.duplicate");
                     for (JsonElement e : after) if (s.target.equals(ClassicArea.string(e.getAsJsonObject(),"base-name"))) e.getAsJsonObject().addProperty("base-name",s.value);
                     record.addProperty("name",s.value);
-                    if (s.surface != null) record.addProperty("surfacename",s.surface);
+                    if (s.surface != null) {
+                        if (s.surface.isEmpty()) record.remove("surfacename");
+                        else record.addProperty("surfacename",s.surface);
+                    }
                     break;
                 case "recolor": color(s.color); record.addProperty("color",s.color); break;
                 case "addsignature": case "deletesignature": signatures(record,s); break;
@@ -439,6 +487,12 @@ public final class ClassicCommands {
     static void color(String value) throws IOException {
         if (value == null || !value.matches("#[a-fA-F0-9]{6}|FLASH_(BW|RAINBOW)_(ALL|CHAR)")) throw new IOException("vizedit.error.color");
     }
+    static String normalizeColor(String value) throws IOException {
+        if (value != null && (value.matches("[0-9a-fA-F]{6}") || areahint.util.ColorUtil.getColorHex(value) != null))
+            return areahint.util.ColorUtil.normalizeColor(value);
+        color(value);
+        return areahint.util.ColorUtil.normalizeColor(value);
+    }
     private static void signatures(JsonObject record, Session session) throws IOException {
         String name = session.value;
         if (!validName(name) || name.equals(ClassicArea.string(record,"signature"))) throw new IOException("vizedit.error.invalid");
@@ -459,8 +513,12 @@ public final class ClassicCommands {
         String[] limits = value == null ? new String[0] : value.trim().split("\\s+");
         if (limits.length != 2) throw new IOException("vizedit.error.altitude");
         JsonObject range = new JsonObject();
-        for (int i=0; i<2; i++) if (!"null".equals(limits[i])) range.addProperty(i==0 ? "min" : "max",Integer.parseInt(limits[i]));
-        if (range.has("min") && range.has("max") && range.get("min").getAsInt()>range.get("max").getAsInt()) throw new IOException("vizedit.error.altitude");
+        for (int i=0; i<2; i++) if (!"null".equals(limits[i])) {
+            double y = Double.parseDouble(limits[i]);
+            if (!Double.isFinite(y)) throw new IOException("vizedit.error.altitude");
+            range.addProperty(i==0 ? "min" : "max",y);
+        }
+        if (range.has("min") && range.has("max") && range.get("min").getAsDouble()>range.get("max").getAsDouble()) throw new IOException("vizedit.error.altitude");
         record.add("altitude",range);
     }
 }

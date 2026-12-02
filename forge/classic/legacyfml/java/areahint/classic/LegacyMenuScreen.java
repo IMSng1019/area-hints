@@ -1,65 +1,99 @@
 package areahint.classic;
 
-import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.gui.GuiChat;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
+import net.minecraft.client.settings.GameSettings;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
-/** 面板复用各版本实际注册的 /areahint 指令，包括审批列表与逐项操作。 */
-final class LegacyMenuScreen extends GuiScreen {
-    private GuiTextField search;
-    private String parent;
-    private int offset;
-    private List<String> entries = new ArrayList<>();
-    private List<String> choices;
+/** 早期 FML 的原生文本框与缩放坐标，三个版本使用同一个可操作的面板。 */
+class LegacyMenuScreen extends GuiScreen implements ClassicMenuFlow.Host, ClassicMenuLayout.Paint {
+    private final GuiScreen parent;
+    private final String opening;
+    private final List<String> hits;
+    private List<String> presets;
+    private final ClassicMenuFlow ui=new ClassicMenuFlow(this);
+    private final ClassicMenuLayout layout=new ClassicMenuLayout(ui,this);
+    private GuiTextField input;
+    private ClassicMenuFlow.Page shown;
+    private boolean started;
+    void keyDecision(String decision) { ui.keyDecision(decision); }
 
-    LegacyMenuScreen() {}
-    LegacyMenuScreen(List<String> choices) { this.choices=choices; this.parent=""; }
+    LegacyMenuScreen() { this(null,null,null); }
+    LegacyMenuScreen(String command) { this(null,command,null); }
+    LegacyMenuScreen(List<String> choices) { this(null,null,null); presets=choices; }
+    LegacyMenuScreen(GuiScreen parent,List<String> hits) { this(parent,null,hits); }
+    LegacyMenuScreen(GuiScreen parent,String command,List<String> hits) {
+        this.parent=parent; this.opening=command; this.hits=hits;
+    }
 
     @Override public void initGui() {
-        search = LegacyClientEvents.field(0,8,7,width-16);
-        search.setFocused(true);
+        Keyboard.enableRepeatEvents(true);
+        if (!started) {
+            started=true;
+            if (presets!=null) ui.choices(presets);
+            else ui.start(opening,hits);
+        }
+        field();
     }
-
-    @Override public void drawScreen(int mx,int my,float partial) {
-        drawDefaultBackground();
-        search.drawTextBox();
-        String filter = search.getText().toLowerCase(java.util.Locale.ROOT);
-        entries = parent == null ? ClassicMenu.commands(filter) : new ArrayList<>(choices==null ? ClassicMenu.options(parent, ClassicEditor.CLIENT) : choices);
-        if (parent != null) entries.removeIf(s -> !s.toLowerCase(java.util.Locale.ROOT).contains(filter));
-        int rows = Math.max(1,(height-34)/18);
-        offset = Math.max(0,Math.min(Math.max(0,entries.size()-rows),offset-Integer.signum(Mouse.getDWheel())));
-        for (int i=0;i<rows && i+offset<entries.size();i++) {
-            int y=29+i*18;
-            String entry=entries.get(i+offset);
-            drawRect(7,y,width-7,y+16,my>=y && my<y+16 ? 0xff5d7379 : 0xff38484d);
-            String label = parent == null ? LegacyPersonal.tr(ClassicMenu.label(entry)) : entry;
-            if (label.equals(ClassicMenu.label(entry))) label="/areahint "+entry;
-            LegacyClientEvents.font().drawStringWithShadow(LegacyClientEvents.font().trimStringToWidth(label,width-22),11,y+4,0xffffffff);
+    private void field() {
+        shown=ui.page;
+        input=layout.hasField() ? LegacyClientEvents.field(0,layout.fieldLeft(width),25,layout.fieldWidth(width)) : null;
+        if (input!=null) {
+            input.setMaxStringLength(shown.limit);
+            input.setText(shown.text);
+            input.setFocused(true);
         }
     }
-
+    void receive(String data) { ui.receive(data); }
+    @Override public void updateScreen() {
+        ui.tick();
+        if (shown!=ui.page) field();
+        if (input!=null) input.updateCursorCounter();
+    }
+    @Override public void onGuiClosed() { Keyboard.enableRepeatEvents(false); }
+    @Override public void drawScreen(int mx,int my,float delta) {
+        if (shown!=ui.page) field();
+        layout.scroll(-Integer.signum(Mouse.getDWheel())*2);
+        layout.draw(width,height,mx,my);
+        if (input!=null) input.drawTextBox();
+    }
     @Override protected void mouseClicked(int x,int y,int button) {
-        search.mouseClicked(x,y,button);
-        int index = offset + (y-29)/18;
-        if (button != 0 || y<29 || x<7 || x>=width-7 || index>=entries.size()) return;
-        String selected = entries.get(index);
-        if (parent == null) { parent = selected; search.setText(""); offset=0; return; }
-        int slot=selected.indexOf('<');
-        if (slot>=0) mc.displayGuiScreen(new GuiChat(selected.substring(0,slot)));
-        else {
-            mc.displayGuiScreen(null);
-            LegacyClientEvents.command(selected);
+        if (ui.page!=null && ui.page.key!=null) {
+            ui.page.key.accept(LegacyClientEvents.toConfigKey(-100+button)); return;
         }
+        if (button==0 && layout.click(x,y)) return;
+        if (input!=null) input.mouseClicked(x,y,button);
     }
     @Override protected void keyTyped(char c,int key) {
-        if (key == Keyboard.KEY_ESCAPE) {
-            if (parent == null) mc.displayGuiScreen(null);
-            else { parent=null; choices=null; offset=0; search.setText(""); }
-        } else if (search.textboxKeyTyped(c,key)) offset=0;
+        if (key==Keyboard.KEY_ESCAPE) { ui.back(); return; }
+        if (ui.page!=null && ui.page.key!=null) { ui.page.key.accept(LegacyClientEvents.toConfigKey(key)); return; }
+        if (layout.multiline()) {
+            if (!layout.editor.key(LegacyClientEvents.toConfigKey(key),isCtrlKeyDown(),isShiftKeyDown(),
+                    GuiScreen::getClipboardString,GuiScreen::setClipboardString) && !isCtrlKeyDown() && c>=32 && c!=127)
+                layout.editor.insert(String.valueOf(c));
+            return;
+        }
+        if (key==Keyboard.KEY_RETURN || key==Keyboard.KEY_NUMPADENTER) { layout.enter(); return; }
+        if (key==Keyboard.KEY_UP || key==Keyboard.KEY_DOWN) { layout.arrow(key==Keyboard.KEY_UP?-1:1); return; }
+        if (input!=null && input.textboxKeyTyped(c,key) && ui.page!=null) {
+            ui.page.text=input.getText(); ui.page.offset=0;
+        }
     }
     @Override public boolean doesGuiPauseGame() { return false; }
+    public void box(int l,int t,int r,int b,int color) { drawRect(l,t,r,b,color); }
+    public void text(String value,int x,int y,int color) { LegacyClientEvents.font().drawStringWithShadow(value,x,y,color); }
+    public int width(String value) { return LegacyClientEvents.font().getStringWidth(value); }
+    public String trim(String value,int w) { return LegacyClientEvents.font().trimStringToWidth(value,w); }
+    public String translate(String key) { return LegacyPersonal.tr(key); }
+    public boolean request(String body) {
+        return !LegacyPersonal.local() && ClassicEditor.CLIENT.dimension()!=null && LegacyChannel.submit("menu\n"+ClassicEditor.CLIENT.dimension()+"\n"+body);
+    }
+    public void command(String value) { LegacyClientEvents.command(value); }
+    public void close() { mc.displayGuiScreen(parent); }
+    public void applySettings() { LegacyPersonal.applySettings(); }
+    public Iterable<String> soundIds() { return LegacyClientEvents.soundIds(); }
+    public void previewSound(String id,float pitch) { LegacyClientEvents.sound(id,ClassicClientSettings.get().getSoundLevel(),pitch); }
+    public String keyName(int configKey) { return GameSettings.getKeyDisplayString(LegacyClientEvents.fromConfigKey(configKey)); }
 }

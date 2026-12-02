@@ -32,7 +32,10 @@ def verify(path, minecraft):
         screen = "LegacyEditorScreen" if legacy else "fml/EditorScreen"
         for component in (screen, "ClassicEditor", "ClassicCanvas", "ClassicChanges", "ClassicCommands", "ClassicDocuments",
                           "ClassicLanding", "ClassicEasyAdd", "ClassicServerSettings", "ClassicIntegrations",
-                          "ClassicGeometryCommands", "ClassicMenu", "ClassicLanguage", "ClassicSounds", "xaero/ClassicXaero"):
+                          "ClassicGeometryCommands", "ClassicMenu", "ClassicLanguage", "ClassicSounds", "xaero/ClassicXaero",
+                          "ClassicAreaTree", "ClassicPen", "BoundaryBrush", "ClassicMenuFlow", "ClassicMenuServer",
+                          "ClassicHud", "ClassicLocalWorld", "ClassicAreaLog", "xaero/ClassicMapTerrain",
+                          "LegacyEasyAddScreen" if legacy else "fml/EasyAddScreen"):
             assert f"areahint/classic/{component}.class" in names, component
         assert ("areahint/classic/ClassicBlueMap.class" in names) == (not legacy)
         assert not any(name.startswith(("de/bluecolored/bluemap/", "net/luckperms/api/")) for name in names)
@@ -43,6 +46,7 @@ def verify(path, minecraft):
         # MCP 开发名若残留在调用点，在玩家的 SRG 环境中无法链接。
         assert not any(b"getUniqueID" in c or b"ticksExisted" in c for c in classes), "MCP bytecode"
         for source in (root / "src/main/resources/assets/areas-hint/lang").glob("*.json"):
+            assert jar.read("assets/areas-hint/lang/" + source.name) == source.read_bytes(), source
             if legacy:
                 parts = source.stem.split("_")
                 if minecraft != "1.12.2":
@@ -50,8 +54,6 @@ def verify(path, minecraft):
                 contents = jar.read("assets/areas-hint/lang/" + "_".join(parts) + ".lang").decode()
                 keys = {line.partition("=")[0] for line in contents.splitlines() if "=" in line}
                 assert keys == set(json.loads(source.read_bytes())), source
-            else:
-                assert jar.read("assets/areas-hint/lang/" + source.name) == source.read_bytes(), source
         print(f"{path.name}  {len(classes)} Java 8 classes")
 
 

@@ -1,0 +1,133 @@
+package areahint.classic;
+
+import java.util.*;
+
+/** 菜单命中和滚动共用同一组可见行；长文本在各版本用实际字宽折行。 */
+public final class ClassicMenuLayout {
+    public interface Paint {
+        void box(int left,int top,int right,int bottom,int color);
+        void text(String value,int x,int y,int color);
+        int width(String text);
+        String trim(String text,int width);
+    }
+    private static final int STEP=22;
+    private final ClassicMenuFlow ui;
+    private final Paint paint;
+    public final ClassicMenuText editor;
+    private List<ClassicMenuFlow.Entry> rows=new ArrayList<>();
+    private List<String> labels=new ArrayList<>();
+    private ClassicMenuFlow.Page old;
+    private String filter;
+    private int oldVersion=-1,oldWidth,top,count,height,left,right,selected;
+    public ClassicMenuLayout(ClassicMenuFlow ui,Paint paint) { this.ui=ui; this.paint=paint; editor=new ClassicMenuText(paint); }
+    public int fieldLeft(int width) { return Math.max(9,(width-380)/2); }
+    public int fieldWidth(int width) { return width-fieldLeft(width)*2; }
+    public boolean multiline() { return ui.page!=null && ui.page.multiline; }
+    public boolean hasField() { return ui.page!=null && !multiline() && (ui.page.searchable || ui.page.submit!=null); }
+
+    public void draw(int width,int height,int mx,int my) {
+        this.height=height;
+        paint.box(0,0,width,height,0xa0182128);
+        if (ui.page==null) { center(ui.status,width/2,height/2,0xffffd979); return; }
+        ClassicMenuFlow.Page page=ui.page;
+        left=Math.max(8,(width-500)/2); right=width-left;
+        int inner=right-left-12;
+        if (multiline()) {
+            center(paint.trim(page.title,width-18),width/2,7,0xffffffff);
+            editor.draw(page,left,25,right,height-44);
+            int mid=width/2;
+            button(mid-87,height-23,mid-3,ui.t("commandui.button.back"));
+            button(mid+3,height-23,mid+87,ui.t("commandui.button.confirm"));
+            center(paint.trim(ui.status,width-16),mid,height-35,0xffffdd88);
+            return;
+        }
+        if (page!=old || ui.version!=oldVersion || !page.text.equals(filter) || width!=oldWidth) {
+            rows.clear(); labels.clear();
+            if (page!=old) selected=0;
+            for (ClassicMenuFlow.Entry entry:page.visible()) {
+                if (entry.action!=null) { rows.add(entry); labels.add(paint.trim(entry.label,inner)); }
+                else for (String line:entry.label.split("\\r?\\n",-1)) {
+                    if (line.isEmpty()) { rows.add(entry); labels.add(""); }
+                    for (int start=0;start<line.length();) {
+                        String segment=paint.trim(line.substring(start),inner);
+                        if (segment.isEmpty()) segment=line.substring(start,start+Character.charCount(line.codePointAt(start)));
+                        rows.add(entry); labels.add(segment); start+=segment.length();
+                    }
+                }
+            }
+            old=page; oldVersion=ui.version; oldWidth=width; filter=page.text;
+        }
+        top=hasField()?51:29;
+        count=Math.max(1,(height-top-42)/STEP);
+        page.offset=Math.max(0,Math.min(page.offset,Math.max(0,rows.size()-count)));
+        center(paint.trim(page.title,width-18),width/2,7,0xffffffff);
+        if (rows.isEmpty() && page.searchable) center(ui.t("commandui.search.empty"),width/2,top+6,0xffbbbbbb);
+        for (int i=0;i<count && page.offset+i<rows.size();i++) {
+            int index=page.offset+i,y=top+i*STEP;
+            boolean button=rows.get(index).action!=null, hover=mx>=left && mx<right && my>=y && my<y+20;
+            if (button) {
+                paint.box(left,y,right,y+20,hover?0xff91a2ad:0xff758088);
+                paint.box(left+1,y+1,right-1,y+19,hover?0xff50616c:0xff35434b);
+            }
+            paint.text(labels.get(index),left+6,y+6,button ? 0xffffffff : 0xffccd3d7);
+        }
+        int fy=height-23;
+        button(left,fy,left+36,"‹"); button(right-36,fy,right,"›");
+        int mid=width/2;
+        button(mid-42,fy,mid+42,ui.t("commandui.button.back"));
+        if (!ui.status.isEmpty()) center(paint.trim(ui.status,width-16),mid,fy-12,0xffffdd88);
+        else if (rows.size()>count) center((page.offset+1)+"–"+Math.min(rows.size(),page.offset+count)+" / "+rows.size(),mid,fy-12,0xffc4c9ce);
+    }
+    private void button(int x,int y,int end,String label) {
+        paint.box(x,y,end,y+18,0xff44515c);
+        center(label,(x+end)/2,y+5,0xffeeeeee);
+    }
+    private void center(String label,int x,int y,int color) { paint.text(label,x-paint.width(label)/2,y,color); }
+    public void scroll(int amount) {
+        if (multiline()) { editor.scroll(amount); return; }
+        if (ui.page!=null) ui.page.offset=Math.max(0,Math.min(Math.max(0,rows.size()-count),ui.page.offset+amount));
+    }
+    public boolean click(int x,int y) {
+        if (multiline()) {
+            int mid=(right+left)/2;
+            if (y>=height-23 && y<height-5) {
+                if (x>=mid-87 && x<mid-3) ui.back();
+                else if (x>=mid+3 && x<mid+87) ui.page.submit.accept(ui.page.text);
+                return true;
+            }
+            return editor.hit(x,y,false);
+        }
+        if (ui.page==null || old!=ui.page || oldVersion!=ui.version) return false;
+        if (y>=height-23 && y<height-5) {
+            int center=(right+left)/2;
+            if (x>=left && x<left+36) scroll(-count);
+            else if (x>=right-36 && x<right) scroll(count);
+            else if (x>=center-42 && x<center+42) ui.back();
+            else return false;
+            return true;
+        }
+        int i=(y-top)/STEP;
+        if (x<left || x>=right || y<top || (y-top)%STEP>=20 || i>=count) return false;
+        int index=ui.page.offset+i;
+        if (index>=rows.size()) return false;
+        selected=index;
+        Runnable action=rows.get(index).action;
+        if (action!=null) action.run();
+        return true;
+    }
+    public void arrow(int direction) {
+        if (ui.page==null || rows.isEmpty()) return;
+        int index=Math.max(ui.page.offset,Math.min(ui.page.offset+count-1,selected));
+        do { index+=direction; } while(index>=0 && index<rows.size() && rows.get(index).action==null);
+        if (index<0 || index>=rows.size()) return;
+        selected=index;
+        if (index<ui.page.offset) ui.page.offset=index;
+        if (index>=ui.page.offset+count) ui.page.offset=index-count+1;
+    }
+    public void enter() {
+        if (ui.page==null) return;
+        if (ui.page.submit!=null) { ui.page.submit.accept(ui.page.text); return; }
+        if (!rows.isEmpty() && selected>=0 && selected<rows.size() && rows.get(selected).action!=null)
+            rows.get(selected).action.run();
+    }
+}

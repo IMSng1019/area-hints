@@ -1,7 +1,9 @@
 package areahint.classic.fml;
 
 import areahint.classic.ClassicAreas;
+import areahint.classic.ClassicAreaLog;
 import areahint.classic.ClassicCommands;
+import areahint.classic.ClassicCompletions;
 import areahint.classic.ClassicIntegrations;
 import areahint.classic.ClassicLanguage;
 import areahint.classic.ClassicServerSettings;
@@ -42,11 +44,13 @@ public final class ClassicForgeMod {
     private static final String DISABLED_TAG = "areas_hint.disabled";
     private final Map<UUID, String> lastTitle = new HashMap<>();
     private ClassicAreas areas;
+    private ClassicAreaLog activity;
     private final EditorChannel editor = new EditorChannel(this);
     private final GameActions game = new GameActions();
     private final java.util.Set<UUID> debug = new java.util.HashSet<>();
     private final Map<UUID,Integer> intervals = new HashMap<>();
     private final Map<UUID, String> subscribers = new HashMap<>();
+    private final Map<UUID,Long> synced = new HashMap<>();
 
     public ClassicForgeMod() {
         MinecraftForge.EVENT_BUS.register(this);
@@ -64,10 +68,13 @@ public final class ClassicForgeMod {
 
     @SubscribeEvent
     public void stopped(FMLServerStoppedEvent event) {
+        if (activity != null) activity.close();
+        activity = null;
         areas = null;
         lastTitle.clear();
         editor.reset();
         subscribers.clear();
+        synced.clear();
         game.reset();
         debug.clear();
         intervals.clear();
@@ -91,8 +98,10 @@ public final class ClassicForgeMod {
     @SubscribeEvent
     public void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getPlayer() instanceof ServerPlayerEntity) {
+            if (activity != null) activity.leave(event.getPlayer().getUniqueID());
             lastTitle.remove(event.getPlayer().getUniqueID());
             subscribers.remove(event.getPlayer().getUniqueID());
+            synced.remove(event.getPlayer().getUniqueID());
             editor.logout(event.getPlayer().getUniqueID());
             game.forget(event.getPlayer().getUniqueID());
             debug.remove(event.getPlayer().getUniqueID());
@@ -107,6 +116,10 @@ public final class ClassicForgeMod {
                 || areas == null) return;
         ServerPlayerEntity player = (ServerPlayerEntity) event.player;
         if (player.ticksExisted % 20 == 0) {
+            if (ClassicPlatform.dimension(player).equals(subscribers.get(player.getUniqueID()))
+                    && synced.getOrDefault(player.getUniqueID(),-1L) != areas.dataVersion()) sendSnapshot(player);
+            if (activity != null) activity.sample(areas,player.getUniqueID(),player.getGameProfile().getName(),
+                    ClassicPlatform.dimension(player),ClassicPlatform.x(player),ClassicPlatform.y(player),ClassicPlatform.z(player));
             game.enforce(areas,player);
             String returned = areas.pollReview(player.getUniqueID());
             if (returned != null) feedback(player.getCommandSource(),"/areahint approval show "+returned);
@@ -143,7 +156,6 @@ public final class ClassicForgeMod {
                     }
                 }
                 EditorChannel.toClient(player,"hint",data.toString());
-                if (debug.contains(player.getUniqueID())) EditorChannel.toClient(player,"debug",dimension+" "+key.replace('\0',' '));
                 return;
             }
             player.connection.sendPacket(new STitlePacket(10, 50, 10));
@@ -164,7 +176,15 @@ public final class ClassicForgeMod {
 
     void registerCommands(CommandDispatcher<CommandSource> dispatcher) {
         dispatcher.register(literal("areahint")
-                .executes(ctx -> help(ctx.getSource()))
+                .executes(ctx -> {
+                    CommandSource source = ctx.getSource();
+                    if (source.getEntity() instanceof ServerPlayerEntity && subscribers.containsKey(source.getEntity().getUniqueID())) {
+                        if (!permitted(source,"help",false)) return denied(source);
+                        EditorChannel.toClient((ServerPlayerEntity)source.getEntity(),"menu","");
+                        return 1;
+                    }
+                    return help(source);
+                })
                 .then(literal("help").executes(ctx -> help(ctx.getSource())))
                 .then(literal("editviz").executes(ctx -> open(ctx.getSource(), "vizedit")))
                 .then(literal("vizedit").executes(ctx -> open(ctx.getSource(), "vizedit")))
@@ -175,7 +195,12 @@ public final class ClassicForgeMod {
                         .executes(ctx -> reload(ctx.getSource())))
                 .then(literal("serverlanguage").requires(source -> source.getEntity() instanceof ServerPlayerEntity
                         ? ClassicIntegrations.permission(source.getEntity().getUniqueID(),"serverlanguage",source.hasPermissionLevel(4)) : source.hasPermissionLevel(4))
-                        .then(argument("language",StringArgumentType.word()).executes(ctx -> {
+                        .then(argument("language",StringArgumentType.word()).suggests((ctx,builder) -> {
+                            String[] words={"serverlanguage",builder.getRemaining()};
+                            for (String locale : ClassicCompletions.suggest(areas,ClassicAreas.dimension(0),words,c -> canUse(ctx.getSource(),c)))
+                                builder.suggest(locale);
+                            return builder.buildFuture();
+                        }).executes(ctx -> {
                             String locale = StringArgumentType.getString(ctx,"language");
                             try {
                                 ClassicLanguage.setServer(locale);
@@ -188,20 +213,22 @@ public final class ClassicForgeMod {
                 .then(literal("add").requires(source -> permitted(source,"add",true))
                         .then(argument("json", StringArgumentType.greedyString())
                                 .executes(ctx -> add(ctx.getSource(), StringArgumentType.getString(ctx, "json"))))));
-        java.util.Set<String> commands = new java.util.LinkedHashSet<>(ClassicCommands.names());
-        java.util.Collections.addAll(commands,"easyadd","addarea","tcp","udp","titlestyle","titlesize","replacesubtitlesize",
-                "frequency","hintrender","soundlevel","replacesoundevent","language","settp","replacebutton","debug","description");
-        for (String cmd : commands) {
-            dispatcher.register(literal("areahint").then(literal(cmd)
-                    .executes(ctx -> dispatch(ctx.getSource(),cmd,""))
-                    .then(argument("args",StringArgumentType.greedyString())
-                            .executes(ctx -> dispatch(ctx.getSource(),cmd,StringArgumentType.getString(ctx,"args"))))));
-        }
+        new ClassicCommandTree<>(dispatcher,new ClassicCommandTree.Handler<CommandSource>() {
+            public boolean allowed(CommandSource source,String command) { return canUse(source,command); }
+            public int execute(CommandSource source,String[] words) throws CommandSyntaxException { return dispatch(source,words); }
+            public List<String> suggest(CommandSource source,String[] words) {
+                String dim=source.getEntity() instanceof ServerPlayerEntity
+                        ? ClassicPlatform.dimension((ServerPlayerEntity)source.getEntity()) : ClassicAreas.dimension(0);
+                return ClassicCompletions.suggest(areas,dim,words,command -> canUse(source,command));
+            }
+        },net.minecraft.command.arguments.ResourceLocationArgument.resourceLocation()).register();
     }
 
     private int help(CommandSource source) {
         if (!permitted(source,"help",false)) return denied(source);
-        for (String cmd : areahint.classic.ClassicMenu.commands("")) feedback(source,"/areahint "+cmd);
+        for (String cmd : areahint.classic.ClassicMenu.commands("")) {
+            if (canUse(source,cmd)) source.sendFeedback(new TranslationTextComponent(areahint.classic.ClassicMenu.label(cmd)),false);
+        }
         return 1;
     }
 
@@ -216,6 +243,10 @@ public final class ClassicForgeMod {
             return 0;
         }
         clearTitle(player);
+        if (subscribers.containsKey(player.getUniqueID())) {
+            EditorChannel.toClient(player,"enabled",String.valueOf(enabled));
+            sendPolicy(player);
+        }
         source.sendFeedback(new TranslationTextComponent(enabled ? "command.button.area" : "command.error.area"), false);
         return 1;
     }
@@ -252,6 +283,7 @@ public final class ClassicForgeMod {
             areas.reload();
         }
         ClassicIntegrations.start(areas,ClassicPlatform.root(server));
+        if (activity == null) activity = new ClassicAreaLog(FMLPaths.GAMEDIR.get().resolve("areas-hint"),true);
         game.reset();
     }
 
@@ -269,12 +301,14 @@ public final class ClassicForgeMod {
     }
 
     private int add(CommandSource source, String json) throws CommandSyntaxException {
-        ServerPlayerEntity player = source.asPlayer();
         if (areas == null) return reportUnavailable(source);
         try {
-            String name = areas.submitAdd(ClassicPlatform.dimension(player), json, player.getUniqueID(),player.getGameProfile().getName(),player.hasPermissionLevel(2));
-            broadcast(source.getServer(), ClassicPlatform.dimension(player));
-            boolean submitted = ClassicServerSettings.isSubmitApproval() && !player.hasPermissionLevel(2);
+            ServerPlayerEntity player = source.getEntity() instanceof ServerPlayerEntity ? (ServerPlayerEntity)source.getEntity() : null;
+            String dim = player == null ? ClassicPlatform.dimension(source.getWorld()) : ClassicPlatform.dimension(player);
+            String name = areas.submitAdd(dim,json,player == null ? null : player.getUniqueID(),
+                    player == null ? source.getName() : player.getGameProfile().getName(),player == null || player.hasPermissionLevel(2));
+            broadcast(source.getServer(), dim);
+            boolean submitted = player != null && ClassicServerSettings.isSubmitApproval() && !player.hasPermissionLevel(2);
             source.sendFeedback(new TranslationTextComponent(submitted ? "approval.message.submitted" : "command.success.area.add")
                     .appendSibling(new StringTextComponent(" " + displayText(name))), false);
             if (!submitted) ClassicIntegrations.changed();
@@ -303,10 +337,21 @@ public final class ClassicForgeMod {
     void initialSync(ServerPlayerEntity player) {
         if (areas == null) return;
         String dimension = ClassicPlatform.dimension(player);
-        if (!dimension.equals(subscribers.put(player.getUniqueID(), dimension))) sendSnapshot(player);
+        if (!dimension.equals(subscribers.put(player.getUniqueID(), dimension))) {
+            clearTitle(player);
+            sendSnapshot(player);
+        }
+    }
+
+    private void sendPolicy(ServerPlayerEntity player) {
+        String dimension=ClassicPlatform.dimension(player);
+        JsonObject policy=areas.clientPolicy(dimension,!player.getTags().contains(DISABLED_TAG));
+        EditorChannel.toClient(player,"policy",policy.toString());
     }
 
     private void sendSnapshot(ServerPlayerEntity player) {
+        synced.put(player.getUniqueID(),areas.dataVersion());
+        sendPolicy(player);
         if (!EditorChannel.toClient(player, EditorChannel.SYNC, areas.snapshot(ClassicPlatform.dimension(player)))) {
             EditorChannel.toClient(player, EditorChannel.ERROR, "vizedit.error.size");
         }
@@ -323,11 +368,22 @@ public final class ClassicForgeMod {
         }
     }
 
-    void save(ServerPlayerEntity player, String dimension, String request) {
+    void menu(ServerPlayerEntity player, String dimension, String request) {
+        if (areas==null || !dimension.equals(ClassicPlatform.dimension(player))) return;
+        String result=areahint.classic.ClassicMenuServer.handle(areas,dimension,player.getUniqueID(),
+                player.getGameProfile().getName(),player.hasPermissionLevel(2),request);
+        EditorChannel.toClient(player,"menu_reply",result);
+        com.google.gson.JsonObject response=new com.google.gson.JsonParser().parse(result).getAsJsonObject();
+        if (response.has("refresh") && response.get("refresh").getAsBoolean()) {
+            broadcast(player.getServer(),null);
+            ClassicIntegrations.changed();
+        }
+    }
+
+    void save(ServerPlayerEntity player,String dimension,String request,boolean createOnly) {
         if (areas == null || !dimension.equals(ClassicPlatform.dimension(player))) return;
         try {
-            if (!ClassicIntegrations.permission(player.getUniqueID(),"vizedit",true)) throw new IOException("vizedit.error.denied");
-            String name = areas.submitEdit(dimension, request,player.getUniqueID(), player.getGameProfile().getName(), player.hasPermissionLevel(2));
+            String name = areas.submitEdit(dimension,request,player.getUniqueID(),player.getGameProfile().getName(),player.hasPermissionLevel(2),createOnly);
             broadcast(player.getServer(), dimension);
             boolean submitted = ClassicServerSettings.isSubmitApproval() && !player.hasPermissionLevel(2);
             EditorChannel.toClient(player, submitted ? "submitted" : EditorChannel.SAVED, name);
@@ -348,20 +404,38 @@ public final class ClassicForgeMod {
                 ? ClassicIntegrations.permission(source.getEntity().getUniqueID(),cmd,fallback) : fallback;
     }
 
+    private static boolean canUse(CommandSource source,String command) {
+        boolean fallback = source.hasPermissionLevel(ClassicCompletions.level(command));
+        return source.getEntity() instanceof ServerPlayerEntity
+                ? ClassicIntegrations.permission(source.getEntity().getUniqueID(),ClassicCompletions.node(command),fallback) : fallback;
+    }
+
     private int denied(CommandSource source) {
         source.sendErrorMessage(new TranslationTextComponent("vizedit.error.denied"));
         return 0;
     }
 
-    private int dispatch(CommandSource source,String cmd,String raw) throws CommandSyntaxException {
+    private int dispatch(CommandSource source,String[] args) throws CommandSyntaxException {
+        String cmd=args[0];
+        String raw=String.join(" ",java.util.Arrays.copyOfRange(args,1,args.length));
         ServerPlayerEntity player = source.asPlayer();
         if (areas == null) return reportUnavailable(source);
         String dim = ClassicPlatform.dimension(player);
-        String[] args = (cmd+(raw.trim().isEmpty() ? "" : " "+raw.trim())).split("\\s+");
+
         String beforeSnapshot = areas.snapshot(dim);
         try {
+            String review=areahint.classic.ClassicMenuServer.reviewPage(args);
+            if (review!=null && subscribers.containsKey(player.getUniqueID())) {
+                if (!permitted(source,"approval",false)) return denied(source);
+                EditorChannel.toClient(player,"menu_text",review);
+                return 1;
+            }
             if (ClassicCommands.execute(areas,dim,player.getUniqueID(),player.getGameProfile().getName(),player.hasPermissionLevel(2),args,
                     line -> feedback(source,line))) {
+                if (subscribers.containsKey(player.getUniqueID())) {
+                    JsonObject form=areahint.classic.ClassicMenuServer.descriptionForm(areas,dim,player.getUniqueID(),args);
+                    if (form!=null) EditorChannel.toClient(player,"menu_text",form.toString());
+                }
                 if (!beforeSnapshot.equals(areas.snapshot(dim)) || cmd.contains("description") || "approval".equals(cmd)) {
                     broadcast(source.getServer(),dim);
                     ClassicIntegrations.changed();
@@ -398,7 +472,8 @@ public final class ClassicForgeMod {
             } else if ("debug".equals(cmd)) {
                 if (!permitted(source,cmd,true)) return denied(source);
                 if ("off".equals(raw) || raw.isEmpty() && debug.contains(player.getUniqueID())) debug.remove(player.getUniqueID());
-                else debug.add(player.getUniqueID());
+                else if ("on".equals(raw) || raw.isEmpty()) debug.add(player.getUniqueID());
+                if (subscribers.containsKey(player.getUniqueID())) EditorChannel.toClient(player,"config","debug "+(debug.contains(player.getUniqueID()) ? "on" : "off"));
                 source.sendFeedback(new TranslationTextComponent(debug.contains(player.getUniqueID()) ? "debug.hint.general" : "debug.hint.general_2"),false);
             } else {
                 String action = "addarea".equals(cmd) ? "easyadd" : cmd;
@@ -410,6 +485,25 @@ public final class ClassicForgeMod {
         } catch (IOException failure) {
             source.sendErrorMessage(new TranslationTextComponent(failure.getMessage()));
             return 0;
+        }
+    }
+
+    @SubscribeEvent
+    public void chat(net.minecraftforge.event.ServerChatEvent event) {
+        ServerPlayerEntity player = event.getPlayer();
+        CommandSource source = player.getCommandSource();
+        try {
+            String[] args = ClassicCommands.chatInput(areas,ClassicPlatform.dimension(player),player.getUniqueID(),event.getMessage());
+            if (args == null) return;
+            event.setCanceled(true);
+            if (args.length == 0) source.sendFeedback(new TranslationTextComponent("command.prompt.altitude_2"),false);
+            else {
+                if (dispatch(source,args) == 1 && "sethigh".equals(args[0]) && "custom".equals(args[1]))
+                    dispatch(source,new String[]{"sethigh","confirm"});
+            }
+        } catch (IOException | CommandSyntaxException invalid) {
+            event.setCanceled(true);
+            source.sendErrorMessage(new TranslationTextComponent(invalid.getMessage()));
         }
     }
 

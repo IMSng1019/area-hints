@@ -20,6 +20,7 @@ import net.minecraft.util.ChatComponentTranslation;
 
 /** 注册 1.7.10 的 FML 生命周期与域名指令。 */
 @Mod(modid = "areas_hint", name = "Area Hints", useMetadata = true,
+        guiFactory = "areahint.classic.LegacyConfigFactory",
     acceptedMinecraftVersions = "[1.7.10]", acceptableRemoteVersions = "*")
 public final class LegacyForge {
     private final LegacyServer state = new LegacyServer(false);
@@ -30,6 +31,7 @@ public final class LegacyForge {
         configDir = event.getModConfigurationDirectory();
         LegacyChannel.init(event.getSide());
         FMLCommonHandler.instance().bus().register(this);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(this);
         LegacyTitles.register(event.getSide());
     }
 
@@ -53,6 +55,11 @@ public final class LegacyForge {
             public int getRequiredPermissionLevel() { return 0; }
 
             @Override
+            public java.util.List<String> addTabCompletionOptions(ICommandSender sender, String[] args) {
+                return state.complete(sender, args);
+            }
+
+            @Override
             public void processCommand(ICommandSender sender, String[] args) {
                 state.command(sender, args);
             }
@@ -62,6 +69,11 @@ public final class LegacyForge {
     @Mod.EventHandler
     public void stop(FMLServerStoppedEvent event) {
         state.stop();
+    }
+
+    @SubscribeEvent
+    public void chat(net.minecraftforge.event.ServerChatEvent event) {
+        if (state.chat(event.player,event.message)) event.setCanceled(true);
     }
 
     @SubscribeEvent

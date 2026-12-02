@@ -57,12 +57,40 @@ if (!classicFml) {
         mainClass = 'areahint.classic.ClassicBlueMapTest'
     }
     check.dependsOn testClassicBlueMap
+    sourceSets.test.java.srcDir new File(repo, 'forge/classic/fml/test')
+    sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+    tasks.register('testClassicBrigadier', JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+        mainClass = 'areahint.classic.fml.ClassicCommandTreeTest'
+    }
+    check.dependsOn testClassicBrigadier
 }
 // 复用主版的配置默认值、选项与倍率；Gson 2.2.4 不支持 alternate，旧拼写由读取层处理。
+apply from: new File(repo, 'forge/gradle/classic-geometry.gradle')
 def classicConfigModel = tasks.register('prepareClassicConfig', Sync) {
+    inputs.file new File(repo, 'forge/gradle/classic-geometry.gradle')
+    from(new File(repo,'src/main/java/areahint/vizedit/geometry')) {
+        include 'AreaContours.java','BlockSnap.java','VizEditGeometry.java','BoundaryOptimizer.java','BoundaryBrush.java','BoundarySaveGuard.java'
+        into 'areahint/classic'
+        filter(project.classicGeometrySource)
+    }
     from(new File(repo, 'src/main/java/areahint/data/ConfigData.java')) {
         into 'areahint/data'
         filter { String line -> line.replace(', alternate = {"subtitleSize"}', '') }
+    }
+    from(new File(repo, 'src/main/java/areahint/util/ColorUtil.java')) { into 'areahint/util' }
+    from(new File(repo, 'src/main/java/areahint/vizedit/geometry/BoundaryTerrainCache.java')) {
+        into 'areahint/vizedit/geometry'
+        // Java 8 沿用主版水陆缓存和取样预算，只展开缓存条目的 record 声明。
+        filter { String line -> line.replace('private record Entry(byte[] data, long created, long ttl) { }',
+                'private static final class Entry { final byte[] data; final long created, ttl; Entry(byte[] data, long created, long ttl) { this.data = data; this.created = created; this.ttl = ttl; } }') }
+    }
+    from(new File(repo, 'src/main/java/areahint/log/AsyncLogManager.java')) {
+        into 'areahint/log'
+        // 复用主版的异步队列、轮转和保留期限，用旧 Forge 自带的日志接口输出诊断。
+        filter { String line -> line.replace('import areahint.Areashint;', 'import org.apache.logging.log4j.LogManager;')
+                .replace('Areashint.LOGGER', 'LogManager.getLogger("areas_hint")') }
     }
     filteringCharset = 'UTF-8'
     into layout.buildDirectory.dir('generated/classicConfig')
@@ -73,6 +101,7 @@ sourceSets.test.java.srcDir new File(repo, 'forge/classic/shared/src/test/java')
 def gameGson = sourceSets.main.compileClasspath.filter { it.name.startsWith('gson-') }
 sourceSets.test.compileClasspath += gameGson
 sourceSets.test.runtimeClasspath += gameGson
+sourceSets.test.runtimeClasspath += sourceSets.main.compileClasspath.filter { it.name.startsWith('log4j-api-') }
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release = 8
@@ -112,11 +141,12 @@ processResources {
         include 'assets/areas-hint/icon.png', 'META-INF/Province-LICENSE'
     }
     from(new File(repo, 'LICENSE'))
+    // 保留源 JSON 供跨版本个人语言包和首次运行时同步到 areas-hint/lang。
+    from(terms) { into 'assets/areas-hint/lang' }
     if (classicFml) {
         from(convertLang)
         filesMatching('mcmod.info') { expand(mcversion: mc, version: project.version) }
     } else {
-        from(terms) { into 'assets/areas-hint/lang' }
         from(new File(repo, 'forge/src/main/resources/META-INF/mods.toml')) {
             into 'META-INF'
             expand(version: project.version, loader: "[${target.loader},${target.loader + 1})",

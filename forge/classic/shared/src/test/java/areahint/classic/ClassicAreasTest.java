@@ -18,8 +18,11 @@ public final class ClassicAreasTest {
     public static void main(String[] args) throws IOException {
         Path game = Files.createTempDirectory("areas-hint-classic");
         try {
+            if (Arrays.equals(args,new String[]{"--menus"})) { ClassicMenuTest.verify(game); return; }
             verify(game);
             ClassicCommandsTest.verify(game);
+            ClassicServerParityTest.verify(game);
+            ClassicMenuTest.verify(game);
         } finally {
             try (Stream<Path> paths = Files.walk(game)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toArray(Path[]::new)) Files.delete(path);

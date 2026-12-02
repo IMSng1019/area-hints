@@ -15,31 +15,60 @@ import org.lwjgl.opengl.GL11;
 final class LegacyPersonal {
     static final areahint.classic.xaero.ClassicXaero.Text MAP_TEXT = new areahint.classic.xaero.ClassicXaero.Text() {
         public int width(String text) { return LegacyClientEvents.font().getStringWidth(text); }
-        public String translate(String key) {
-            if (ClassicClientSettings.get().isLanguageLocked()) {
-                String text = ClassicLanguage.lookup(ClassicClientSettings.get().getLanguage(),key);
-                if (text!=null) return text;
-            }
-            return I18n.format(key,"%s");
-        }
+        public String translate(String key) { return tr(key); }
         public void draw(String text,int x,int y,int color) { LegacyClientEvents.font().drawStringWithShadow(text,x,y,color); }
     };
-    private static String title = "", subtitle = "";
-    private static boolean debug;
-    private static long started;
-    private static long sampled;
-    private static String lastKey;
-    private static String fallbackTitle = "", fallbackSubtitle = "";
-    private static String titleColor, subtitleColor;
-    private static boolean enabled;
+    private static final ClassicHud HUD = new ClassicHud();
+    private static final ClassicLocalWorld LOCAL = new ClassicLocalWorld();
+    static final ClassicWorldCache CACHE=new ClassicWorldCache();
+    private static File game;
+    private static boolean enabled, local, debug;
+    private static String title = "", fallbackTitle, fallbackColor;
+    private static long started, entered;
 
     static void reset() {
-        sampled=0; lastKey=null; title=""; subtitle=""; enabled=false;
+        enabled = local = false;
+        CACHE.reset();
+        entered=System.nanoTime();
+        Minecraft mc=Minecraft.getMinecraft();
+        if (mc.gameSettings!=null) ClassicClientSettings.followLanguage(mc.gameSettings.language);
+        fallbackTitle = fallbackColor = null;
+        clear();
+    }
+
+    private static void clear() {
+        HUD.clear();
+        ClassicClientLog.reset();
+        title=""; started=0;
     }
 
     static void load(File gameDir) {
+        game=gameDir;
         try { ClassicClientSettings.load(gameDir); }
         catch (IOException e) { org.apache.logging.log4j.LogManager.getLogger("areas_hint").warn("读取个人设置失败",e); }
+        applySettings();
+    }
+
+    static void applySettings() {
+        Minecraft mc=Minecraft.getMinecraft();
+        if (mc.gameSettings!=null) ClassicClientSettings.followLanguage(mc.gameSettings.language);
+        if (ClassicEditor.CLIENT.dimension()!=null && !local && enabled!=ClassicClientSettings.get().isEnabled() && LegacyClientEvents.player()!=null)
+            LegacyClientEvents.command(ClassicClientSettings.get().isEnabled() ? "/areahint on" : "/areahint off");
+        LegacyClientEvents.applyKey();
+        LegacyEditorClient.bounds=ClassicClientSettings.get().isBoundVizEnabled();
+        if (!ClassicClientSettings.get().isEnabled()) clear();
+    }
+
+    static void setBounds(boolean value) {
+        try { ClassicClientSettings.bounds(value); }
+        catch (IOException e) { LegacyClientEvents.status("vizedit.error.storage"); }
+        LegacyEditorClient.bounds=ClassicClientSettings.get().isBoundVizEnabled();
+    }
+
+    static void setEnabled(boolean value) {
+        try { ClassicClientSettings.enabled(value); }
+        catch (IOException e) { LegacyClientEvents.status("vizedit.error.storage"); }
+        if (!value) clear();
     }
 
     static boolean message(String action, String data) {
@@ -49,12 +78,17 @@ final class LegacyPersonal {
                 return true;
             case "policy":
                 JsonObject hint = new JsonParser().parse(data).getAsJsonObject();
+                Minecraft worldClient=Minecraft.getMinecraft();
+                CACHE.policy(game,worldClient.getCurrentServerData()==null ? null : worldClient.getCurrentServerData().serverIP,
+                        worldClient.isIntegratedServerRunning(),ClassicAreas.dimension(LegacyClientEvents.player().dimension),hint);
                 enabled = hint.get("enabled").getAsBoolean();
-                fallbackTitle = text(hint,"title");
-                fallbackSubtitle = text(hint,"subtitle");
-                if (!enabled) { title=""; subtitle=""; lastKey=null; }
+                fallbackTitle = text(hint,"title").replaceAll("(?i)§[0-9a-fk-or]","");
+                fallbackColor = text(hint,"color");
+                local = false;
+                if (!enabled) clear();
                 return true;
-            case "clear": title = ""; subtitle = ""; return true;
+            case "clear": clear(); return true;
+            case "enabled": setEnabled(Boolean.parseBoolean(data)); return true;
             case "book":
                 JsonObject book = new JsonParser().parse(data).getAsJsonObject();
                 String body = text(book,"body");
@@ -63,6 +97,10 @@ final class LegacyPersonal {
             case "setting":
                 String[] args = args(data);
                 if (args.length == 0) return true;
+                if (args.length==1 && (ClassicClientSettings.supports(args[0]) || "replacebutton".equals(args[0]))) {
+                    Minecraft.getMinecraft().displayGuiScreen(new LegacyMenuScreen(args[0]));
+                    return true;
+                }
                 if ("replacesoundevent".equals(args[0])) {
                     if (args.length < 2 || "category".equals(args[1]) || "instrument".equals(args[1])) {
                         java.util.List<String> choices=ClassicSounds.browse(args,LegacyClientEvents.soundIds());
@@ -77,7 +115,7 @@ final class LegacyPersonal {
                 }
                 if ("replacebutton".equals(args[0])) {
                     Minecraft mc = Minecraft.getMinecraft();
-                    mc.displayGuiScreen(new GuiControls(mc.currentScreen,mc.gameSettings));
+                    if (mc.currentScreen instanceof LegacyMenuScreen) ((LegacyMenuScreen)mc.currentScreen).keyDecision(args[1]);
                 } else if ("debug".equals(args[0])) {
                     if (args.length==1) debug=!debug;
                     else if (!"status".equals(args[1])) debug="on".equals(args[1]);
@@ -89,6 +127,7 @@ final class LegacyPersonal {
                     }
                     try {
                         String value = ClassicClientSettings.apply(args);
+                        if ("language".equals(args[0])) applySettings();
                         LegacyClientEvents.literal(args[0] + " = " + value);
                     } catch (IOException | IllegalArgumentException e) {
                         LegacyClientEvents.status("command.error.general_2"," " + e.getMessage());
@@ -96,16 +135,7 @@ final class LegacyPersonal {
                 }
                 return true;
             case "easy":
-                try {
-                    String result = ClassicEasyAdd.apply(ClassicEditor.CLIENT,args(data),LegacyClientEvents.player().posY);
-                    if ("record".equals(result)) LegacyEditorClient.recordOutside();
-                    else if ("save".equals(result)) LegacyEditorClient.save();
-                    else if ("cancel".equals(result)) { LegacyEditorClient.recording = false; LegacyEditorClient.close(); }
-                    else if ("properties".equals(result)) {
-                        LegacyEditorClient.open(false);
-                        ((LegacyEditorScreen) Minecraft.getMinecraft().currentScreen).properties();
-                    } else LegacyEditorClient.open(false);
-                } catch (IllegalArgumentException e) { LegacyClientEvents.status("vizedit.client.invalid_fields"); }
+                LegacyEditorClient.easy(args(data));
                 return true;
             default: return false;
         }
@@ -123,90 +153,94 @@ final class LegacyPersonal {
     }
 
     static String tr(String key) {
-        if (ClassicClientSettings.get().isLanguageLocked()) {
-            String translated = LegacyMessages.translate(ClassicClientSettings.get().getLanguage(),key);
-            if (translated != null) return translated;
-        }
-        return I18n.format(key);
+        String translated=ClassicClientSettings.translate(key);
+        return translated==null ? I18n.format(key) : translated;
     }
+
+    static void tick(boolean peer, String address, Entity player) {
+        LegacyClientEvents.localCommandBinding(player!=null && !peer);
+        if (player==null) return;
+        String dimension=ClassicAreas.dimension(player.dimension);
+        ClassicEditor model=ClassicEditor.CLIENT;
+        if (!peer && !local && System.nanoTime()-entered>500_000_000L) {
+            local=true;
+            try {
+                LOCAL.load(model,game,address,dimension);
+                fallbackTitle=LOCAL.title(); fallbackColor=LOCAL.color();
+            } catch (IOException | RuntimeException invalid) {
+                org.apache.logging.log4j.LogManager.getLogger("areas_hint").warn("读取本地域名失败",invalid);
+            }
+        } else if (peer && local) {
+            local=false;
+            model.reset();
+            clear();
+        }
+        if (!(local || enabled) || !ClassicClientSettings.get().isEnabled() || !dimension.equals(model.dimension())) return;
+        long now=System.nanoTime();
+        if (!HUD.due(now)) return;
+        String area=model.areaNameAt(player.posX,player.posY,player.posZ);
+        boolean changed=HUD.update(model,area,fallbackTitle,fallbackColor,now);
+        title=HUD.title(); started=HUD.started();
+        if (changed) {
+            String sound=ClassicClientSettings.get().getSoundEvent();
+            if (!"none".equals(sound)) LegacyClientEvents.sound(sound,ClassicClientSettings.get().getSoundLevel(),ClassicClientSettings.get().getSoundPitch());
+        }
+        if (debug) {
+            String report="[AREA_DETECTION] "+dimension+"  "+title+"  ("+(int)Math.floor(player.posX)+", "+(int)Math.floor(player.posY)+", "+(int)Math.floor(player.posZ)+")";
+            LegacyClientEvents.literal(report);
+            org.apache.logging.log4j.LogManager.getLogger("areas_hint").debug(report);
+        }
+    }
+
+    static boolean local() { return local; }
+
+    static boolean localCommand(String[] args) {
+        if (!local) return false;
+        String name=args.length==0 ? "help" : args[0];
+        if ("help".equals(name) || "settings".equals(name)) {
+            Minecraft.getMinecraft().displayGuiScreen(new LegacyMenuScreen("settings".equals(name) ? "settings" : "help"));
+        } else if ("on".equals(name) || "off".equals(name)) {
+            setEnabled("on".equals(name));
+            LegacyClientEvents.status("on".equals(name) ? "command.button.area" : "command.error.area");
+        } else if ("boundviz".equals(name)) {
+            setBounds(!LegacyEditorClient.bounds);
+            LegacyClientEvents.status(LegacyEditorClient.bounds ? "boundviz.message.boundary.visualization_2" : "boundviz.message.boundary.visualization");
+        } else if ("description".equals(name)) {
+            Entity player=LegacyClientEvents.player();
+            try {
+                JsonObject book=LOCAL.book(ClassicEditor.CLIENT,player.posX,player.posY,player.posZ);
+                String body=text(book,"text");
+                LegacyClientEvents.book(text(book,"title"),body.isEmpty() ? tr("description.book.no_description") : body);
+            } catch (IOException e) { LegacyClientEvents.status("vizedit.error.storage"); }
+        } else if ("reload".equals(name)) {
+            try { ClassicClientSettings.load(game); applySettings(); }
+            catch (IOException e) { LegacyClientEvents.status("vizedit.error.storage"); }
+            clear(); local=false;
+        } else if (ClassicClientSettings.supports(name) || "replacebutton".equals(name) || "debug".equals(name)) {
+            JsonArray words=new JsonArray();
+            for (String word : args) words.add(new JsonPrimitive(word));
+            message("setting",words.toString());
+        } else return false;
+        return true;
+    }
+
+    private static final ClassicHud.Painter FONT = new ClassicHud.Painter() {
+        public int width(String value) { return LegacyClientEvents.font().getStringWidth(value); }
+        public int fontHeight() { return LegacyClientEvents.font().FONT_HEIGHT; }
+        public void box(float x,float y,float w,float h,int color) {
+            net.minecraft.client.gui.Gui.drawRect(Math.round(x),Math.round(y),Math.round(x+w),Math.round(y+h),color);
+        }
+        public void text(String text,float x,float y,float scale,int color) {
+            GL11.glPushMatrix();
+            try {
+                GL11.glTranslatef(x,y,0);
+                GL11.glScalef(scale,scale,1);
+                LegacyClientEvents.font().drawStringWithShadow(text,0,0,color);
+            } finally { GL11.glPopMatrix(); }
+        }
+    };
 
     static void hud(int width,int height,float partial) {
-        long now = System.nanoTime();
-        Entity player = LegacyClientEvents.player();
-        if (enabled && player!=null && ClassicEditor.CLIENT.dimension()!=null && now - sampled >= 1e9/ClassicClientSettings.get().getFrequency()) {
-            sampled = now;
-            double x=player.lastTickPosX+(player.posX-player.lastTickPosX)*partial;
-            double y=player.lastTickPosY+(player.posY-player.lastTickPosY)*partial;
-            double z=player.lastTickPosZ+(player.posZ-player.lastTickPosZ)*partial;
-            ClassicAreas.Hint hint = ClassicEditor.CLIENT.hintAt(x,y,z);
-            String display = hint == null ? fallbackTitle : hint.title;
-            String sub = hint == null ? fallbackSubtitle : hint.subtitle;
-            String key = display+"\u0000"+sub+"\u0000"+ClassicClientSettings.get().getTitleStyle();
-            if (!key.equals(lastKey)) {
-                String areaName = ClassicEditor.CLIENT.areaNameAt(x,y,z);
-                title = ClassicClientSettings.title(display,areaName,ClassicEditor.CLIENT.areas());
-                titleColor = null;
-                subtitleColor = null;
-                for (JsonObject record : ClassicEditor.CLIENT.areas()) {
-                    if (areaName != null && areaName.equals(ClassicArea.string(record,"name"))) {
-                        titleColor = ClassicArea.string(record,"color");
-                        subtitleColor = ClassicArea.string(record,"subtitlecolor");
-                        break;
-                    }
-                }
-                if (title==null) title="";
-                subtitle = sub==null ? "" : sub;
-                lastKey=key; started=now;
-                String sound=ClassicClientSettings.get().getSoundEvent();
-                if (!title.isEmpty() && !"none".equals(sound)) LegacyClientEvents.sound(sound,ClassicClientSettings.get().getSoundLevel(),ClassicClientSettings.get().getSoundPitch());
-            }
-        }
-        if (debug && LegacyClientEvents.player() != null) {
-            Entity p = LegacyClientEvents.player();
-            LegacyClientEvents.font().drawStringWithShadow("Areas Hint  X " + (int)p.posX + "  Y " + (int)p.posY + "  Z " + (int)p.posZ,5,5,0xffffffff);
-        }
-        long elapsed = System.nanoTime()-started;
-        if (title.isEmpty() || elapsed >= 4_250_000_000L) return;
-        int alpha = (int)Math.min(255,Math.min(elapsed / 2_000_000L,(4_250_000_000L-elapsed)/3_000_000L));
-        if (alpha < 5) return;
-        int color = (alpha << 24) | 0xffffff;
-        int y=draw(0,title,width/2,height/2-12,ClassicClientSettings.scale(false),color,titleColor);
-        draw(1,subtitle,width/2,y+2,ClassicClientSettings.scale(true),color,subtitleColor);
-    }
-
-    private static int draw(int slot,String text,int x,int y,float scale,int color,String spec) {
-        for (String line : ClassicClientSettings.lines(text)) {
-            if (!line.isEmpty()) drawLine(slot,line,x,y,scale,color,spec);
-            y += (int)Math.ceil(10*scale);
-            slot += 2;
-        }
-        return y;
-    }
-
-    private static void drawLine(int slot,String line,int x,int y,float scale,int color,String spec) {
-        long millis=System.currentTimeMillis();
-        String plain = line.replaceAll("§[0-9a-fA-Fk-orK-OR]","");
-        int rgb = spec == null ? color : (color & 0xff000000) | ClassicClientSettings.rgb(spec,millis,0);
-        if ("CPU".equals(ClassicClientSettings.get().getHintRender())) {
-            ClassicCpuTitle.draw(slot,plain,x,y,scale,rgb,spec,millis);
-            return;
-        }
-        GL11.glPushMatrix();
-        try {
-            GL11.glTranslatef(x,y,0);
-            GL11.glScalef(scale,scale,1);
-            int dx=-LegacyClientEvents.font().getStringWidth(plain)/2;
-            if (spec!=null && spec.endsWith("_CHAR")) {
-                int ordinal=0;
-                for (int i=0;i<plain.length();) {
-                    int cp=plain.codePointAt(i);
-                    String glyph=new String(Character.toChars(cp));
-                    int tint=(color&0xff000000) | ClassicClientSettings.rgb(spec,millis,ordinal++);
-                    LegacyClientEvents.font().drawStringWithShadow(glyph,dx,0,tint);
-                    dx+=LegacyClientEvents.font().getStringWidth(glyph);
-                    i+=Character.charCount(cp);
-                }
-            } else LegacyClientEvents.font().drawStringWithShadow(spec==null ? line : plain,dx,0,rgb);
-        } finally { GL11.glPopMatrix(); }
+        if (ClassicClientSettings.get().isEnabled()) HUD.render(FONT,width,height,System.nanoTime(),"CPU".equals(ClassicClientSettings.get().getHintRender()));
     }
 }

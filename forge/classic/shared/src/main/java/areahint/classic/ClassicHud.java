@@ -1,0 +1,200 @@
+package areahint.classic;
+
+import com.google.gson.JsonObject;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/** 五个客户端共用主版的显示路径、字体度量和动画，平台只负责绘制实际游戏字形。 */
+public final class ClassicHud {
+    public interface Painter {
+        int width(String text);
+        int fontHeight();
+        void text(String text, float x, float y, float scale, int argb);
+        void box(float x, float y, float width, float height, int argb);
+    }
+
+    private final Map<String,JsonObject> index = new HashMap<>();
+    private List<JsonObject> snapshot;
+    private String dimension, name, style, dimensionName, dimensionColor;
+    private List<Part> path = Collections.emptyList();
+    private String title = "", subtitle = "", subtitleColor;
+    private long started, sampled;
+    private List<String> lines = Collections.emptyList();
+    private int wrapWidth = -1;
+    private float wrapScale;
+    private Object wrapFont;
+
+    public String title() { return title; }
+    public long started() { return started; }
+
+    public void clear() {
+        title = subtitle = "";
+        dimension = null;
+        snapshot = null;
+        path = Collections.emptyList();
+        index.clear();
+        sampled = started = 0;
+        wrapWidth = -1;
+    }
+
+    public boolean due(long now) {
+        long interval = Math.max(1, Math.round(1e9 / ClassicClientSettings.get().getFrequency()));
+        if (sampled != 0 && now - sampled < interval) return false;
+        sampled = now;
+        return true;
+    }
+
+    /** 返回真实域名身份是否改变，联合域的重名不会吞掉切换音效。 */
+    public boolean update(ClassicEditor editor, String areaName, String fallback, String fallbackColor, long now) {
+        String newStyle = ClassicClientSettings.get().getTitleStyle();
+        boolean changed = !Objects.equals(dimension,editor.dimension()) || !Objects.equals(name,areaName);
+        boolean refreshed = snapshot != editor.areas();
+        if (refreshed) {
+            snapshot = editor.areas();
+            index.clear();
+            for (JsonObject entry : snapshot) index.put(ClassicArea.string(entry,"name"),entry);
+        }
+        if (!changed && !refreshed && Objects.equals(newStyle,style)
+                && Objects.equals(dimensionName,fallback) && Objects.equals(dimensionColor,fallbackColor)) return false;
+        dimension = editor.dimension();
+        dimensionName = fallback;
+        dimensionColor = fallbackColor;
+        name = areaName;
+        style = newStyle;
+        JsonObject area = index.get(name);
+        List<Part> next = new ArrayList<>();
+        if (area == null) {
+            next.add(new Part(fallback == null ? dimension : fallback,fallbackColor));
+        } else {
+            LinkedList<JsonObject> chain = new LinkedList<>();
+            Set<String> seen = new HashSet<>();
+            boolean parents = "full".equals(style) || ("mixed".equals(style) && area.get("level").getAsInt()==2);
+            for (JsonObject item=area; item!=null && seen.add(ClassicArea.string(item,"name"));) {
+                chain.addFirst(item);
+                if (!parents) break;
+                item = index.get(ClassicArea.string(item,"base-name"));
+            }
+            for (JsonObject item : chain) {
+                if (!next.isEmpty()) next.add(new Part("·","#FFFFFF"));
+                String surface = ClassicArea.string(item,"surfacename");
+                next.add(new Part(surface == null ? ClassicArea.string(item,"name") : surface, ClassicArea.string(item,"color")));
+            }
+        }
+        String sub = area == null ? null : ClassicArea.string(area,"subtitle");
+        String color = area == null ? null : ClassicArea.string(area,"subtitlecolor");
+        present(next,sub,color,now);
+        if (changed) ClassicClientLog.transition(dimension,fallback,area);
+        return changed;
+    }
+
+    /** 同一协议的早期服务端只发送变化后的提示；缺少快照时仍能显示文本。 */
+    public void fromPacket(String text,String color,String sub,String subColor,long now) {
+        present(Collections.singletonList(new Part(text,color)),sub,subColor,now);
+    }
+
+    private void present(List<Part> next,String sub,String color,long now) {
+        String body = sub == null ? "" : sub.replace("/n","\n").replace("\\n","\n").trim();
+        if (!next.equals(path) || !body.equals(subtitle) || !Objects.equals(color,subtitleColor)) {
+            started = now;
+            wrapWidth = -1;
+        }
+        path = next;
+        StringBuilder name = new StringBuilder();
+        for (Part p : path) name.append(p.text);
+        title = name.toString();
+        subtitle = body;
+        subtitleColor = color;
+    }
+
+    public void render(Painter painter,int width,int height,long now,boolean cpu) {
+        long elapsed = (now-started)/1_000_000L;
+        if (title.isEmpty() || elapsed < 0 || elapsed >= 3800) return;
+        // 主版渐入 500ms，停留 3000ms，最后 300ms 向上淡出。
+        double fade = Math.max(0, (elapsed-3500)/300.0);
+        double cubic = fade*fade*fade;
+        double in = Math.max(0,1-elapsed/500.0);
+        int alpha = (int)(255*(1-in*in*in-cubic));
+        if (alpha < 4) return;
+        float x = width/2;
+        float y = height/4 - (float)(15*cubic);
+        float titleScale = ClassicClientSettings.scale(false);
+        long millis = System.currentTimeMillis();
+        line(painter,path,x,y,titleScale,alpha,cpu,millis);
+        if (subtitle.isEmpty()) return;
+        float scale = ClassicClientSettings.scale(true);
+        if (width!=wrapWidth || scale!=wrapScale || wrapFont!=painter) {
+            lines = wrap(painter,subtitle,width,scale);
+            wrapWidth=width; wrapScale=scale; wrapFont=painter;
+        }
+        y += Math.round(painter.fontHeight()*titleScale)+4;
+        for (String text : lines) {
+            line(painter,Collections.singletonList(new Part(text,subtitleColor)),x,y,scale,alpha,cpu,millis);
+            y+=Math.max(1,Math.round((painter.fontHeight()+2)*scale));
+        }
+    }
+
+    private static List<String> wrap(Painter p,String text,int width,float scale) {
+        List<String> result = new ArrayList<>();
+        if (text.indexOf('\n')>=0) {
+            for (String part : text.split("\\r?\\n")) if (!part.trim().isEmpty()) result.add(part.trim());
+        } else {
+            int limit = Math.max(80,(int)(width*.70f/scale));
+            StringBuilder line = new StringBuilder();
+            int used = 0;
+            for (int i=0;i<text.length();) {
+                String glyph = new String(Character.toChars(text.codePointAt(i)));
+                int advance = p.width(glyph);
+                if (used+advance>limit && line.length()>0) {
+                    if (!line.toString().trim().isEmpty()) result.add(line.toString().trim());
+                    line.setLength(0);
+                    used=0;
+                }
+                line.append(glyph);
+                used+=advance;
+                i+=glyph.length();
+            }
+            if (!line.toString().trim().isEmpty()) result.add(line.toString().trim());
+        }
+        return result;
+    }
+
+    private static void line(Painter p,List<Part> parts,float center,float y,float scale,int alpha,boolean cpu,long millis) {
+        int width = 0;
+        for (Part part : parts) width+=p.width(part.text);
+        float left = center-(width/2)*scale;
+        if (cpu) p.box(left-4*scale,y-2*scale,(width+8)*scale,(p.fontHeight()+4)*scale,(alpha/2)<<24);
+        int opacity = alpha<<24;
+        for (Part part : parts) {
+            if (part.color!=null && part.color.endsWith("_CHAR")) {
+                int index=0;
+                for (int i=0;i<part.text.length();) {
+                    String glyph = new String(Character.toChars(part.text.codePointAt(i)));
+                    p.text(glyph,left,y,scale,opacity|ClassicClientSettings.rgb(part.color,millis,index++));
+                    left+=p.width(glyph)*scale;
+                    i+=glyph.length();
+                }
+            } else {
+                p.text(part.text,left,y,scale,opacity|ClassicClientSettings.rgb(part.color,millis,0));
+                left+=p.width(part.text)*scale;
+            }
+        }
+    }
+
+    private static final class Part {
+        final String text,color;
+        Part(String text,String color) { this.text=text==null ? "" : text; this.color=color; }
+        @Override public boolean equals(Object object) {
+            if (!(object instanceof Part)) return false;
+            Part other=(Part)object;
+            return text.equals(other.text) && Objects.equals(color,other.color);
+        }
+        @Override public int hashCode() { return Objects.hash(text,color); }
+    }
+}

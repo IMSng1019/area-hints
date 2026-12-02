@@ -34,6 +34,10 @@ public final class ClassicAreas {
     final Map<UUID, JsonObject> revisions = new HashMap<>();
     private final Map<UUID,String> reviewReplies = new HashMap<>();
     private final Map<String,String> descriptionSnapshots = new HashMap<>();
+    private long dataVersion;
+
+    /** 维度名称、描述或域名几何变化均触发在线客户端重新读取当前维度。 */
+    public synchronized long dataVersion() { return dataVersion; }
     // 仅 1.7.10 缺少旁观模式，跨版本存档仍保留原值，应用时使用该世界的原版默认模式。
     private String spectatorFallback;
 
@@ -45,6 +49,7 @@ public final class ClassicAreas {
     private Map<String, Dimension> dimensions;
     private Map<String, Hint> fallbacks;
     private Map<String, JsonObject> dimensionInfo;
+    private JsonArray dimensionRows;
 
     public static final class Hint {
         static final Hint EMPTY = new Hint(null, null);
@@ -73,6 +78,7 @@ public final class ClassicAreas {
         Files.createDirectories(directory);
         JsonArray defaults = new JsonArray();
         for (int i = 0; i < PATHS.length; i++) {
+            Files.createDirectories(directory.resolve("database").resolve(PATHS[i]));
             createDefault(directory.resolve(PATHS[i] + ".json"), "[]");
             JsonObject dimension = new JsonObject();
             dimension.addProperty("dimensionId", "minecraft:" + PATHS[i]);
@@ -120,7 +126,8 @@ public final class ClassicAreas {
         Map<String, Hint> names = new HashMap<>();
         Map<String, JsonObject> info = new HashMap<>();
         Path file = directory.resolve("dimensional_names.json");
-        for (JsonElement element : read(file)) {
+        JsonArray rows=read(file);
+        for (JsonElement element : rows) {
             try {
                 JsonObject data = element.getAsJsonObject();
                 String id = ClassicArea.string(data, "dimensionId");
@@ -137,7 +144,9 @@ public final class ClassicAreas {
         dimensions = loaded;
         fallbacks = names;
         dimensionInfo = info;
+        dimensionRows = rows;
         descriptionSnapshots.clear();
+        dataVersion++;
         ClassicIntegrations.changed();
     }
 
@@ -156,6 +165,15 @@ public final class ClassicAreas {
         return current == null ? Collections.<String>emptyList() : current.names;
     }
 
+    public synchronized List<String> recordNames(String dimensionId) {
+        Dimension current = dimensions.get(dimensionId);
+        return current == null ? Collections.<String>emptyList() : new ArrayList<>(current.records.keySet());
+    }
+
+    public synchronized List<String> dimensionIds() {
+        return new ArrayList<>(dimensionInfo.keySet());
+    }
+
     public synchronized String snapshot(String dimensionId) {
         Dimension current = dimensions.get(dimensionId);
         return current == null ? "[]" : current.snapshot;
@@ -166,12 +184,19 @@ public final class ClassicAreas {
     }
 
     public synchronized String submitEdit(String dimensionId, String request, UUID playerId, String playerName, boolean operator) throws IOException {
+        return submitEdit(dimensionId,request,playerId,playerName,operator,false);
+    }
+
+    public synchronized String submitEdit(String dimensionId,String request,UUID playerId,String playerName,boolean operator,boolean createOnly) throws IOException {
         Dimension current = dimensions.get(dimensionId);
         if (current == null) throw new IOException("vizedit.error.dimension");
+        if (!ClassicIntegrations.permission(playerId,createOnly ? "easyadd" : "vizedit",true)) throw new IOException("vizedit.error.denied");
         JsonArray entries = read(current.file);
         ClassicChanges change = new ClassicChanges(copy(entries).getAsJsonArray(), dimensionId, dimensionInfo.get(dimensionId), playerId, playerName, operator);
         try {
             JsonObject action = new JsonParser().parse(request).getAsJsonObject();
+            if (createOnly && (ClassicArea.string(action,"target")!=null || action.has("delete") && action.get("delete").getAsBoolean()))
+                throw new IOException("vizedit.error.denied");
             String name = change.apply(action);
             JsonArray updated = change.document();
             JsonObject description = editDescription(dimensionId,playerId,playerName,operator,action,
@@ -207,6 +232,12 @@ public final class ClassicAreas {
                 || (area.level > 1 && (parent == null || parent.level != area.level - 1))) {
             throw new IOException("上级域名与等级不符: " + area.name);
         }
+        // /add 与可视建域一样保留创建者身份，非管理员不能通过原始 JSON 跳过城市化审批。
+        if (ClassicArea.string(object,"signature") == null && playerName != null && !playerName.isEmpty())
+            object.addProperty("signature",playerName);
+        if (!operator) object.remove("type");
+        if (object.has("color") || playerId != null)
+            object.addProperty("color",areahint.util.ColorUtil.normalizeColor(ClassicArea.string(object,"color")));
         object.add("second-vertices", area.bounds());
         JsonArray proposed = copy(entries).getAsJsonArray();
         proposed.add(object);
@@ -222,6 +253,20 @@ public final class ClassicAreas {
     }
 
     Path dimensionFile() { return directory.resolve("dimensional_names.json"); }
+
+    /** 客户端只镜像服务端已发布的维度表和描述；未能读取的文件不当作删除通知。 */
+    public synchronized JsonObject clientPolicy(String dimension,boolean enabled) {
+        JsonObject policy=new JsonObject();
+        policy.addProperty("enabled",enabled);
+        policy.addProperty("title",dimensionName(dimension));
+        policy.addProperty("color",dimensionColor(dimension));
+        policy.addProperty("world",directory.getFileName().toString().substring("localhost_".length()));
+        policy.add("dimensions",dimensionRows);
+        policy.add("config",ClassicServerSettings.toJson());
+        try { policy.add("dimensionDocument",ClassicDocuments.read(descriptionFile(dimension,dimension,true))); }
+        catch (IOException e) { ClassicIntegrations.LOG.warning("读取维度介绍失败："+e); }
+        return policy;
+    }
 
     synchronized String save(Path path, String key, JsonElement before, JsonElement after, UUID id, String player,
                              boolean operator, String operation, String dimension, String name) throws IOException {
@@ -273,6 +318,7 @@ public final class ClassicAreas {
     }
 
     void refreshDocument(Path path) throws IOException {
+        dataVersion++;
         descriptionSnapshots.clear();
         if (dimensionFile().equals(path)) { reload(); return; }
         for (Map.Entry<String,Dimension> entry : dimensions.entrySet()) {
@@ -312,6 +358,13 @@ public final class ClassicAreas {
         return info==null ? null : ClassicArea.string(info,"color");
     }
 
+    public synchronized String bookTitle(String dimension,String areaName) {
+        if (areaName == null) return dimensionName(dimension);
+        Dimension current = dimensions.get(dimension);
+        ClassicArea area = current == null ? null : current.byName.get(areaName);
+        return area == null ? areaName : area.displayName;
+    }
+
     /** 在首次进入模组维度时登记原始标识，首次命名与后续维度描述共用这条记录。 */
     public synchronized boolean registerDimension(String id) throws IOException {
         if (id==null || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+") || dimensionInfo.containsKey(id)) return false;
@@ -336,12 +389,25 @@ public final class ClassicAreas {
 
     public synchronized JsonObject preview(String dim, String id, int index, UUID viewer, boolean operator) throws IOException {
         JsonObject request = documents.visible(id,viewer,operator);
-        if (!dim.equals(ClassicArea.string(request,"dimension")) || !"name".equals(ClassicArea.string(request,"key")))
+        if (!dim.equals(ClassicArea.string(request,"dimension")) || index < 0)
             throw new IOException("approval.error.preview_unavailable");
-        JsonArray entries = request.getAsJsonArray("after");
-        if (entries.size()==0) entries = request.getAsJsonArray("before");
-        if (index<0 || index>=entries.size()) throw new IOException("approval.error.preview_unavailable");
-        return copy(entries.get(index)).getAsJsonObject();
+        if ("name".equals(ClassicArea.string(request,"key"))) {
+            JsonArray entries = request.getAsJsonArray("after");
+            if (entries.size()==0) entries = request.getAsJsonArray("before");
+            if (index < entries.size()) return copy(entries.get(index)).getAsJsonObject();
+            if (entries.size()!=0) throw new IOException("approval.error.preview_unavailable");
+        }
+        // 单独编辑描述时 diff 可能只含文档，预览仍指向申请提交时的域名。
+        if (index == 0) {
+            JsonElement saved = request.get("previewArea");
+            if (saved != null && saved.isJsonObject()) return copy(saved).getAsJsonObject();
+            String op = ClassicArea.string(request,"operation");
+            if ("vizedit".equals(op) || op != null && op.endsWith("description") && !op.contains("dimensionality")) {
+                JsonObject live = area(dim,ClassicArea.string(request,"subject"));
+                if (live != null) return live;
+            }
+        }
+        throw new IOException("approval.error.preview_unavailable");
     }
 
     Path descriptionFile(String dim, String name, boolean dimensional) throws IOException {
@@ -428,7 +494,7 @@ public final class ClassicAreas {
         final List<ClassicArea> roots = new ArrayList<>();
         final Map<String, List<ClassicArea>> children = new HashMap<>();
         final Map<String, ClassicArea> byName = new HashMap<>();
-        final Map<String, JsonObject> records = new HashMap<>();
+        final Map<String, JsonObject> records = new java.util.LinkedHashMap<>();
         final List<String> names;
 
         Dimension(Path file, JsonArray entries) throws IOException {

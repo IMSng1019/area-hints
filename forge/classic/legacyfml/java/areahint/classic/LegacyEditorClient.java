@@ -23,14 +23,18 @@ final class LegacyEditorClient {
     static void tick(NetworkManager current, Entity player) {
         String dim = player == null ? null : ClassicAreas.dimension(player.dimension);
         if (connection != current || !java.util.Objects.equals(dim, currentDimension)) {
+            if (connection != current) ClassicMenuFlow.clearPreview();
             MODEL.reset();
+            ClassicEasyAdd.reset();
+            ClassicRecording.end();
             LegacyPersonal.reset();
-            recording = busy = bounds = false;
+            recording = busy = false;
+            bounds=ClassicClientSettings.get().isBoundVizEnabled();
             token = "";
             retryTicks = 0;
             currentDimension = dim;
             connection = current;
-            if (Minecraft.getMinecraft().currentScreen instanceof LegacyEditorScreen) close();
+            if (isEditingScreen()) close();
         }
         if (current == null || player == null) return;
         // 维度切换和通道建立各自异步到达，主动补取提前到达而未应用的快照。
@@ -47,28 +51,47 @@ final class LegacyEditorClient {
             String[] parts = incoming.split("\n", 4);
             if (parts.length != 4 || !dim.equals(parts[1])) continue;
             String action = parts[0];
+            if ("menu_text".equals(action)) {
+                Minecraft.getMinecraft().displayGuiScreen(new LegacyMenuScreen(parts[3]));
+                continue;
+            }
+            if ("menu_reply".equals(action)) {
+                if (Minecraft.getMinecraft().currentScreen instanceof LegacyMenuScreen)
+                    ((LegacyMenuScreen)Minecraft.getMinecraft().currentScreen).receive(parts[3]);
+                continue;
+            }
             if ("retry".equals(action)) {
                 busy = false;
                 continue;
             }
             try {
-                if ("descriptions".equals(action)) { MODEL.loadDescriptions(parts[3]); continue; }
+                if ("descriptions".equals(action)) {
+                    MODEL.loadDescriptions(parts[3]);
+                    LegacyPersonal.CACHE.descriptions(dim,parts[3]);
+                    continue;
+                }
                 if (LegacyPersonal.message(action, parts[3])) continue;
                 MODEL.load(dim, parts[3]);
+                if ("sync".equals(action)) LegacyPersonal.CACHE.areas(dim,parts[3]);
             } catch (RuntimeException e) {
                 LegacyClientEvents.status("vizedit.client.invalid_data");
                 continue;
             }
             token = parts[2];
             switch (action) {
-                case "editor": case "new":
+                case "new":
+                    recording = busy = false;
+                    easy(new String[0]);
+                    break;
+                case "editor":
                     ClassicEasyAdd.reset();
+                    ClassicRecording.end();
                     recording = busy = false;
                     MODEL.select(null);
-                    open("editor".equals(action) && !MODEL.areas().isEmpty());
+                    open(!ClassicMenuFlow.restoreRevision(MODEL) && !MODEL.areas().isEmpty());
                     break;
                 case "bounds":
-                    bounds = !bounds;
+                    LegacyPersonal.setBounds(!bounds);
                     LegacyClientEvents.status(bounds ? "boundviz.message.boundary.visualization_2" : "boundviz.message.boundary.visualization");
                     break;
                 case "finish":
@@ -80,10 +103,37 @@ final class LegacyEditorClient {
                 case "saved": case "cancel":
                     recording = busy = false;
                     MODEL.select(null);
-                    if (Minecraft.getMinecraft().currentScreen instanceof LegacyEditorScreen) close();
+                    ClassicEasyAdd.reset();
+                    if (isEditingScreen()) close();
                     break;
                 default: break;
             }
+        }
+    }
+
+    private static boolean isEditingScreen() {
+        net.minecraft.client.gui.GuiScreen screen = Minecraft.getMinecraft().currentScreen;
+        return screen instanceof LegacyEditorScreen || screen instanceof LegacyEasyAddScreen;
+    }
+
+    static void recordingPanel() {
+        if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD) {
+            Minecraft.getMinecraft().displayGuiScreen(new LegacyEasyAddScreen());
+        } else open(false);
+    }
+
+    static void easy(String... args) {
+        try {
+            String next = ClassicEasyAdd.apply(MODEL,args,LegacyClientEvents.player().posY);
+            recording = "record".equals(next);
+            if (recording) recordOutside();
+            else if ("save".equals(next)) save();
+            else if ("cancel".equals(next)) close();
+            else Minecraft.getMinecraft().displayGuiScreen(new LegacyEasyAddScreen());
+        } catch (IllegalArgumentException e) {
+            if (Minecraft.getMinecraft().currentScreen instanceof LegacyEasyAddScreen)
+                ((LegacyEasyAddScreen)Minecraft.getMinecraft().currentScreen).error = e.getMessage();
+            LegacyClientEvents.status(e.getMessage());
         }
     }
 
@@ -102,9 +152,22 @@ final class LegacyEditorClient {
 
     static void recordHere(Entity player) {
         if (!recording || player == null || !java.util.Objects.equals(currentDimension, MODEL.dimension())) return;
-        MODEL.record(player.posX, player.posZ);
-        ClassicEasyAdd.recordHeight(player.posY);
+        if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD) ClassicEasyAdd.recordBlock(MODEL,player.posX,player.posY,player.posZ);
+        else MODEL.record(player.posX, player.posZ);
         LegacyClientEvents.status("easyadd.message.coordinate.record", " " + MODEL.draft().getAsJsonArray("vertices").size());
+    }
+
+    static void recordingHud(int width,int height) {
+        if (!recording && ClassicRecording.operation() == null) return;
+        JsonObject geometry = recording ? MODEL.draft() : ClassicRecording.overlay();
+        String count = LegacyPersonal.tr("commandui.easyadd.record.count").replace("{0}", String.valueOf(geometry.getAsJsonArray("vertices").size()));
+        String hint = LegacyPersonal.tr("commandui.easyadd.record.action_hint").replace("{0}",LegacyClientEvents.keyName());
+        int y = height-70;
+        for (String line : new String[]{count,hint}) {
+            String clipped = LegacyClientEvents.font().trimStringToWidth(line,width-8);
+            LegacyClientEvents.font().drawStringWithShadow(clipped,4,y,0xffffffff);
+            y += 11;
+        }
     }
 
     static void save() {
@@ -119,7 +182,8 @@ final class LegacyEditorClient {
     }
 
     static void render(Entity camera, float partialTicks) {
-        if (camera == null || (!bounds && !recording) || MODEL.dimension() == null) return;
+        JsonObject preview=ClassicMenuFlow.previewAt(MODEL.dimension());
+        if (camera == null || (!bounds && !recording && ClassicRecording.operation()==null && preview==null) || MODEL.dimension()==null) return;
         double x = camera.lastTickPosX + (camera.posX - camera.lastTickPosX) * partialTicks;
         double y = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * partialTicks;
         double z = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * partialTicks;
@@ -132,7 +196,9 @@ final class LegacyEditorClient {
             GL11.glDepthMask(false);
             GL11.glLineWidth(2);
             if (bounds) for (JsonObject area : MODEL.areas()) outline(area, y, false);
+            if (preview!=null) outline(preview,y,true);
             if (recording) outline(MODEL.draft(), y, true);
+            if (ClassicRecording.operation() != null) outline(ClassicRecording.overlay(), y, true);
         } finally {
             GL11.glPopMatrix();
             GL11.glPopAttrib();

@@ -21,9 +21,20 @@ public final class ClassicCanvas {
         void fill(int left, int top, int right, int bottom, int argb);
         void line(int x1, int y1, int x2, int y2, int argb);
         void text(String text, int x, int y, int argb);
+        default void terrain(double west,double north,double scale,int l,int t,int r,int b) {}
     }
 
     private double centerX, centerZ;
+    private boolean showTerrain = true;
+    private areahint.vizedit.geometry.BoundaryTerrainCache terrainCache;
+
+    public void setTerrain(areahint.vizedit.geometry.BoundaryTerrainCache.Reader reader) {
+        terrainCache = new areahint.vizedit.geometry.BoundaryTerrainCache(reader);
+    }
+
+    public int terrainAt(int x,int z) { return terrainCache == null ? 0 : terrainCache.sample(x,z); }
+    public void toggleTerrain() { showTerrain = !showTerrain; }
+    public String terrainToggleKey() { return showTerrain ? "vizedit.ui.grid" : "vizedit.ui.map"; }
     private double scale = 2;
     private int left, top, right, bottom;
     private boolean fitted;
@@ -31,10 +42,29 @@ public final class ClassicCanvas {
     private enum Tool { PEN, BOUNDARY, RECTANGLE, ELLIPSE, ERASER, WAND, PAN }
     private Iterable<? extends JsonElement> visibleAreas = Collections.emptyList();
     private Tool tool = Tool.PEN;
-    private final Deque<String> history = new ArrayDeque<>(), future = new ArrayDeque<>();
+    private static final class Snapshot {
+        final String vertices;
+        final BoundaryBrush.State limits;
+        final Area incomplete;
+        Snapshot(String vertices,BoundaryBrush.State limits,Area incomplete) {
+            this.vertices=vertices; this.limits=limits; this.incomplete=incomplete;
+        }
+    }
+    private final Deque<Snapshot> history = new ArrayDeque<>(), future = new ArrayDeque<>();
+    private BoundaryBrush.State limits = new BoundaryBrush.State();
+    private Area incomplete;
+    private String incompleteReason="";
+    private BoundaryBrush.Stroke boundary;
+    private BoundaryBrush.Result sample;
+    private String parent;
+    private int level=1;
     private String error = "";
     private boolean pressed, removing;
-    private int startX, startY, lastX, lastY, movingPoint = -1;
+    private int startX, startY, lastX, lastY;
+    private final ClassicPen pen = new ClassicPen(this);
+    private int brushWidth = 4;
+    private boolean shift, alt, ctrl;
+    private String target;
     private Path2D.Double stroke;
 
     public ClassicCanvas(double centerX, double centerZ) {
@@ -55,6 +85,7 @@ public final class ClassicCanvas {
             fitted = false;
         }
         painter.fill(left, top, right, bottom, 0xff19232b);
+        if (showTerrain) painter.terrain(worldX(left),worldZ(top),scale,left,top,right,bottom);
         double grid = Math.pow(2, Math.ceil(Math.log(32 / scale) / Math.log(2)));
         double firstX = Math.ceil(worldX(left) / grid) * grid;
         for (int i=0; i <= (right-left)/32+1; i++) {
@@ -75,8 +106,15 @@ public final class ClassicCanvas {
             if (color != null && color.matches("#[a-fA-F0-9]{6}")) rgb = Integer.parseInt(color.substring(1), 16);
             outline(painter, area.getAsJsonArray("vertices"), 0xff000000 | rgb, false);
         }
-        outline(painter, vertices, 0xffffd15b, true);
-        if (pressed && tool != Tool.PAN && tool != Tool.PEN && tool != Tool.WAND) {
+        Area currentShape=shape(vertices);
+        fillDraft(painter,currentShape);
+        if (incomplete==null) outline(painter, vertices, 0xffffd15b, tool != Tool.PEN);
+        else for (double[] e : VizEditGeometry.segments(incomplete)) penSegment(painter,e,0xffffd15b);
+        if (tool == Tool.PEN) drawPen(painter);
+        if (pressed && sample!=null) {
+            for (double[] edge : sample.guides()) clippedLine(painter,screenX(edge[0]),screenY(edge[1]),screenX(edge[2]),screenY(edge[3]),0xff65dae6);
+            for (double[] edge : VizEditGeometry.segments(sample.shape())) clippedLine(painter,screenX(edge[0]),screenY(edge[1]),screenX(edge[2]),screenY(edge[3]),0xffffff77);
+        } else if (pressed && tool != Tool.PAN && tool != Tool.PEN && tool != Tool.WAND) {
             PathIterator lines = footprint().getPathIterator(null, 0.5/scale);
             double[] pos = new double[6];
             double x = 0, z = 0, sx = 0, sz = 0;
@@ -91,6 +129,57 @@ public final class ClassicCanvas {
             }
         }
         painter.text("X " + Math.round(centerX) + "   Z " + Math.round(centerZ), left + 3, top + 3, 0xffe2ecee);
+    }
+
+    private void penSegment(Painter painter,double[] e,int color) {
+        clippedLine(painter,screenX(e[0]),screenY(e[1]),screenX(e[2]),screenY(e[3]),color);
+    }
+
+    // 用奇偶扫描线为正在编辑的草稿填色，尚待连接的多个外环与孔洞都可继续修改。
+    private void fillDraft(Painter painter,Area shape) {
+        if (shape.isEmpty()) return;
+        List<double[]> edges=VizEditGeometry.segments(shape);
+        List<double[]> visible=new ArrayList<>();
+        for (double[] edge : edges) {
+            double x1=screenX(edge[0]), y1=screenY(edge[1]), x2=screenX(edge[2]), y2=screenY(edge[3]);
+            if (y1==y2 || Math.max(y1,y2)<=top || Math.min(y1,y2)>=bottom) continue;
+            visible.add(y1<y2 ? new double[]{x1,y1,x2,y2} : new double[]{x2,y2,x1,y1});
+        }
+        visible.sort(java.util.Comparator.comparingDouble(a -> a[1]));
+        List<double[]> active=new ArrayList<>();
+        List<Double> hits=new ArrayList<>();
+        int next=0;
+        for (int y=top;y<bottom;y+=2) {
+            double scan=y+.5;
+            while (next<visible.size() && visible.get(next)[1]<=scan) active.add(visible.get(next++));
+            active.removeIf(a -> a[3]<=scan);
+            hits.clear();
+            for (double[] a : active) hits.add(a[0]+(scan-a[1])*(a[2]-a[0])/(a[3]-a[1]));
+            Collections.sort(hits);
+            for (int i=1;i<hits.size();i+=2) {
+                int x0=(int)Math.max(left,Math.min(right,hits.get(i-1))), x1=(int)Math.max(left,Math.min(right,hits.get(i)));
+                if (x1>x0) painter.fill(x0,y,x1,Math.min(bottom,y+2),0x397cbaec);
+            }
+        }
+    }
+    private void drawPen(Painter painter) {
+        List<ClassicPenPath.Vertex> stroke = pen.path().flatten(pen.closing(),null);
+        for (int i=1;i<stroke.size();i++) penLine(painter,stroke.get(i-1),stroke.get(i),0xffffff77);
+        for (ClassicPenPath.Anchor anchor : pen.path().anchors()) {
+            penLine(painter,anchor.in,anchor.point,0xff55aeef);
+            penLine(painter,anchor.out,anchor.point,0xff55aeef);
+            marker(painter,anchor.in,1,0xff55aeef);
+            marker(painter,anchor.out,1,0xff55aeef);
+            marker(painter,anchor.point,2,0xffffd15b);
+        }
+    }
+    private void marker(Painter painter, ClassicPenPath.Vertex v, int radius, int color) {
+        int x=(int)Math.round(screenX(v.x)), y=(int)Math.round(screenY(v.z));
+        if (x-radius>=left && x+radius<right && y-radius>=top && y+radius<bottom)
+            painter.fill(x-radius,y-radius,x+radius+1,y+radius+1,color);
+    }
+    private void penLine(Painter painter, ClassicPenPath.Vertex a, ClassicPenPath.Vertex b,int color) {
+        clippedLine(painter,screenX(a.x),screenY(a.z),screenX(b.x),screenY(b.z),color);
     }
 
     private void outline(Painter painter, JsonArray points, int color, boolean handles) {
@@ -189,7 +278,69 @@ public final class ClassicCanvas {
     public String toolKey() { return "vizedit.tool." + tool.name().toLowerCase(java.util.Locale.ROOT); }
     public void nextTool() { pressed=false; tool = Tool.values()[(tool.ordinal()+1)%Tool.values().length]; }
     public String errorKey() { return error; }
-    public void forgetHistory() { history.clear(); future.clear(); pressed=false; error=""; }
+    public void forgetHistory() {
+        history.clear(); future.clear(); pressed=false; pen.cancel(); error="";
+        limits=new BoundaryBrush.State(); sample=null; boundary=null; incomplete=null; incompleteReason="";
+    }
+    public void draftContext(JsonObject draft,String target) {
+        setTarget(target);
+        int nextLevel=draft.get("level").getAsInt();
+        String nextParent=ClassicArea.string(draft,"base-name");
+        if (nextLevel!=level || !java.util.Objects.equals(parent,nextParent)) limits=limits.withoutHardConstraints();
+        level=nextLevel; parent=nextParent;
+    }
+    public void modifiers(boolean shift,boolean alt,boolean ctrl) { this.shift=shift; this.alt=alt; this.ctrl=ctrl; }
+    public int brushWidth() { return brushWidth; }
+    public void brushWidth(int value) { brushWidth=Math.max(1,Math.min(256,value)); }
+    public void setTarget(String name) { target=name; }
+    public boolean pendingPen() { return pen.path().size() > 0; }
+    public String pendingIssue() { return pendingPen() ? "vizedit.pen.unfinished" : incompleteReason; }
+    public void selectPen() { tool = Tool.PEN; }
+    public void finishPen() { pen.finishOpen(); }
+    public void cancelPen() { pen.cancel(); }
+    public void deleteAnchor() { pen.delete(); }
+    void penError(String key) { error = key == null ? "vizedit.error.invalid" : key; }
+    List<double[]> snapEdges() {
+        List<double[]> edges = new ArrayList<>();
+        for (JsonElement element : visibleAreas) {
+            JsonObject area = element.getAsJsonObject();
+            if (!java.util.Objects.equals(target,ClassicArea.string(area,"name"))) appendEdges(edges,area.getAsJsonArray("vertices"));
+        }
+        return edges;
+    }
+    void addInk(JsonArray vertices, Area ink) throws IOException {
+        Area old=shape(vertices);
+        applyShape(vertices,VizEditGeometry.union(old,ink),limits);
+    }
+    private Area shape(JsonArray vertices) {
+        if (incomplete!=null) return new Area(incomplete);
+        if (vertices.size()<3) return new Area();
+        JsonObject holder=new JsonObject();
+        holder.add("vertices",vertices);
+        return ClassicChanges.shape(holder);
+    }
+    private void applyShape(JsonArray vertices,Area next,BoundaryBrush.State nextLimits) {
+        Area previous=shape(vertices);
+        if (next.equals(previous) && limits.same(nextLimits)) return;
+        // 文件格式仅支持单环，画笔中途的孔洞与分离区域先保存在工作区，连接后再生成可提交的顶点。
+        VizEditGeometry.Validation result = VizEditGeometry.validate(next);
+        String key=result.valid() ? "" : result.errorKey();
+        if (!next.isEmpty() && !result.valid() && !key.endsWith("holes") && !key.endsWith("disconnected"))
+            throw new IllegalArgumentException(key);
+        JsonArray ring=new JsonArray();
+        if (result.valid()) for (ClassicPenPath.Vertex v : result.vertices()) {
+            JsonObject point=new JsonObject(); point.addProperty("x",v.x); point.addProperty("z",v.z); ring.add(point);
+        }
+        remember(vertices.toString());
+        incomplete = !result.valid() && !next.isEmpty() ? new Area(next) : null;
+        incompleteReason = incomplete == null ? "" : key;
+        replace(vertices,ring); limits=nextLimits;
+    }
+    private void remember(String before) {
+        if (history.size()==64) history.removeLast();
+        history.push(new Snapshot(before,limits,incomplete));
+        future.clear();
+    }
 
     public void press(JsonArray vertices, int px, int py, boolean remove) {
         error="";
@@ -200,20 +351,33 @@ public final class ClassicCanvas {
         startY=lastY=py;
         stroke = new Path2D.Double();
         stroke.moveTo(worldX(px),worldZ(py));
-        movingPoint=-1;
         if (tool == Tool.PEN && !remove) {
-            double distance=7;
-            for (int i=0; i<vertices.size(); i++) {
-                JsonObject p=vertices.get(i).getAsJsonObject();
-                double d=Math.hypot(screenX(p.get("x").getAsDouble())-px,screenY(p.get("z").getAsDouble())-py);
-                if (d < distance) { movingPoint=i; distance=d; }
+            pen.press(vertices,new ClassicPenPath.Vertex(worldX(px),worldZ(py)),6/scale,shift,alt,ctrl);
+        } else if (tool==Tool.BOUNDARY && !remove) {
+            JsonObject data=new JsonObject(); data.add("vertices",vertices);
+            Area existing=shape(vertices), parentShape=null;
+            List<Area> peers=new ArrayList<>();
+            for (JsonElement entry : visibleAreas) {
+                JsonObject area=entry.getAsJsonObject();
+                String name=ClassicArea.string(area,"name");
+                if (name!=null && name.equals(parent)) parentShape=ClassicChanges.shape(area);
+                if (!java.util.Objects.equals(name,target) && area.has("level") && area.get("level").getAsInt()==level) peers.add(ClassicChanges.shape(area));
             }
+            boundary=new BoundaryBrush.Stroke(existing,parentShape,peers,limits,terrainCache==null ? null : this::terrainAt,brushWidth);
+            boundarySample(px,py);
         }
+    }
+
+    private void boundarySample(int x,int y) {
+        try { sample=boundary.paint(new ClassicPenPath.Vertex(worldX(x),worldZ(y))); }
+        catch (IllegalArgumentException invalid) { error=invalid.getMessage(); pressed=false; boundary=null; sample=null; }
     }
 
     public void drag(int px,int py) {
         if (!pressed || px == lastX && py == lastY) return;
-        if (tool == Tool.PAN) pan(px-lastX,py-lastY);
+        if (tool == Tool.PEN && !removing) pen.drag(new ClassicPenPath.Vertex(worldX(px),worldZ(py)),shift,alt);
+        else if (tool == Tool.PAN) pan(px-lastX,py-lastY);
+        else if (tool==Tool.BOUNDARY && boundary!=null) boundarySample(px,py);
         else if (tool == Tool.BOUNDARY || tool == Tool.ERASER) stroke.lineTo(worldX(px),worldZ(py));
         lastX=px;
         lastY=py;
@@ -223,50 +387,57 @@ public final class ClassicCanvas {
         if (!pressed) return;
         drag(px,py);
         pressed=false;
+        if (boundary!=null && sample!=null) {
+            try {
+                Area optimized=VizEditGeometry.optimize(sample.shape(),shape(vertices),sample.state().forbidden());
+                applyShape(vertices,optimized,sample.state());
+            } catch (IllegalArgumentException rejected) { error=rejected.getMessage(); }
+            boundary=null; sample=null; return;
+        }
         if (tool == Tool.PAN) return;
         String before=vertices.toString();
         if (tool == Tool.PEN) {
-            if (movingPoint < 0 || removing) click(vertices,px,py,removing);
-            else if (px != startX || py != startY) {
-                JsonObject p=vertices.get(movingPoint).getAsJsonObject();
-                p.addProperty("x",Math.rint(worldX(px)*10)/10);
-                p.addProperty("z",Math.rint(worldZ(py)*10)/10);
-            }
+            if (removing) {
+                if (pen.active()) pen.delete(); else click(vertices,px,py,true);
+            } else { pen.release(); return; }
         } else {
             try {
-                JsonObject draft = new JsonObject();
-                draft.add("vertices",vertices);
-                Area result = vertices.size() >= 3 ? ClassicChanges.shape(draft) : new Area();
+                Area previous=shape(vertices);
+                Area result=new Area(previous);
                 Area change = tool == Tool.WAND ? enclosedFace(vertices,px,py) : new Area(footprint());
-                if (change == null) { error="vizedit.client.no_closed_region"; return; }
+                if (change == null || change.isEmpty()) { if (tool==Tool.WAND) error="vizedit.client.no_closed_region"; return; }
                 if (tool == Tool.ERASER || removing) result.subtract(change);
                 else result.add(change);
-                replace(vertices, contour(result));
-            } catch (IOException invalid) {
+                applyShape(vertices,VizEditGeometry.optimize(result,previous,limits.forbidden()),limits);
+                return;
+            } catch (IllegalArgumentException invalid) {
                 error=invalid.getMessage();
                 return;
             }
         }
         if (!before.equals(vertices.toString())) {
             // 一次拖动产生一条历史记录，超出最近的操作数后丢弃最旧的一条。
-            if (history.size()==64) history.removeLast();
-            history.push(before);
-            future.clear();
+            remember(before);
         }
     }
 
     private Shape footprint() {
         double x=worldX(startX), z=worldZ(startY), dx=worldX(lastX)-x, dz=worldZ(lastY)-z;
+        if (shift && (tool==Tool.RECTANGLE || tool==Tool.ELLIPSE)) {
+            double size = Math.max(Math.abs(dx),Math.abs(dz));
+            dx = Math.copySign(size,dx); dz = Math.copySign(size,dz);
+        }
         if (tool == Tool.RECTANGLE) return new Rectangle2D.Double(Math.min(x,x+dx), Math.min(z,z+dz), Math.abs(dx),Math.abs(dz));
         if (tool == Tool.ELLIPSE) return new Ellipse2D.Double(Math.min(x,x+dx), Math.min(z,z+dz), Math.abs(dx),Math.abs(dz));
-        if (stroke.getBounds2D().getWidth()==0 && stroke.getBounds2D().getHeight()==0) return new Ellipse2D.Double(x-2,z-2,4,4);
-        return new BasicStroke(4,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND).createStrokedShape(stroke);
+        if (stroke.getBounds2D().getWidth()==0 && stroke.getBounds2D().getHeight()==0)
+            return new Ellipse2D.Double(x-brushWidth/2.0,z-brushWidth/2.0,brushWidth,brushWidth);
+        return new BasicStroke(brushWidth,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND).createStrokedShape(stroke);
     }
 
     private Area enclosedFace(JsonArray draft, int px, int py) {
         List<double[]> segments = new ArrayList<>();
         for (JsonElement entry : visibleAreas) appendEdges(segments,entry.getAsJsonObject().getAsJsonArray("vertices"));
-        appendEdges(segments,draft);
+        if (incomplete!=null) segments.addAll(VizEditGeometry.segments(incomplete)); else appendEdges(segments,draft);
         return ClassicFenceFaces.faceAt(segments,Math.floor(worldX(px))+0.5,Math.floor(worldZ(py))+0.5);
     }
 
@@ -307,18 +478,53 @@ public final class ClassicCanvas {
         return p.get("x").getAsDouble()==x && p.get("z").getAsDouble()==z;
     }
 
+    private static JsonArray points(Area shape,Area forbidden) {
+        JsonArray points=new JsonArray();
+        if (shape.isEmpty()) return points;
+        for (ClassicPenPath.Vertex v : VizEditGeometry.prepareForSave(shape,forbidden)) ClassicEditor.appendVertex(points,v.x,v.z);
+        return points;
+    }
+    public boolean prepare(JsonArray vertices) {
+        error=pendingIssue();
+        if (!error.isEmpty()) return false;
+        try {
+            ClassicPolygon.validate(vertices);
+            JsonArray ring=points(shape(vertices),null);
+            if (!ring.equals(vertices)) { remember(vertices.toString()); replace(vertices,ring); }
+            return true;
+        } catch (IOException | IllegalArgumentException invalid) { error=invalid.getMessage(); return false; }
+    }
+
+    /** 安全简化遵循同一格偏移、旧边和笔画禁区规则，成功的修改可以撤销。 */
+    public void simplify(JsonArray vertices) {
+        if (vertices.size()<3) return;
+        JsonObject data=new JsonObject(); data.add("vertices",vertices);
+        try {
+            JsonArray next=points(ClassicChanges.shape(data),limits.forbidden());
+            if (!next.equals(vertices)) { remember(vertices.toString()); replace(vertices,next); }
+        } catch (IllegalArgumentException rejected) { error=rejected.getMessage(); }
+    }
+
     public void undo(JsonArray vertices) {
+        if (tool == Tool.PEN && pen.active()) { pen.undo(); return; }
         if (history.isEmpty()) return;
-        future.push(vertices.toString());
-        replace(vertices,new JsonParser().parse(history.pop()).getAsJsonArray());
+        future.push(new Snapshot(vertices.toString(),limits,incomplete));
+        restore(vertices,history.pop());
     }
 
     public void redo(JsonArray vertices) {
+        if (tool == Tool.PEN && pen.active()) { pen.redo(); return; }
         if (future.isEmpty()) return;
-        history.push(vertices.toString());
-        replace(vertices,new JsonParser().parse(future.pop()).getAsJsonArray());
+        history.push(new Snapshot(vertices.toString(),limits,incomplete));
+        restore(vertices,future.pop());
     }
 
+    private void restore(JsonArray vertices,Snapshot saved) {
+        replace(vertices,new JsonParser().parse(saved.vertices).getAsJsonArray());
+        limits=saved.limits;
+        incomplete=saved.incomplete;
+        incompleteReason=incomplete==null ? "" : VizEditGeometry.validate(incomplete).errorKey();
+    }
     private static void replace(JsonArray vertices,JsonArray source) {
         for (Iterator<JsonElement> it=vertices.iterator();it.hasNext();) { it.next(); it.remove(); }
         vertices.addAll(source);

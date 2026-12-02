@@ -7,7 +7,7 @@ import java.util.*;
 public final class ClassicMenu {
     private static final List<String> PERSONAL = Arrays.asList("help","on","off","debug","easyadd","editviz","boundviz",
             "tcp","udp","settp","frequency","hintrender","titlestyle","titlesize","replacesubtitlesize","replacebutton",
-            "replacesoundevent","soundlevel","language","serverlanguage","reload","add");
+            "replacesoundevent","soundlevel","language","serverlanguage","reload","add","addarea","description");
     private ClassicMenu() {}
 
     public static List<String> commands(String filter) {
@@ -20,7 +20,8 @@ public final class ClassicMenu {
     public static String label(String command) {
         if ("approval".equals(command)) return "approval.ui.requests";
         if ("editviz".equals(command)) return "vizedit.ui.title";
-        return "help.command." + command;
+        if ("description".equals(command)) return "key.areahint.description.query";
+        return "commandui." + command + ".title";
     }
     public static List<String> options(String command, ClassicEditor editor) {
         if (!commands("").contains(command)) return Collections.emptyList();
@@ -31,13 +32,15 @@ public final class ClassicMenu {
             case "settp": add(result,root,"tp","teleport","minecraft:tp","minecraft:teleport"); break;
             case "debug": add(result,root,"on","off"); break;
             case "titlestyle": add(result,root,"select simple","select mixed","select full"); break;
-            case "titlesize": case "replacesubtitlesize":
+            case "replacesubtitlesize": result.add(root+" select auto");
+            case "titlesize":
                 add(result,root,"select extra_small","select small","select medium_small","select medium","select medium_large",
                         "select large","select extra_large","select <scale>"); break;
             case "hintrender": add(result,root,"cpu","opengl"); break;
             case "soundlevel": add(result,root,"0","0.5","1","<volume>"); break;
-            case "frequency": add(result,root,"1","5","10","20","60"); break;
+            case "frequency": add(result,root,"1","5","10","20","60","<frequency>"); break;
             case "language": case "serverlanguage":
+                if ("language".equals(command)) result.add(root+" select auto");
                 for (String code : Arrays.asList("de_de","en_pt","en_us","es_es","fr_fr","ja_jp","ko_kr","ru_ru","zh_cn","zh_cn_neko","zh_tw"))
                     result.add(root + ("language".equals(command) ? " select " : " ") + code);
                 break;

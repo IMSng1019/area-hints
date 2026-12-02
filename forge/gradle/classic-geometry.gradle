@@ -1,0 +1,45 @@
+// 共用主版本的几何算法；仅展开这些纯 Java 类使用的 record、集合工厂与箭头 switch。
+ext.classicGeometrySource = { String line ->
+    def record = line =~ /^(\s*)(public|private) record (\w+)\(([^)]+)\) \{(.*)$/
+    if (record.matches()) {
+        def indent = record.group(1), scope = record.group(2), type = record.group(3)
+        def params = record.group(4), tail = record.group(5)
+        def fields = params.split(', ').collect { it.split(' ') }
+        def src = ["${indent}${scope} static final class ${type} {"]
+        fields.each { f -> src << "${indent}    final ${f[0]} ${f[1]};" }
+        src << "${indent}    ${type}(${params}) {"
+        fields.each { f ->
+            def name = f[1]
+            // Map 中的接缝端点与主版 Point 紧凑构造器一样，把负零归一成正零。
+            def value = type == 'Point' ? "(${name} == 0 ? 0 : ${name})" : name
+            src << "${indent}        this.${name} = ${value};"
+        }
+        src << "${indent}    }"
+        fields.each { f -> src << "${indent}    public ${f[0]} ${f[1]}() { return ${f[1]}; }" }
+        if (type in ['Point','Edge']) {
+            src << "${indent}    @Override public int hashCode() { return java.util.Objects.hash(${fields.collect { it[1] }.join(', ')}); }"
+            src << "${indent}    @Override public boolean equals(Object obj) {"
+            src << "${indent}        if (!(obj instanceof ${type})) return false;"
+            src << "${indent}        ${type} other = (${type}) obj;"
+            def same = fields.collect { f ->
+                f[0] == 'Point' ? "${f[1]}.equals(other.${f[1]})" : "${f[1]} == other.${f[1]}"
+            }.join(' && ')
+            src << "${indent}        return ${same};"
+            src << "${indent}    }"
+        }
+        if (tail.trim()) src << indent + tail.trim()
+        return src.join('\n')
+    }
+    if (line.trim().startsWith('Point { if (x == 0)')) return ''
+    def oldCase = line =~ /^(\s*case PathIterator\.SEG_\w+) -> \{ (.*) \}$/
+    if (oldCase.matches()) return oldCase.group(1) + ': ' + oldCase.group(2) + ' break;'
+    return line.replace('package areahint.vizedit.geometry;', 'package areahint.classic;')
+            .replace('import areahint.data.AreaData.Vertex;', 'import areahint.classic.ClassicPenPath.Vertex;')
+            .replace('for (var group : horizontal.entrySet())', 'for (Map.Entry<Double, List<Edge>> group : horizontal.entrySet())')
+            .replace('for (var entry : state.memories.entrySet())', 'for (Map.Entry<Edge,Double> entry : state.memories.entrySet())')
+            .replace('default -> throw', 'default: throw')
+            .replace('List.of()', 'java.util.Collections.emptyList()').replace('List.of(', 'java.util.Arrays.asList(')
+            .replace('List.copyOf(', 'java.util.Collections.unmodifiableList(')
+            .replace('edges.toArray(Edge[]::new)', 'edges.toArray(new Edge[0])')
+            .replace('FenceFaces.faceAt(', 'ClassicFenceFaces.faceAt(')
+}

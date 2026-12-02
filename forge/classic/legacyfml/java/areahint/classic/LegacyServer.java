@@ -26,6 +26,7 @@ final class LegacyServer {
     private String defaultMode;
     private final LegacyEditing editing = new LegacyEditing();
     private ClassicAreas areas;
+    private ClassicAreaLog activity;
     private File configDir;
     private String worldName;
     private final boolean supportsSpectator;
@@ -58,6 +59,7 @@ final class LegacyServer {
             areas.reload();
         }
         areas.setSpectatorFallback(supportsSpectator ? null : defaultMode);
+        if (activity == null) activity = new ClassicAreaLog(configDir.toPath().toAbsolutePath().getParent().resolve("areas-hint"),true);
         lastTitles.clear();
         lastModes.clear();
         lastDimensions.clear();
@@ -65,6 +67,8 @@ final class LegacyServer {
     }
 
     void stop() {
+        if (activity != null) activity.close();
+        activity = null;
         ClassicIntegrations.stop();
         lastModes.clear();
         lastDimensions.clear();
@@ -74,6 +78,7 @@ final class LegacyServer {
     }
 
     void logout(EntityPlayerMP player) {
+        if (activity != null) activity.leave(player.getUniqueID());
         if (areas != null) ClassicCommands.logout(areas,player.getUniqueID());
         lastModes.remove(player.getUniqueID());
         lastDimensions.remove(player.getUniqueID());
@@ -86,6 +91,7 @@ final class LegacyServer {
         UUID id = player.getUniqueID();
         if (areas == null || player.ticksExisted % 5 != 0) return;
         String dimension = ClassicAreas.dimension(player.dimension);
+        if (activity != null) activity.sample(areas,id,player.getGameProfile().getName(),dimension,player.posX,player.posY,player.posZ);
         if (!Integer.valueOf(player.dimension).equals(lastDimensions.put(id,player.dimension))) {
             try {
                 if (areas.registerDimension(dimension)) LegacyForge.reply(player,"","/areahint firstdimname <name>");
@@ -133,16 +139,35 @@ final class LegacyServer {
         return text.substring(0, end);
     }
 
+    private boolean permitted(ICommandSender sender,String command) {
+        int permission = ClassicCompletions.level(command);
+        String node = ClassicCompletions.node(command);
+        boolean allowed = permission==0 || LegacyForge.hasLevel(sender,permission);
+        return sender instanceof EntityPlayerMP ? ClassicIntegrations.permission(((EntityPlayerMP)sender).getUniqueID(),node,allowed) : allowed;
+    }
+
+    java.util.List<String> complete(ICommandSender sender,String[] args) {
+        String dim = sender instanceof EntityPlayerMP ? ClassicAreas.dimension(((EntityPlayerMP)sender).dimension) : ClassicAreas.dimension(0);
+        return ClassicCompletions.suggest(areas,dim,args,command -> permitted(sender,command));
+    }
+
+    boolean chat(EntityPlayerMP player,String message) {
+        try {
+            String[] args = ClassicCommands.chatInput(areas,ClassicAreas.dimension(player.dimension),player.getUniqueID(),message);
+            if (args == null) return false;
+            if (args.length == 0) LegacyForge.reply(player,"command.prompt.altitude_2","");
+            else {
+                command(player,args);
+                if ("sethigh".equals(args[0]) && "custom".equals(args[1])) command(player,new String[]{"sethigh","confirm"});
+            }
+        } catch (IOException invalid) { LegacyMessages.error(player,invalid); }
+        return true;
+    }
+
     void command(ICommandSender sender, String[] args) {
         String command = args.length == 0 ? "help" : args[0];
-        int permission = "serverlanguage".equals(command) ? 4 :
-                ("add".equals(command) || "debug".equals(command) || "dimensionalityname".equals(command) || "dimensionalitycolor".equals(command)
-                || "replaceareagamemode".equals(command) ? 2 : 0);
-        String node = "tcp".equals(command) || "udp".equals(command) ? "teleport" : "addarea".equals(command) ? "easyadd" : "editviz".equals(command) ? "vizedit" : command;
-        boolean allowed = permission==0 || LegacyForge.hasLevel(sender,permission);
-        if (sender instanceof EntityPlayerMP) allowed = ClassicIntegrations.permission(((EntityPlayerMP)sender).getUniqueID(), node, allowed);
-        if (!allowed) {
-            LegacyForge.reply(sender, "commands.generic.permission", "");
+        if (!permitted(sender,command)) {
+            LegacyForge.reply(sender, "vizedit.error.denied", "");
             return;
         }
         try {
@@ -158,8 +183,14 @@ final class LegacyServer {
                     EntityPlayerMP player = (EntityPlayerMP)sender;
                     LegacyChannel.send(player,"menu\n"+ClassicAreas.dimension(player.dimension)+"\n\n");
                 } else {
-                    for (String entry : ClassicMenu.commands("")) LegacyForge.reply(sender,"","/areahint " + entry);
+                    for (String entry : ClassicMenu.commands("")) {
+                        if (permitted(sender,entry)) LegacyForge.reply(sender,ClassicMenu.label(entry),"");
+                    }
                 }
+            } else if ("add".equals(command) && args.length > 1 && !(sender instanceof EntityPlayerMP) && areas != null) {
+                String json = String.join(" ",Arrays.copyOfRange(args,1,args.length));
+                String name = areas.submitAdd(ClassicAreas.dimension(0),json,null,"Server",true);
+                LegacyForge.reply(sender,"command.success.area.add"," " + name);
             } else if (!(sender instanceof EntityPlayerMP)) {
                 LegacyForge.reply(sender, "command.error.general_10", "");
             } else {
@@ -167,7 +198,7 @@ final class LegacyServer {
             }
         } catch (IOException e) {
             LOG.warn("域名命令执行失败", e);
-            LegacyForge.reply(sender, "command.error.general_2", " " + e.getMessage());
+            LegacyMessages.error(sender,e);
         }
     }
 
@@ -184,7 +215,10 @@ final class LegacyServer {
                 clear(player);
                 LegacyForge.reply(player, "command.message.general_27", "");
             }
-            if (areas != null && LegacyPeers.connected(LegacyChannel.connection(player))) LegacyEditing.policy(player,areas);
+            if (areas != null && LegacyPeers.connected(LegacyChannel.connection(player))) {
+                LegacyChannel.send(player,"enabled\n"+ClassicAreas.dimension(player.dimension)+"\n\n"+"on".equals(command));
+                LegacyEditing.policy(player,areas);
+            }
             return;
         }
         if (areas == null) {
@@ -192,8 +226,19 @@ final class LegacyServer {
             return;
         }
         String dimension = ClassicAreas.dimension(player.dimension);
+        String review=ClassicMenuServer.reviewPage(args);
+        if (review!=null && LegacyPeers.connected(LegacyChannel.connection(player))) {
+            LegacyChannel.send(player,"menu_text\n"+dimension+"\n\n"+review);
+            return;
+        }
         if (ClassicCommands.execute(areas, dimension, id, player.getGameProfile().getName(), LegacyForge.isOperator(player),
-                args, message -> LegacyForge.reply(player,"",message))) return;
+                args, message -> LegacyForge.reply(player,"",message))) {
+            if (LegacyPeers.connected(LegacyChannel.connection(player))) {
+                JsonObject form=ClassicMenuServer.descriptionForm(areas,dimension,id,args);
+                if (form!=null) LegacyChannel.send(player,"menu_text\n"+dimension+"\n\n"+form);
+            }
+            return;
+        }
         if ("tcp".equals(command) || "udp".equals(command)) {
             if (args.length == 1) {
                 for (JsonElement area : new JsonParser().parse(areas.snapshot(dimension)).getAsJsonArray())
@@ -240,7 +285,8 @@ final class LegacyServer {
         } else if ("add".equals(command) && args.length > 1) {
             String json = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
             String name = areas.submitAdd(dimension,json,id,player.getGameProfile().getName(),LegacyForge.isOperator(player));
-            LegacyForge.reply(player, "", name);
+            boolean approval = ClassicServerSettings.isSubmitApproval() && !LegacyForge.isOperator(player);
+            LegacyForge.reply(player, approval ? "approval.message.submitted" : "command.success.area.add", " " + name);
         } else if (!editing.command(areas, player, args)) {
             LegacyForge.reply(player, "", USAGE);
         }
@@ -248,9 +294,9 @@ final class LegacyServer {
 
     static void description(ClassicAreas areas,String dimension,EntityPlayerMP player) {
         String area = areas.areaNameAt(dimension,player.posX,player.posY,player.posZ);
-        String target = area == null ? dimension : area;
+        String target = areas.bookTitle(dimension,area);
         try {
-            String body = areas.description(dimension,target,area == null);
+            String body = areas.description(dimension,area,area == null);
             JsonObject book = new JsonObject();
             book.addProperty("title",target);
             book.addProperty("body",body == null ? "" : body);

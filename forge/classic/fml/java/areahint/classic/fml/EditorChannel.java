@@ -23,7 +23,7 @@ final class EditorChannel {
     static final String SYNC = "sync", SAVE = "save", SAVED = "saved", ERROR = "error";
     private static final int CHUNK = 24000;
     private static final int MAX = 8 * 1024 * 1024;
-    private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
+    static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation("areas_hint", "editor"), () -> "1", EditorChannel::compatible, EditorChannel::compatible);
     private final Map<UUID, Assembly> uploads = new HashMap<>();
     private final ClassicForgeMod mod;
@@ -41,12 +41,13 @@ final class EditorChannel {
         NetworkEvent.Context ctx = context.get();
         if (ctx.getDirection() == NetworkDirection.PLAY_TO_SERVER) {
             ServerPlayerEntity player = ctx.getSender();
-            if (player != null && (SAVE.equals(packet.action) || SYNC.equals(packet.action)
-                    || "record".equals(packet.action) || "book".equals(packet.action) || "frequency".equals(packet.action))) {
+            if (player != null && (SAVE.equals(packet.action) || "easy_save".equals(packet.action) || SYNC.equals(packet.action)
+                    || "record".equals(packet.action) || "book".equals(packet.action) || "frequency".equals(packet.action)
+                    || "menu".equals(packet.action))) {
                 ctx.enqueueWork(() -> receive(player, packet));
             }
         } else if (ctx.getDirection() == NetworkDirection.PLAY_TO_CLIENT) {
-            ctx.enqueueWork(() -> ClientEditor.receive(packet));
+            ctx.enqueueWork(() -> ClientEditor.receive(ctx.getNetworkManager(),packet));
         }
         ctx.setPacketHandled(true);
     }
@@ -75,7 +76,10 @@ final class EditorChannel {
         Assembly assembly = uploads.computeIfAbsent(id, ignored -> new Assembly());
         String request = assembly.read(part);
         if (!assembly.pending()) uploads.remove(id);
-        if (request != null) mod.save(player, part.dimension, request);
+        if (request != null) {
+            if ("menu".equals(part.action)) mod.menu(player,part.dimension,request);
+            else mod.save(player,part.dimension,request,"easy_save".equals(part.action));
+        }
     }
 
     void logout(UUID id) { uploads.remove(id); }

@@ -9,6 +9,25 @@ import org.lwjgl.opengl.GL11;
 
 /** 当前版本的玩家坐标、窗口缩放与相机变换。 */
 final class ClientPlatform {
+    static boolean peer(Minecraft mc) {
+        if (mc.getConnection()==null) return false;
+        if (mc.isIntegratedServerRunning()) return true;
+        // Forge 28 未公开远端通道查询；由当前登录连接实际收到的模组命令树判断。
+        com.mojang.brigadier.tree.CommandNode<?> root=mc.getConnection().func_195515_i().getRoot().getChild("areahint");
+        return root!=null && root.getChild("boundviz")!=null && root.getChild("titlestyle")!=null
+                && net.minecraftforge.fml.network.NetworkHooks.getConnectionType(mc.getConnection()::getNetworkManager)==net.minecraftforge.fml.network.ConnectionType.MODDED;
+    }
+    static void hudText(net.minecraftforge.client.event.RenderGameOverlayEvent.Post event,String value,float x,float y,float scale,int color) {
+        GL11.glPushMatrix();
+        try {
+            GL11.glTranslatef(x,y,0);
+            GL11.glScalef(scale,scale,1);
+            Minecraft.getInstance().fontRenderer.drawStringWithShadow(value,0,0,color);
+        } finally { GL11.glPopMatrix(); }
+    }
+    static void hudBox(net.minecraftforge.client.event.RenderGameOverlayEvent.Post event,float x,float y,float w,float h,int color) {
+        net.minecraft.client.gui.AbstractGui.fill(Math.round(x),Math.round(y),Math.round(x+w),Math.round(y+h),color);
+    }
     static void mapText(net.minecraftforge.client.event.GuiScreenEvent.DrawScreenEvent.Post event,String text,int x,int y,int color) {
         Minecraft.getInstance().fontRenderer.drawStringWithShadow(text,x,y,color);
     }

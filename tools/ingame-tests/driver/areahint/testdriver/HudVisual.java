@@ -60,8 +60,8 @@ public final class HudVisual {
                 "field_1772", "f_91062_", "field_71466_p");
         result.addProperty("fontHeight", (Number) Reflect.field(font, "fontHeight", "lineHeight", "FONT_HEIGHT",
                 "field_2000", "f_92710_", "field_78288_b"));
-        if (classicCpu) {
-            // 经典 CPU 使用系统 SansSerif 粗体，按字体自身的墨迹边界核对字号及顶部留白。
+        if (classicCpu && usesSystemFont()) {
+            // 旧构建的 CPU 后端使用系统字体，新构建和主版均按游戏字体取样。
             Font physical = new Font(Font.SANS_SERIF, Font.BOLD, 32);
             FontRenderContext context = new FontRenderContext(null, true, true);
             result.addProperty("advance", Math.ceil(physical.getStringBounds("H", context).getWidth()) / 4.0);
@@ -81,6 +81,13 @@ public final class HudVisual {
         return result;
     }
 
+    private static boolean usesSystemFont() {
+        try {
+            Class.forName("areahint.classic.ClassicCpuTitle",false,HudVisual.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException nativeFont) { return false; }
+    }
+
     private static long remaining() throws ReflectiveOperationException {
         // 这个时钟只确定切换是否赶在旧动画自然结束之前，可见性仍以截图为准。
         try {
@@ -94,7 +101,8 @@ public final class HudVisual {
         } catch (ClassNotFoundException classic) {
             Class<?> owner = Reflect.type("areahint.classic.LegacyPersonal", "areahint.classic.fml.ClientPresentation");
             long since = (System.nanoTime() - ((Number) Reflect.field(owner, "started")).longValue()) / 1_000_000;
-            return Math.max(0, (owner.getSimpleName().equals("LegacyPersonal") ? 4250 : 3500) - since);
+            long duration=usesSystemFont() ? (owner.getSimpleName().equals("LegacyPersonal") ? 4250 : 3500) : 3800;
+            return Math.max(0,duration-since);
         }
     }
 

@@ -53,6 +53,9 @@ public final class ClassicClientSettings {
         file = gameDir.toPath().resolve("areas-hint/config.json");
         JsonObject json = read();
         current = GSON.fromJson(json, ConfigData.class).copy();
+        ClassicLanguage.initClient(gameDir);
+        ClassicClientLog.init(gameDir);
+        if (Files.notExists(file)) save(current);
     }
 
     private static JsonObject read() throws IOException {
@@ -66,16 +69,76 @@ public final class ClassicClientSettings {
     }
 
     public static ConfigData get() { return current; }
+
+    public static void followLanguage(String gameLocale) {
+        if (current.isLanguageLocked() || gameLocale==null) return;
+        String locale=gameLocale.toLowerCase(Locale.ROOT);
+        if (!ClassicLanguage.clientLocales().contains(locale)) locale="en_us";
+        if (locale.equals(current.getLanguage())) return;
+        ConfigData next=current.copy();
+        next.setLanguage(locale);
+        try { save(next); }
+        catch (IOException e) { ClassicIntegrations.LOG.warning("更新客户端语言失败："+e); }
+    }
+
+    public static String translate(String key) {
+        String value=ClassicLanguage.client(current.getLanguage(),key);
+        return value!=null ? value : ClassicLanguage.client("en_us",key);
+    }
+
+    public static void enabled(boolean value) throws IOException {
+        if (current.isEnabled()==value) return;
+        ConfigData next=current.copy();
+        next.setEnabled(value);
+        save(next);
+    }
+
+    public static void bounds(boolean value) throws IOException {
+        if (current.isBoundVizEnabled()==value) return;
+        ConfigData next=current.copy();
+        next.setBoundVizEnabled(value);
+        save(next);
+    }
+
+    public static void recordKey(int value) throws IOException {
+        if (current.getRecordKey()==value) return;
+        ConfigData next=current.copy();
+        next.setRecordKey(value);
+        save(next);
+    }
     public static boolean supports(String command) { return FIELDS.containsKey(command); }
 
     public static String apply(String[] args) throws IOException {
         String cmd = args[0], field = FIELDS.get(cmd);
         if (field == null) throw new IllegalArgumentException(cmd);
         if (args.length == 1 || "cancel".equals(args[1])) return GSON.toJsonTree(current).getAsJsonObject().get(field).getAsString();
+        JsonObject data = read();
+        update(data,args);
+        persist(data);
+        return GSON.toJsonTree(current).getAsJsonObject().get(field).getAsString();
+    }
+
+    /** 配置窗口先在独立副本中校验，按“完成”后才更新文件和运行状态。 */
+    public static ConfigData change(ConfigData draft,String[] args) {
+        JsonObject values = GSON.toJsonTree(draft).getAsJsonObject();
+        update(values,args);
+        return GSON.fromJson(values,ConfigData.class).copy();
+    }
+
+    public static void save(ConfigData draft) throws IOException {
+        JsonObject data = read();
+        for (Map.Entry<String,JsonElement> entry : GSON.toJsonTree(draft.copy()).getAsJsonObject().entrySet())
+            data.add(entry.getKey(),entry.getValue());
+        data.remove("subtitleSize");
+        persist(data);
+    }
+
+    private static void update(JsonObject data,String[] args) {
+        String cmd = args[0], field = FIELDS.get(cmd);
+        if (field == null || args.length<2) throw new IllegalArgumentException(cmd);
         int index = "select".equals(args[1]) || "set".equals(args[1]) ? 2 : 1;
         if (index >= args.length) throw new IllegalArgumentException(cmd);
         String value = args[index].trim().toLowerCase(Locale.ROOT);
-        JsonObject data = read();
         switch (cmd) {
             case "frequency": data.addProperty(field, number(value,1,60)); break;
             case "soundlevel": data.addProperty(field, number(value,0,1)); break;
@@ -100,14 +163,12 @@ public final class ClassicClientSettings {
             case "language":
                 if ("auto".equals(value)) data.addProperty("languageLocked",false);
                 else {
-                    if (!value.matches("en_us|en_pt|de_de|es_es|fr_fr|ja_jp|ko_kr|ru_ru|zh_cn|zh_tw|zh_cn_neko")) throw new IllegalArgumentException(value);
+                    if (!ClassicLanguage.clientLocales().contains(value)) throw new IllegalArgumentException(value);
                     data.addProperty(field,value); data.addProperty("languageLocked",true);
                 }
                 break;
             default: throw new IllegalArgumentException(cmd);
         }
-        persist(data);
-        return GSON.toJsonTree(current).getAsJsonObject().get(field).getAsString();
     }
 
     private static double number(String text, double min, double max) {
@@ -131,29 +192,11 @@ public final class ClassicClientSettings {
     public static float scale(boolean subtitle) {
         String size = subtitle ? current.getSubtitleSize() : current.getTitleSize();
         if (!"auto".equals(size)) return ConfigData.getSizeScale(size);
+        Float custom = ConfigData.getCustomSizeScale(current.getTitleSize());
+        if (custom != null) return Math.max(ConfigData.CUSTOM_SIZE_MIN,custom*.8f);
         float title = ConfigData.getSizeScale(current.getTitleSize());
         for (float preset : new float[]{3,2.5f,2,1.5f,1.2f,1,.8f}) if (preset < title) return preset;
-        return Math.max(.1f,title*.8f);
+        return .8f;
     }
 
-    public static String title(String original, String name, List<JsonObject> areas) {
-        if (name == null || "mixed".equals(current.getTitleStyle())) return original;
-        Map<String,JsonObject> index = new HashMap<>();
-        for (JsonObject area : areas) index.put(ClassicArea.string(area,"name"), area);
-        JsonObject area = index.get(name);
-        LinkedList<String> path = new LinkedList<>();
-        Set<String> seen = new HashSet<>();
-        if (area == null) return original;
-        String surface = ClassicArea.string(area,"surfacename");
-        path.add(ClassicArea.colored(surface == null ? name : surface,ClassicArea.string(area,"color")));
-        if ("simple".equals(current.getTitleStyle())) return path.getFirst();
-        while (area != null && seen.add(ClassicArea.string(area,"name"))) {
-            area = index.get(ClassicArea.string(area,"base-name"));
-            if (area == null) break;
-            surface = ClassicArea.string(area,"surfacename");
-            String label = surface == null ? ClassicArea.string(area,"name") : surface;
-            if (!path.getFirst().equals(label)) path.addFirst(label);
-        }
-        return String.join("·",path);
-    }
 }

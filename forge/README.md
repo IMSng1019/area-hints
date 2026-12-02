@@ -13,7 +13,9 @@
 
 `forge/versions/1.20.4/src/` 保存早期版本的资源模板，以及后续版本仍复用的 Forge 入口、握手和网络实现。1.20.1 的旧网络协议适配从对应的 NeoForge 源码生成。26.x 的实现位于 `forge/modern/src/`。
 
-在五个 Java 8 版本中，长按绑定键可以打开命令菜单。用 `/areahint check <联合域名>` 查看所属域名、等级、署名、高度和顶点。用 `/areahint tcp <域名>` 或 `/areahint udp <域名>` 前往中心或随机安全落点。编辑命令会在聊天中给出下一步。例如 `/areahint addsignature select 城门`、`/areahint addsignature name Alice`、`/areahint addsignature confirm` 给“城门”添加扩展署名。
+五个 Java 8 版本均可在世界中长按绑定键（默认 X）打开命令、设置和审批面板。输入 `/areahint easyadd` 会打开建域向导。选完域名、联合域名和等级后，在世界中短按绑定键记录顶点；长按返回向导，设置高度和颜色，在核对页保存。`/areahint editviz` 可按实际名称或联合域名搜索，选择域名后可用钢笔、边界笔和撤销重做调整轮廓。
+
+安装对应的 Xaero 世界地图后，在地图中双击域名上的鼠标右键可打开域名管理。重叠处可选择要操作的域名。用 `/areahint check <联合域名>` 查看所属域名、等级、署名、高度和顶点。用 `/areahint tcp <域名>` 或 `/areahint udp <域名>` 前往中心或随机安全落点。
 
 在 1.7.10，域名可以指定生存、创造或冒险模式。读取其他版本保存的旁观模式域名时，服务端使用当前世界的默认游戏模式。1.8.9 及其余三个版本可直接使用原版旁观模式。
 

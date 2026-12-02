@@ -2,6 +2,10 @@ package areahint.classic.fml;
 
 import areahint.classic.ClassicClientSettings;
 import areahint.classic.ClassicEditor;
+import areahint.classic.ClassicHud;
+import areahint.classic.ClassicLocalWorld;
+import areahint.classic.ClassicClientLog;
+import net.minecraft.client.util.InputMappings;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.client.MainWindow;
@@ -22,34 +26,164 @@ import java.io.IOException;
 
 /** 客户端按个人设置绘制服务端提供的提示，并在只读书本中展示域名描述。 */
 final class ClientPresentation {
-    private static String title = "", subtitle = "";
-    private static String titleColor, subtitleColor;
-    private static long started;
+    private static final ClassicHud HUD=new ClassicHud();
+    private static final ClassicLocalWorld LOCAL=new ClassicLocalWorld();
+    static final areahint.classic.ClassicWorldCache CACHE=new areahint.classic.ClassicWorldCache();
+    private static String title="";
+    private static long started, waitSince;
+    private static boolean local, policy, enabled, debug;
+    private static String fallbackTitle,fallbackColor;
+    private static InputMappings.Input binding;
     static ReadBookScreen description;
 
     static String label(String key) {
-        if (ClassicClientSettings.get().isLanguageLocked()) {
-            String text = areahint.classic.ClassicLanguage.lookup(ClassicClientSettings.get().getLanguage(),key);
-            if (text != null) return text;
-        }
-        return I18n.format(key);
+        String text=ClassicClientSettings.translate(key);
+        return text==null ? I18n.format(key) : text;
     }
 
-    static void clear() { title=""; subtitle=""; started=0; }
+    static void clear() {
+        HUD.clear();
+        ClassicClientLog.reset();
+        title=""; started=0;
+    }
+
+    static void reset() {
+        clear();
+        CACHE.reset();
+        local=policy=enabled=false;
+        Minecraft mc=Minecraft.getInstance();
+        if (mc.gameSettings!=null) ClassicClientSettings.followLanguage(mc.gameSettings.language);
+        waitSince=System.nanoTime();
+        fallbackTitle=fallbackColor=null;
+        description=null;
+    }
+
+    static void policy(String value) {
+        JsonObject data=new JsonParser().parse(value).getAsJsonObject();
+        Minecraft mc=Minecraft.getInstance();
+        CACHE.policy(mc.gameDir,mc.getCurrentServerData()==null ? null : mc.getCurrentServerData().serverIP,
+                mc.isIntegratedServerRunning(),ClientPlatform.dimension(mc),data);
+        policy=true; local=false;
+        fallbackTitle=field(data,"title");
+        fallbackColor=field(data,"color");
+        enabled=data.get("enabled").getAsBoolean();
+        if (!enabled) clear();
+    }
+
+    static void applySettings() {
+        Minecraft mc=Minecraft.getInstance();
+        if (mc.gameSettings!=null) ClassicClientSettings.followLanguage(mc.gameSettings.language);
+        if (policy && !local && enabled!=ClassicClientSettings.get().isEnabled() && mc.player!=null)
+            mc.player.sendChatMessage(ClassicClientSettings.get().isEnabled() ? "/areahint on" : "/areahint off");
+        int code=ClassicClientSettings.get().getRecordKey();
+        binding=code>=-100 && code<=-2 ? InputMappings.Type.MOUSE.getOrMakeInput(code+100)
+                : InputMappings.Type.KEYSYM.getOrMakeInput(code);
+        ClientEditor.RECORD.bind(binding);
+        net.minecraft.client.settings.KeyBinding.resetKeyBindingArrayAndHash();
+        ClientEditor.boundaries=ClassicClientSettings.get().isBoundVizEnabled();
+        if (!ClassicClientSettings.get().isEnabled()) clear();
+        sendFrequency();
+    }
+
+    static void setEnabled(boolean value) {
+        try { ClassicClientSettings.enabled(value); }
+        catch (IOException e) { ClientEditor.notify("vizedit.error.storage"); }
+        if (!value) clear();
+    }
+
+    static void setBounds(boolean value) {
+        try { ClassicClientSettings.bounds(value); }
+        catch (IOException e) { ClientEditor.notify("vizedit.error.storage"); }
+        ClientEditor.boundaries=ClassicClientSettings.get().isBoundVizEnabled();
+    }
+
+    static void tick(Minecraft mc,String dimension) {
+        if (mc.player==null || dimension==null) return;
+        InputMappings.Input nativeKey=ClientEditor.RECORD.getKey();
+        if (binding!=nativeKey) {
+            binding=nativeKey;
+            int code=binding.getKeyCode();
+            if (binding.getType()==InputMappings.Type.MOUSE) code-=100;
+            try { ClassicClientSettings.recordKey(code); }
+            catch (IOException e) { ClientEditor.notify("vizedit.error.storage"); }
+        }
+        ClassicEditor model=ClassicEditor.CLIENT;
+        long now=System.nanoTime();
+        if (!local && !policy && model.dimension()==null && now-waitSince>500_000_000L
+                && (!ClientPlatform.peer(mc) || now-waitSince>30_000_000_000L)) {
+            local=true;
+            try {
+                String address=mc.getCurrentServerData()==null ? null : mc.getCurrentServerData().serverIP;
+                LOCAL.load(model,mc.gameDir,address,dimension);
+                fallbackTitle=LOCAL.title(); fallbackColor=LOCAL.color();
+            } catch (IOException | RuntimeException e) {
+                org.apache.logging.log4j.LogManager.getLogger("areas_hint").warn("读取本地域名失败",e);
+            }
+        }
+        if (!(local || policy && enabled) || !ClassicClientSettings.get().isEnabled()
+                || !dimension.equals(model.dimension()) || !HUD.due(now)) return;
+        String name=model.areaNameAt(ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc));
+        if (HUD.update(model,name,fallbackTitle,fallbackColor,now)) playSound(mc);
+        title=HUD.title(); started=HUD.started();
+        if (debug) {
+            String report="[AREA_DETECTION] "+dimension+"  "+title+"  ("+(int)Math.floor(ClientPlatform.x(mc))+", "+(int)Math.floor(ClientPlatform.y(mc))+", "+(int)Math.floor(ClientPlatform.z(mc))+")";
+            mc.ingameGUI.getChatGUI().printChatMessage(new StringTextComponent(report));
+            org.apache.logging.log4j.LogManager.getLogger("areas_hint").debug(report);
+        }
+    }
+
+    static boolean local() { return local; }
+
+    static boolean localCommand(String command) {
+        if (!local || !("/areahint".equals(command) || command.startsWith("/areahint "))) return false;
+        String body=command.substring(9).trim();
+        String[] words=body.split("\\s+");
+        String name=body.isEmpty() ? "help" : words[0];
+        Minecraft mc=Minecraft.getInstance();
+        if ("help".equals(name) || "settings".equals(name)) mc.displayGuiScreen(new CommandMenu(name));
+        else if ("off".equals(name) || "on".equals(name)) {
+            setEnabled("on".equals(name));
+            ClientEditor.notify("on".equals(name) ? "command.button.area" : "command.error.area");
+        } else if ("boundviz".equals(name)) {
+            setBounds(!ClientEditor.boundaries);
+            ClientEditor.notify(ClientEditor.boundaries ? "boundviz.message.boundary.visualization_2" : "boundviz.message.boundary.visualization");
+        } else if ("description".equals(name)) {
+            try { book(LOCAL.book(ClassicEditor.CLIENT,ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc)).toString()); }
+            catch (IOException e) { ClientEditor.notify("vizedit.error.storage"); }
+        } else if ("reload".equals(name)) {
+            try { ClassicClientSettings.load(mc.gameDir); applySettings(); }
+            catch (IOException e) { ClientEditor.notify("vizedit.error.storage"); }
+            clear(); local=false; waitSince=System.nanoTime()-31_000_000_000L;
+            ClassicEditor.CLIENT.reset();
+        } else if (ClassicClientSettings.supports(name) || "debug".equals(name) || "replacebutton".equals(name))
+            configure(body);
+        else return false;
+        return true;
+    }
 
     static void hint(String value) {
-        JsonObject data = new JsonParser().parse(value).getAsJsonObject();
-        String name = data.has("name") && data.get("name").isJsonPrimitive() ? data.get("name").getAsString() : null;
-        title = plain(ClassicClientSettings.title(data.get("title").getAsString(),name,ClassicEditor.CLIENT.areas()));
-        subtitle = plain(data.get("subtitle").getAsString());
-        titleColor = field(data,"color");
-        subtitleColor = field(data,"subtitlecolor");
-        started = System.nanoTime();
-        Minecraft mc = Minecraft.getInstance();
-        String sound = ClassicClientSettings.get().getSoundEvent();
-        if (mc.player != null && sound != null && !"none".equals(sound)) {
-            SoundEvent event = ForgeRegistries.SOUND_EVENTS.getValue(new ResourceLocation(sound));
-            if (event != null) mc.player.playSound(event,ClassicClientSettings.get().getSoundLevel(),ClassicClientSettings.get().getSoundPitch());
+        if (policy || !ClassicClientSettings.get().isEnabled()) return;
+        JsonObject data=new JsonParser().parse(value).getAsJsonObject();
+        String name=field(data,"name");
+        long now=System.nanoTime();
+        if (ClassicEditor.CLIENT.dimension()!=null) {
+            if (HUD.update(ClassicEditor.CLIENT,name,plain(field(data,"title")),field(data,"color"),now)) playSound(Minecraft.getInstance());
+        } else {
+            HUD.fromPacket(plain(field(data,"title")),field(data,"color"),plain(field(data,"subtitle")),field(data,"subtitlecolor"),now);
+            playSound(Minecraft.getInstance());
+        }
+        title=HUD.title(); started=HUD.started();
+    }
+
+    private static String plain(String text) { return text==null ? "" : text.replaceAll("(?i)§[0-9a-fk-or]",""); }
+    private static String field(JsonObject data,String key) {
+        return data.has(key) && data.get(key).isJsonPrimitive() ? data.get(key).getAsString() : null;
+    }
+    private static void playSound(Minecraft mc) {
+        String sound=ClassicClientSettings.get().getSoundEvent();
+        if (mc.player!=null && !"none".equals(sound)) {
+            SoundEvent event=ForgeRegistries.SOUND_EVENTS.getValue(new ResourceLocation(sound));
+            if (event!=null) mc.player.playSound(event,ClassicClientSettings.get().getSoundLevel(),ClassicClientSettings.get().getSoundPitch());
         }
     }
 
@@ -60,56 +194,43 @@ final class ClientPresentation {
             ClientPlatform.hud(mc,event,label("commandui.easyadd.record.count").replace("{0}",String.valueOf(count)),
                     w/2,h-58,1,0xffffffff);
         }
-        double tick = (System.nanoTime()-started)/50_000_000d;
-        if (!ClassicClientSettings.get().isEnabled() || title.isEmpty() || tick > 70) return;
-        int alpha = (int)(255*Math.max(0,Math.min(1,Math.min(tick/10,(70-tick)/10))));
-        if (alpha < 4) return;
-        int color = (alpha << 24) | 0xffffff;
-        draw(mc,event,title,w/2,h/2-13,false,color,titleColor);
-        if (!subtitle.isEmpty()) draw(mc,event,subtitle,w/2,h/2+12,true,color,subtitleColor);
-    }
-
-    private static String field(JsonObject data,String key) {
-        return data.has(key) && data.get(key).isJsonPrimitive() ? data.get(key).getAsString() : "#ffffff";
-    }
-    private static String plain(String text) { return text.replaceAll("(?i)§[0-9a-fk-or]",""); }
-
-    private static void draw(Minecraft mc,RenderGameOverlayEvent.Post event,String text,int x,int y,
-                             boolean secondary,int color,String colorSpec) {
-        float scale = ClassicClientSettings.scale(secondary);
-        long time = System.currentTimeMillis();
-        for (String line : ClassicClientSettings.lines(text)) {
-            if ("CPU".equals(ClassicClientSettings.get().getHintRender())) {
-                areahint.classic.ClassicCpuTitle.draw(secondary ? 1 : 0,line,x,y,scale,color,colorSpec,time);
-            } else if (colorSpec.endsWith("_CHAR")) {
-                float left = x - mc.fontRenderer.getStringWidth(line)*scale/2;
-                int index = 0;
-                for (int i=0;i<line.length();) {
-                    int end = i+Character.charCount(line.codePointAt(i));
-                    String glyph = line.substring(i,end);
-                    i=end;
-                    float advance = mc.fontRenderer.getStringWidth(glyph)*scale;
-                    int rgb = ClassicClientSettings.rgb(colorSpec,time,index++);
-                    ClientPlatform.hud(mc,event,glyph,Math.round(left+advance/2),y,scale,(color&0xff000000)|rgb);
-                    left+=advance;
-                }
-            } else {
-                int rgb = ClassicClientSettings.rgb(colorSpec,time,0);
-                ClientPlatform.hud(mc,event,line,x,y,scale,(color&0xff000000)|rgb);
-            }
-            y += Math.ceil(scale*11);
+        if (ClassicClientSettings.get().isEnabled()) {
+            FONT.event=event;
+            try { HUD.render(FONT,w,h,System.nanoTime(),"CPU".equals(ClassicClientSettings.get().getHintRender())); }
+            finally { FONT.event=null; }
         }
+    }
+
+    private static final GameFont FONT=new GameFont();
+    private static final class GameFont implements ClassicHud.Painter {
+        RenderGameOverlayEvent.Post event;
+        public int width(String value) { return Minecraft.getInstance().fontRenderer.getStringWidth(value); }
+        public int fontHeight() { return Minecraft.getInstance().fontRenderer.FONT_HEIGHT; }
+        public void text(String value,float x,float y,float scale,int color) { ClientPlatform.hudText(event,value,x,y,scale,color); }
+        public void box(float x,float y,float w,float h,int color) { ClientPlatform.hudBox(event,x,y,w,h,color); }
     }
 
     static void configure(String value) {
         Minecraft mc = Minecraft.getInstance();
         String[] args = value.trim().split("\\s+");
+        if (args.length==1 && (ClassicClientSettings.supports(args[0]) || "replacebutton".equals(args[0]))) {
+            mc.displayGuiScreen(new CommandMenu(args[0]));
+            return;
+        }
+        if ("debug".equals(args[0])) {
+            if (args.length==1) debug=!debug;
+            else if ("on".equals(args[1]) || "off".equals(args[1])) debug="on".equals(args[1]);
+            ClientEditor.notify(debug ? "debug.hint.general" : "debug.hint.general_2");
+            return;
+        }
         if ("replacebutton".equals(args[0])) {
-            mc.displayGuiScreen(new ControlsScreen(mc.currentScreen,mc.gameSettings));
+            if (mc.currentScreen instanceof CommandMenu) ((CommandMenu)mc.currentScreen).keyDecision(args[1]);
             return;
         }
         try {
             if ("replacesoundevent".equals(args[0])) {
+                if (args.length>=3 && "select".equals(args[1]) && !ForgeRegistries.SOUND_EVENTS.containsKey(new ResourceLocation(args[2])))
+                    throw new IllegalArgumentException(args[2]);
                 java.util.List<String> ids = new java.util.ArrayList<>();
                 for (ResourceLocation id : ForgeRegistries.SOUND_EVENTS.getKeys()) ids.add(id.toString());
                 java.util.List<String> choices = areahint.classic.ClassicSounds.browse(args,ids);
@@ -124,6 +245,7 @@ final class ClientPresentation {
                 }
             }
             String result = ClassicClientSettings.apply(args);
+            if ("language".equals(args[0])) applySettings();
             mc.ingameGUI.getChatGUI().printChatMessage(new StringTextComponent(args[0] + " = " + result));
             if ("frequency".equals(args[0])) sendFrequency();
         } catch (IllegalArgumentException | IOException invalid) {
@@ -132,7 +254,7 @@ final class ClientPresentation {
     }
 
     static void sendFrequency() {
-        if (ClassicEditor.CLIENT.dimension() != null) EditorChannel.toServer("frequency",ClassicEditor.CLIENT.dimension(),
+        if (!local && ClassicEditor.CLIENT.dimension() != null && ClientPlatform.peer(Minecraft.getInstance())) EditorChannel.toServer("frequency",ClassicEditor.CLIENT.dimension(),
                 String.valueOf(ClassicClientSettings.get().getFrequency()));
     }
 

@@ -57,15 +57,17 @@ def expected_paths(target):
         for name in ("easyadd", "addarea", "rename"):
             branches[name] += ("name <>",)
         branches["rename"] += ("surface <>",)
+        for name in ("easyadd", "addarea"):
+            branches[name] += ("surface <>", "altitude custom <> <>")
+        for name in ("titlestyle", "titlesize", "replacesubtitlesize", "language"):
+            branches[name] += ("<>",)
         for name in ("addsubtitle", "replacesubtitle"):
             branches[name] += ("text <>",)
         for name in ("expandarea", "shrinkarea", "dividearea", "addhint"):
             branches[name] += ("point <> <>",)
         branches["dividearea"] += ("surface <>",)
-        branches["sethigh"] += ("custom <> <>", "confirm")
+        branches["sethigh"] += ("custom <> <>", "select <>", "unlimited", "confirm")
         branches["replacesoundevent"] += ("select <>",)
-        # 经典分发器的这个入口打开原版控制设置，在界面内确认按键。
-        branches["replacebutton"] = ("",)
     return {(name + " " + tail).strip() for name, tails in branches.items() for tail in tails}
 
 

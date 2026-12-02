@@ -1,0 +1,130 @@
+package areahint.classic;
+
+import com.google.gson.*;
+import java.nio.file.Path;
+import java.util.UUID;
+
+/** 验证面板从实际按钮到服务端会话与配置文件的完整往返。 */
+final class ClassicMenuTest {
+    private static final String DIM = "minecraft:overworld";
+
+    static void verify(Path game) throws java.io.IOException {
+        UUID owner = UUID.randomUUID(), admin = UUID.randomUUID();
+        ClassicAreas areas = ClassicAreas.open(game.resolve("config").toFile(), "menu-test");
+        ClassicServerSettings.load(game.resolve("config").toFile(),"survival");
+        ClassicEditor model = new ClassicEditor();
+        model.load(DIM, "[]");
+        model.select(null);
+        model.draft().addProperty("name","北城 <A>");
+        model.record(0,0); model.record(10,0); model.record(10,10);
+        String id = areas.submitEdit(DIM,model.request(),owner,"owner",false);
+        JsonObject list = request(areas,admin,true,"approval list");
+        check(list.getAsJsonArray("requests").get(0).getAsJsonObject().get("id").getAsString().equals(id));
+        check(request(areas,owner,false,"approval list").getAsJsonArray("requests").size()==1);
+        check(request(areas,UUID.randomUUID(),false,"approval list").getAsJsonArray("requests").size()==0);
+        check(request(areas,UUID.randomUUID(),false,"approval show "+id).has("error"));
+        JsonObject detail = request(areas,admin,true,"approval show "+id);
+        check(detail.getAsJsonObject("detail").getAsJsonArray("after").size()==1);
+        check(!request(areas,admin,true,"approval approve "+id+" 0 通过").has("error"));
+        check(request(areas,admin,true,"approval reject "+id+" 0").has("error"));
+        check(request(areas,owner,false,"approval show "+id).getAsJsonObject("detail").getAsJsonArray("history").size()==1);
+        check(request(areas,admin,true,"approval list").getAsJsonArray("requests").size()==1);
+        request(areas,admin,true,"rename select 北城 <A>");
+        check(ClassicCommands.chatInput(areas,DIM,admin,"正常的公开聊天")==null);
+        request(areas,admin,true,"rename name 南城");
+        request(areas,admin,true,"rename confirm");
+        check(areas.area(DIM,"南城")!=null);
+        check(request(areas,owner,false,"serverlanguage en_us").has("error"));
+        request(areas,owner,false,"recolor select 南城");
+        request(areas,owner,false,"recolor color #010203");
+        String pending=request(areas,owner,false,"recolor confirm").getAsJsonArray("lines").get(0).getAsString();
+        String revisionId=pending.substring(pending.lastIndexOf(' ')+1);
+        request(areas,admin,true,"approval return "+revisionId+" 0 第一行\n第二行");
+        check(!request(areas,owner,false,"approval edit "+revisionId+" 1").has("error"));
+        request(areas,owner,false,"recolor select 南城");
+        request(areas,owner,false,"recolor color #020304");
+        request(areas,owner,false,"recolor confirm");
+        JsonObject revised=request(areas,owner,false,"approval show "+revisionId).getAsJsonObject("detail");
+        check(revised.get("revision").getAsInt()==2 && "pending".equals(revised.get("status").getAsString()));
+        check("第一行\n第二行".equals(revised.getAsJsonArray("history").get(0).getAsJsonObject().get("comment").getAsString()));
+        request(areas,admin,true,"approval return "+revisionId+" 2 再确认");
+        check(!request(areas,owner,false,"approval resubmit "+revisionId+" 3 已复核").has("error"));
+        check(!request(areas,admin,true,"approval approve "+revisionId+" 4").has("error"));
+        walkScreens(game,areas,admin);
+    }
+
+    private static void walkScreens(Path game,ClassicAreas areas,UUID id) throws java.io.IOException {
+        ClassicClientSettings.load(game.toFile());
+        final ClassicMenuFlow[] screen=new ClassicMenuFlow[1];
+        screen[0]=new ClassicMenuFlow(new ClassicMenuFlow.Host() {
+            public String translate(String key) { return key; }
+            public boolean request(String body) {
+                screen[0].receive(ClassicMenuServer.handle(areas,DIM,id,"admin",true,body)); return true;
+            }
+            public void command(String command) { throw new AssertionError("图形流程跳回聊天栏 "+command); }
+            public void close() {}
+            public void applySettings() {}
+            public Iterable<String> soundIds() { return java.util.Arrays.asList("minecraft:note.pling"); }
+            public String keyName(int key) { return String.valueOf(key); }
+            public void previewSound(String id,float pitch) {}
+        });
+        ClassicMenuFlow ui=screen[0];
+        ui.start(null,null);
+        click(ui,"commandui.button.settings");
+        double initial=ClassicClientSettings.get().getFrequency();
+        click(ui,"screen.areahint.config.frequency"); ui.page.submit.accept("12.5");
+        check(ClassicClientSettings.get().getFrequency()==initial);
+        click(ui,"screen.areahint.config.cancel");
+        click(ui,"commandui.button.settings");
+        click(ui,"screen.areahint.config.frequency"); ui.page.submit.accept("12.5");
+        click(ui,"screen.areahint.config.done");
+        ClassicClientSettings.load(game.toFile());
+        check(ClassicClientSettings.get().getFrequency()==12.5);
+        click(ui,"commandui.button.commands");
+        ClassicMenuFlow.Page beforeDenial=ui.page;
+        ui.server("approval show "+UUID.randomUUID());
+        check(ui.page==beforeDenial && !ui.status.isEmpty());
+        ui.page.text="ａｄｄｄｅｓｃｒｉｐｔｉｏｎ";
+        check(ui.page.visible().stream().anyMatch(row -> row.label.endsWith("/areahint adddescription")));
+        ui.command("adddescription"); click(ui,"南城");
+        check(ui.page.multiline);
+        ClassicMenuLayout layout=new ClassicMenuLayout(ui,new ClassicMenuLayout.Paint() {
+            public void box(int l,int t,int r,int b,int c) {}
+            public void text(String v,int x,int y,int c) {}
+            public int width(String text) { return text.length()*6; }
+            public String trim(String text,int w) { return text.substring(0,Math.min(text.length(),Math.max(0,w/6))); }
+        });
+        String longText=String.join("",java.util.Collections.nCopies(120,"甲"))+"\n第二行 和空格";
+        layout.draw(320,180,0,0);
+        layout.editor.key(86,true,false,()->longText,s->{});
+        check(ui.page.text.equals(longText));
+        layout.editor.key(257,true,false,()->"",s->{});
+        click(ui,"commandui.button.confirm"); click(ui,"commandui.button.confirm");
+        check(longText.equals(areas.description(DIM,"南城",false)));
+        check(ClassicCommands.chatInput(areas,DIM,id,"公开聊天") == null);
+        ui.command("replacedescription"); click(ui,"南城");
+        check(ui.page.multiline && longText.equals(ui.page.text));
+        String area="{\"name\":\"南城 <C>\",\"level\":1,\"vertices\":[{\"x\":32,\"z\":0},{\"x\":40,\"z\":0},{\"x\":40,\"z\":10}],\"custom\":\""+String.join("",java.util.Collections.nCopies(120,"Z"))+"\"}";
+        ui.command("add"); ui.page.submit.accept(area); click(ui,"commandui.button.confirm");
+        check(areas.area(DIM,"南城 <C>")!=null);
+        ui.command("recolor"); click(ui,"南城 <C>");
+        check(ui.page.submit==null);
+        click(ui,"vizedit.ui.color"); ui.page.submit.accept("#445566");
+        click(ui,"commandui.button.confirm"); click(ui,"commandui.button.confirm");
+        check(areas.area(DIM,"南城 <C>").get("color").getAsString().equals("#445566"));
+    }
+    private static void click(ClassicMenuFlow ui,String prefix) {
+        for (ClassicMenuFlow.Entry row:ui.page.entries) if (row.action!=null && row.label.startsWith(prefix)) {
+            row.action.run(); return;
+        }
+        throw new AssertionError("按钮缺失 "+prefix+" @ "+ui.page.title+" "+ui.status);
+    }
+
+    private static JsonObject request(ClassicAreas areas,UUID id,boolean admin,String command) {
+        String wire = ClassicMenuServer.request("abc",command);
+        return new JsonParser().parse(ClassicMenuServer.handle(areas,DIM,id,admin?"admin":"owner",admin,wire)).getAsJsonObject();
+    }
+    private static void check(boolean value) {
+        if (!value) throw new AssertionError("classic GUI");
+    }
+}

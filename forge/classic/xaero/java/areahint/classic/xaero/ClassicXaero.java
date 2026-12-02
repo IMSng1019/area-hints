@@ -4,6 +4,10 @@ import areahint.classic.ClassicAreas;
 import areahint.classic.ClassicEditor;
 import areahint.classic.ClassicClientSettings;
 import java.util.logging.Logger;
+import java.util.Collections;
+import java.util.List;
+import java.util.ArrayList;
+import com.google.gson.JsonObject;
 import static areahint.classic.xaero.XaeroMembers.*;
 
 /** Forge 在地图绘制完成后调用；世界地图和小地图各自独立探测。 */
@@ -12,6 +16,10 @@ public final class ClassicXaero {
     private static boolean skipWorld, skipMini;
     private static Boolean modular;
     private static boolean oldScale;
+    private static Object lastMap;
+    private static String lastDimension;
+    private static long lastRelease;
+    private static double lastX,lastY;
 
     private ClassicXaero() {}
 
@@ -36,17 +44,7 @@ public final class ClassicXaero {
         if (skipWorld || !ClassicClientSettings.get().isXaeroWorldMapOverlayEnabled()
                 || ClassicEditor.CLIENT.areas().isEmpty() || !isWorldMap(screen)) return;
         try {
-            Object processor = field(screen, "mapProcessor");
-            if (processor == null) return;
-            Object map = call(processor, "getMapWorld");
-            if (map == null) return;
-            Object key = call(map, "getCurrentDimensionId");
-            if (key == null) return;
-            String dimension = ClassicEditor.CLIENT.dimension();
-            // 1.16 的 RegistryKey 由注册表和命名空间键组成；旧版地图直接保存整数维度。
-            if (key instanceof Number) {
-                if (!ClassicAreas.dimension(((Number)key).intValue()).equals(dimension)) return;
-            } else if (!key.toString().endsWith(" / " + dimension + "]")) return;
+            if (!sameDimension(screen)) return;
             double screenScale = number(field(screen, "screenScale"));
             if (!(screenScale > 0)) return;
             double centerX = number(field(screen, "cameraX")), centerZ = number(field(screen, "cameraZ"));
@@ -58,6 +56,51 @@ public final class ClassicXaero {
             skipWorld = true;
             LOG.warning("Xaero world map API: " + failure);
         }
+    }
+
+    private static boolean sameDimension(Object screen) throws ReflectiveOperationException {
+        Object processor = field(screen,"mapProcessor");
+        Object map = processor == null ? null : call(processor,"getMapWorld");
+        Object key = map == null ? null : call(map,"getCurrentDimensionId");
+        String dimension = ClassicEditor.CLIENT.dimension();
+        if (key instanceof Number) return ClassicAreas.dimension(((Number)key).intValue()).equals(dimension);
+        return key != null && key.toString().endsWith(" / " + dimension + "]");
+    }
+
+    /** 第一击保留地图原有菜单，第二次在同一窗口像素位置松开右键后才打开命中的域名。 */
+    public static List<String> release(Object screen,int button,double pixelX,double pixelY) {
+        if (button != 1 || !isWorldMap(screen) || !ClassicClientSettings.get().isXaeroWorldMapOverlayEnabled()) {
+            lastMap = null;
+            return Collections.emptyList();
+        }
+        long now = System.nanoTime();
+        String dimension = ClassicEditor.CLIENT.dimension();
+        boolean twice = screen == lastMap && dimension != null && dimension.equals(lastDimension)
+                && now - lastRelease <= 400_000_000L && Math.abs(pixelX-lastX) <= 6 && Math.abs(pixelY-lastY) <= 6;
+        lastMap = null;
+        try {
+            if (!sameDimension(screen)) return Collections.emptyList();
+            // 使用地图计算完平移、缩放和维度转换的指针位置，菜单覆盖地图时也可查询。
+            double x = number(field(screen,"mouseBlockPosX")) + .5;
+            double z = number(field(screen,"mouseBlockPosZ")) + .5;
+            List<String> hits = new ArrayList<>();
+            for (JsonObject area : ClassicEditor.CLIENT.areas()) {
+                if (ClassicEditor.hit(area,x,z)) hits.add(area.get("name").getAsString());
+            }
+            if (hits.isEmpty()) return hits;
+            if (twice) {
+                call(screen,"closeRightClick");
+                return hits;
+            }
+            lastMap = screen;
+            lastDimension = dimension;
+            lastX = pixelX;
+            lastY = pixelY;
+            lastRelease = now;
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            LOG.fine("Xaero map click: " + failure);
+        }
+        return Collections.emptyList();
     }
 
     public static void minimap(int width, int height, int guiScale, double cameraX, double cameraZ,

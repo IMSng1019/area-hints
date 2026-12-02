@@ -30,6 +30,10 @@ public final class ClassicPlatform {
         return null;
     }
 
+    static String dimension(net.minecraft.world.server.ServerWorld world) {
+        return world.getDimensionKey().getLocation().toString();
+    }
+
     static String dimension(ServerPlayerEntity player) {
         return player.getEntityWorld().getDimensionKey().getLocation().toString();
     }

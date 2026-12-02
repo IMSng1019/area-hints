@@ -57,6 +57,20 @@ final class ClassicDocuments {
         request.addProperty("dimension", dimension);
         request.addProperty("operation", operation);
         request.addProperty("subject",subject);
+        if (operation.endsWith("description") && !operation.contains("dimensionality")
+                || "vizedit".equals(operation) && before.equals(after)) {
+            // 保存可视化预览的轮廓，使已打回或已审查的描述在正式域名改名后仍能定位。
+            if ("name".equals(key)) {
+                JsonObject record = ClassicCommands.find(after,key,subject);
+                if (record != null) request.add("previewArea",record);
+            } else if (dimension.equals("minecraft:overworld") || dimension.equals("minecraft:the_nether") || dimension.equals("minecraft:the_end")) {
+                JsonElement current = read(world.resolve(dimension.substring("minecraft:".length())+".json"));
+                if (current.isJsonArray()) {
+                    JsonObject record = ClassicCommands.find(current,"name",subject);
+                    if (record != null) request.add("previewArea",record);
+                }
+            }
+        }
         request.addProperty("revision", 0);
         request.addProperty("status", "pending");
         request.addProperty("path", world.relativize(target).toString().replace('\\', '/'));

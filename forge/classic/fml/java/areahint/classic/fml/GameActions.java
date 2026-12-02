@@ -64,15 +64,9 @@ final class GameActions {
         String dim = ClassicPlatform.dimension(p);
         String name = areas.areaNameAt(dim,ClassicPlatform.x(p),ClassicPlatform.y(p),ClassicPlatform.z(p));
         boolean dimensional = name == null;
-        if (dimensional) name = areas.dimensionName(dim);
-        else {
-            JsonObject area = areas.area(dim,name);
-            if (area.has("surfacename") && area.get("surfacename").isJsonPrimitive()
-                    && !area.get("surfacename").getAsString().trim().isEmpty()) name = area.get("surfacename").getAsString();
-        }
         String body = areas.description(dim, name, dimensional);
         JsonObject packet = new JsonObject();
-        packet.addProperty("title",name == null ? dim : name);
+        packet.addProperty("title",areas.bookTitle(dim,name));
         packet.addProperty("text",body == null ? "" : body);
         EditorChannel.toClient(p,"book",packet.toString());
     }

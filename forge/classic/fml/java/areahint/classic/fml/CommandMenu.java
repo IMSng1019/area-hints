@@ -1,42 +1,104 @@
 package areahint.classic.fml;
 
-import areahint.classic.ClassicEditor;
-import areahint.classic.ClassicMenu;
-import net.minecraft.client.gui.screen.ChatScreen;
+import areahint.classic.ClassicClientSettings;
+import areahint.classic.ClassicMenuFlow;
+import areahint.classic.ClassicMenuLayout;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.util.text.TranslationTextComponent;
-import java.util.List;
+import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.SoundEvent;
+import net.minecraftforge.registries.ForgeRegistries;
+import org.lwjgl.glfw.GLFW;
+import java.util.*;
 
-/** 长按统一绑定键后按页选择命令；修改操作先填入聊天栏供玩家检查。 */
-public final class CommandMenu extends Screen {
-    private String command;
-    private int page;
-    public CommandMenu() { super(new TranslationTextComponent("command.title.general")); }
+/** 使用 1.14 和 1.16 的原生文本输入，操作和反馈直接保留在当前界面中。 */
+public final class CommandMenu extends NativeMenuScreen implements ClassicMenuFlow.Host {
+    private final Screen parent;
+    private final String opening;
+    private final List<String> hits;
+    private final ClassicMenuFlow ui=new ClassicMenuFlow(this);
+    private final ClassicMenuLayout layout=new ClassicMenuLayout(ui,this);
+    private boolean started;
+    void keyDecision(String decision) { ui.keyDecision(decision); }
+    private ClassicMenuFlow.Page shown;
+    private TextFieldWidget input;
 
-    @Override protected void init() {
-        List<String> entries = command == null ? ClassicMenu.commands("") : ClassicMenu.options(command,ClassicEditor.CLIENT);
-        int rows = Math.max(1,(height-38)/21), pageSize = rows*2;
-        page = Math.max(0,Math.min(page,Math.max(0,(entries.size()-1)/pageSize)));
-        int w = (width-12)/2;
-        for (int i=0; i<pageSize && page*pageSize+i<entries.size(); i++) {
-            String entry = entries.get(page*pageSize+i);
-            String title = command == null ? ClientPresentation.label(ClassicMenu.label(entry)) : entry;
-            addButton(ClientPlatform.menuButton(4+(i%2)*(w+4),4+(i/2)*21,w,font.trimStringToWidth(title,w-6),() -> select(entry)));
-        }
-        addButton(ClientPlatform.menuButton(4,height-25,40,"<",() -> { page--; refresh(); }));
-        addButton(ClientPlatform.menuButton(width-44,height-25,40,">",() -> { page++; refresh(); }));
-        addButton(ClientPlatform.menuButton(width/2-40,height-25,80,ClientPresentation.label("gui.back"),() -> {
-            if (command==null) onClose(); else { command=null; page=0; refresh(); }
-        }));
+    public CommandMenu() { this(null,null,null); }
+    public CommandMenu(String command) { this(null,command,null); }
+    public CommandMenu(Screen parent,List<String> hits) { this(parent,null,hits); }
+    CommandMenu(Screen parent,String opening,List<String> hits) {
+        this.parent=parent; this.opening=opening; this.hits=hits;
     }
-    private void refresh() { init(minecraft,width,height); }
-    private void select(String entry) {
-        if (command == null) {
-            if ("approval".equals(entry)) {
-                minecraft.displayGuiScreen(null);
-                minecraft.player.sendChatMessage("/areahint approval list");
-            } else { command=entry; page=0; refresh(); }
-        } else minecraft.displayGuiScreen(new ChatScreen(entry));
+    @Override protected void init() {
+        if (!started) { started=true; ui.start(opening,hits); }
+        shown=ui.page;
+        input=layout.hasField() ? field(layout.fieldLeft(width),25,layout.fieldWidth(width),shown.title) : null;
+        if (input!=null) {
+            input.setMaxStringLength(shown.limit);
+            input.setText(shown.text);
+            focus(input);
+            input.setFocused2(true);
+        }
+    }
+    @Override public void tick() {
+        ui.tick();
+        if (shown!=ui.page) init(minecraft,width,height);
+        if (input!=null) input.tick();
+    }
+    void receive(String data) { ui.receive(data); }
+    @Override void drawMenu(int mx,int my) {
+        if (shown!=ui.page) init(minecraft,width,height);
+        if (input!=null && !shown.text.equals(input.getText())) {
+            shown.text=input.getText(); shown.offset=0;
+        }
+        layout.draw(width,height,mx,my);
+    }
+    @Override public boolean mouseClicked(double x,double y,int btn) {
+        if (ui.page!=null && ui.page.key!=null) { ui.page.key.accept(-100+btn); return true; }
+        if (btn==0 && layout.click((int)x,(int)y)) return true;
+        return super.mouseClicked(x,y,btn);
+    }
+    @Override public boolean mouseScrolled(double x,double y,double amount) {
+        layout.scroll(-(int)Math.signum(amount)*2); return true;
+    }
+    @Override public boolean keyPressed(int key,int scan,int mods) {
+        if (key==GLFW.GLFW_KEY_ESCAPE) { ui.back(); return true; }
+        if (ui.page!=null && ui.page.key!=null) { ui.page.key.accept(key); return true; }
+        if (layout.multiline()) return layout.editor.key(key,hasControlDown(),hasShiftDown(),
+                minecraft.keyboardListener::getClipboardString,minecraft.keyboardListener::setClipboardString);
+        if (key==GLFW.GLFW_KEY_ENTER || key==GLFW.GLFW_KEY_KP_ENTER) {
+            if (input!=null && shown==ui.page) shown.text=input.getText();
+            layout.enter(); return true;
+        }
+        if (key==GLFW.GLFW_KEY_DOWN || key==GLFW.GLFW_KEY_UP) { layout.arrow(key==GLFW.GLFW_KEY_UP?-1:1); return true; }
+        return super.keyPressed(key,scan,mods);
+    }
+    @Override public boolean charTyped(char c,int mods) {
+        if (layout.multiline() && !hasControlDown() && c>=32 && c!=127) { layout.editor.insert(String.valueOf(c)); return true; }
+        return super.charTyped(c,mods);
     }
     @Override public boolean isPauseScreen() { return false; }
+    public String translate(String key) { return ClientPresentation.label(key); }
+    public boolean request(String body) {
+        return minecraft.player!=null && !ClientPresentation.local() && ClientEditor.EDITOR.dimension()!=null &&
+                EditorChannel.toServer("menu",ClientEditor.EDITOR.dimension(),body);
+    }
+    public void command(String value) {
+        if (minecraft.player!=null && !ClientPresentation.localCommand(value)) minecraft.player.sendChatMessage(value);
+    }
+    public void close() { minecraft.displayGuiScreen(parent); }
+    public void applySettings() { ClientPresentation.applySettings(); }
+    public Iterable<String> soundIds() {
+        List<String> result=new ArrayList<>();
+        for (ResourceLocation id:ForgeRegistries.SOUND_EVENTS.getKeys()) result.add(id.toString());
+        return result;
+    }
+    public void previewSound(String id,float pitch) {
+        SoundEvent event=ForgeRegistries.SOUND_EVENTS.getValue(new ResourceLocation(id));
+        if (minecraft.player!=null && event!=null) minecraft.player.playSound(event,ClassicClientSettings.get().getSoundLevel(),pitch);
+    }
+    public String keyName(int key) {
+        String name=GLFW.glfwGetKeyName(key,0);
+        return name==null ? key==ClassicClientSettings.get().getRecordKey() ? ClientPlatform.recordName() : Integer.toString(key) : name;
+    }
 }

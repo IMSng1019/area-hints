@@ -28,6 +28,26 @@ public final class ClassicEditor {
     private String editedDescription;
     private boolean loadedDescriptions;
 
+    public boolean changed() { return editedDescription != null || !draft.equals(original == null ? blank() : original); }
+    public boolean existing() { return original != null; }
+    public boolean geometryChanged() { return original==null || !Objects.equals(original.get("vertices"),draft.get("vertices")); }
+    public String targetName() { return original == null ? null : original.get("name").getAsString(); }
+    public final ClassicAreaTree tree = new ClassicAreaTree();
+    public List<String> review() {
+        List<String> lines = new ArrayList<>();
+        for (String key : EDITABLE) {
+            JsonElement before = original == null ? null : original.get(key), after = draft.get(key);
+            if (Objects.equals(before,after)) continue;
+            lines.add(key + "  " + preview(before) + " → " + preview(after));
+        }
+        if (editedDescription != null) lines.add("description  " + editedDescription);
+        return lines;
+    }
+    private static String preview(JsonElement value) {
+        return value == null || value.isJsonNull() ? "∅" : value.isJsonArray() ? "["+value.getAsJsonArray().size()+"]" :
+                value.isJsonPrimitive() ? value.getAsString() : value.toString();
+    }
+
     public String dimension() { return dimension; }
     public List<JsonObject> areas() { return areas; }
     public JsonObject draft() { return draft; }
@@ -87,6 +107,7 @@ public final class ClassicEditor {
         }
         this.dimension = dimension;
         areas = Collections.unmodifiableList(next);
+        tree.load(areas);
         revision = ClassicChanges.revision(array);
     }
 
@@ -97,6 +118,7 @@ public final class ClassicEditor {
         loadedDescriptions = false;
         revision = null;
         areas = Collections.emptyList();
+        tree.load(areas);
         select(null);
     }
 

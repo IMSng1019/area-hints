@@ -33,16 +33,44 @@ public final class ClientEditor {
     private static final EditorChannel.Assembly download = new EditorChannel.Assembly();
     private static String current;
     private static Object connection;
+    private static long retrySync;
     static boolean recording, boundaries;
     static String message = "";
+    static boolean busy;
+    private static long submitted;
 
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {
+        net.minecraftforge.fml.ModLoadingContext.get().registerExtensionPoint(net.minecraftforge.fml.ExtensionPoint.CONFIGGUIFACTORY,
+                () -> (mc,parent) -> new CommandMenu(parent,"settings",null));
         ClientRegistry.registerKeyBinding(RECORD);
         ClientRegistry.registerKeyBinding(DESCRIPTION);
         try { ClassicClientSettings.load(Minecraft.getInstance().gameDir); }
         catch (java.io.IOException e) { org.apache.logging.log4j.LogManager.getLogger("areas_hint").warn("读取个人配置失败",e); }
+        ClientPresentation.applySettings();
         MinecraftForge.EVENT_BUS.register(new ClientEditor());
+    }
+
+    @SubscribeEvent
+    public void localChat(net.minecraftforge.client.event.ClientChatEvent event) {
+        if (ClientPresentation.localCommand(event.getMessage())) event.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public void localize(net.minecraftforge.client.event.ClientChatReceivedEvent event) {
+        net.minecraft.util.text.ITextComponent original=event.getMessage();
+        if (!(original instanceof net.minecraft.util.text.TranslationTextComponent)) return;
+        net.minecraft.util.text.TranslationTextComponent message=(net.minecraft.util.text.TranslationTextComponent)original;
+        String key=message.getKey();
+        if (areahint.classic.ClassicLanguage.lookup("en_us",key)==null) return;
+        String template=areahint.classic.ClassicClientSettings.translate(key);
+        if (template==null) return;
+        Object[] args=message.getFormatArgs().clone();
+        for (int i=0;i<args.length;i++) if (args[i] instanceof net.minecraft.util.text.ITextComponent) args[i]=((net.minecraft.util.text.ITextComponent)args[i]).getString();
+        net.minecraft.util.text.StringTextComponent text=new net.minecraft.util.text.StringTextComponent(areahint.classic.ClassicLanguage.format(template,args));
+        text.setStyle(original.getStyle());
+        for (Object sibling : original.getSiblings()) text.appendSibling((net.minecraft.util.text.ITextComponent)sibling);
+        event.setMessage(text);
     }
 
     @SubscribeEvent
@@ -50,21 +78,32 @@ public final class ClientEditor {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getInstance();
         updateWorld(mc);
-        while (DESCRIPTION.isPressed()) if (mc.currentScreen == null && current != null) EditorChannel.toServer("book",current,"");
+        if (busy && System.nanoTime()-submitted > 30_000_000_000L) { busy = false; message = "vizedit.client.timeout"; }
+        if (current!=null && (EDITOR.dimension()==null || ClientPresentation.local()) && ClientPlatform.peer(mc) && System.nanoTime()-retrySync>=0) {
+            EditorChannel.toServer(EditorChannel.SYNC,current,"");
+            retrySync=System.nanoTime()+5_000_000_000L;
+        }
+        ClientPresentation.tick(mc,current);
+        while (DESCRIPTION.isPressed()) if (mc.currentScreen==null && !recording && current!=null && !ClientPresentation.localCommand("/areahint description"))
+            EditorChannel.toServer("book",current,"");
         boolean pressed = false;
         while (RECORD.isPressed()) pressed = true;
         if (mc.player != null && current != null && current.equals(EDITOR.dimension()) && mc.currentScreen == null) {
             if (RECORD.isKeyDown()) {
                 if (++held == 10) {
-                    if (recording) mc.displayGuiScreen(new EditorScreen());
-                    else mc.displayGuiScreen(new CommandMenu());
+                    if (recording && ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD) mc.displayGuiScreen(new EasyAddScreen());
+                    else if (recording) mc.displayGuiScreen(new EditorScreen());
+                    else mc.displayGuiScreen(ClientPresentation.local() ? new CommandMenu("settings") : new CommandMenu());
                 }
             } else if ((pressed || held > 0) && held < 10) {
                 if (recording) {
-                    EDITOR.record(ClientPlatform.x(mc), ClientPlatform.z(mc));
-                    ClassicEasyAdd.recordHeight(ClientPlatform.y(mc));
+                    if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD)
+                        ClassicEasyAdd.recordBlock(EDITOR,ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc));
+                    else EDITOR.record(ClientPlatform.x(mc),ClientPlatform.z(mc));
                     notify("easyadd.message.coordinate.record");
-                } else EditorChannel.toServer("record",current,"");
+                } else if (!ClientPresentation.localCommand("/areahint description") && EditorChannel.toServer("record",current,"")) {
+                    areahint.classic.ClassicRecording.point(ClientPlatform.x(mc),ClientPlatform.z(mc));
+                }
             }
         }
         if (!RECORD.isKeyDown() || mc.currentScreen != null) held = 0;
@@ -86,6 +125,17 @@ public final class ClientEditor {
         }
     }
 
+    @SubscribeEvent
+    public void mapRelease(GuiScreenEvent.MouseReleasedEvent.Pre event) {
+        Minecraft mc = Minecraft.getInstance();
+        double scale = ClientPlatform.window(mc).getGuiScaleFactor();
+        java.util.List<String> hits = ClassicXaero.release(event.getGui(),event.getButton(),event.getMouseX()*scale,event.getMouseY()*scale);
+        if (!hits.isEmpty()) {
+            event.setCanceled(true);
+            mc.displayGuiScreen(new CommandMenu(event.getGui(),hits));
+        }
+    }
+
     static void notifyRecording() {
         String key = ClientPlatform.recordName();
         String hint = ClientPresentation.label("commandui.easyadd.record.action_hint").replace("{0}", key);
@@ -95,27 +145,42 @@ public final class ClientEditor {
     private static void updateWorld(Minecraft mc) {
         String dim = mc.player == null || mc.world == null ? null : ClientPlatform.dimension(mc);
         if (java.util.Objects.equals(dim, current) && connection == mc.getConnection()) return;
-        if (connection != mc.getConnection()) boundaries = false;
+        if (connection != mc.getConnection()) boundaries = ClassicClientSettings.get().isBoundVizEnabled();
+        if (connection != mc.getConnection()) areahint.classic.ClassicMenuFlow.clearPreview();
         connection = mc.getConnection();
         current = dim;
         recording = false;
         ClassicEasyAdd.reset();
-        ClientPresentation.clear();
+        areahint.classic.ClassicRecording.end();
+        busy = false;
+        ClientPresentation.reset();
         message = "";
         download.clear();
         EDITOR.reset();
-        if (mc.currentScreen instanceof BaseEditorScreen) mc.displayGuiScreen(null);
-        if (dim != null && connection != null) EditorChannel.toServer(EditorChannel.SYNC, dim, "");
+        if (mc.currentScreen instanceof BaseEditorScreen || mc.currentScreen instanceof BaseEasyAddScreen) mc.displayGuiScreen(null);
+        retrySync=System.nanoTime();
     }
 
-    static void receive(EditorChannel.Part part) {
+    static void receive(net.minecraft.network.NetworkManager source,EditorChannel.Part part) {
         Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection()==null || mc.getConnection().getNetworkManager()!=source) return;
         updateWorld(mc);
         if (!part.dimension.equals(current)) return;
         String value = download.read(part);
         if (value == null) return;
         switch (part.action) {
+            case "menu":
+                mc.displayGuiScreen(new CommandMenu());
+                break;
+            case "menu_text":
+                mc.displayGuiScreen(new CommandMenu(value));
+                break;
+            case "menu_reply":
+                if (mc.currentScreen instanceof CommandMenu) ((CommandMenu)mc.currentScreen).receive(value);
+                break;
             case "hint": ClientPresentation.hint(value); break;
+            case "policy": ClientPresentation.policy(value); break;
+            case "enabled": ClientPresentation.setEnabled(Boolean.parseBoolean(value)); break;
             case "clear": ClientPresentation.clear(); break;
             case "book": ClientPresentation.book(value); break;
             case "debug":
@@ -132,22 +197,29 @@ public final class ClientEditor {
             case EditorChannel.SYNC:
                 boolean first = !current.equals(EDITOR.dimension());
                 EDITOR.load(current, value);
+                ClientPresentation.CACHE.areas(current,value);
                 if (first) ClientPresentation.sendFrequency();
                 break;
-            case "descriptions": EDITOR.loadDescriptions(value); break;
+            case "descriptions":
+                EDITOR.loadDescriptions(value);
+                ClientPresentation.CACHE.descriptions(current,value);
+                break;
             case "submitted": case EditorChannel.SAVED:
-                recording = false;
+                recording = busy = false;
+                ClassicEasyAdd.reset();
+                EDITOR.select(null);
                 message = "";
-                if (mc.currentScreen instanceof BaseEditorScreen) mc.displayGuiScreen(null);
+                if (mc.currentScreen instanceof BaseEditorScreen || mc.currentScreen instanceof BaseEasyAddScreen) mc.displayGuiScreen(null);
                 notify("submitted".equals(part.action) ? "vizedit.message.submitted" : "vizedit.message.saved");
                 if ("submitted".equals(part.action)) mc.ingameGUI.getChatGUI().printChatMessage(new net.minecraft.util.text.StringTextComponent(value));
                 break;
             case EditorChannel.ERROR:
+                busy = false;
                 message = value;
                 notify(value);
                 break;
             case "boundviz":
-                boundaries = !boundaries;
+                ClientPresentation.setBounds(!boundaries);
                 notify(boundaries ? "boundviz.message.boundary.visualization_2" : "boundviz.message.boundary.visualization");
                 break;
             case "easyadd": case "vizedit":
@@ -158,26 +230,42 @@ public final class ClientEditor {
     }
 
     private static void easyArgs(String value) {
-        Minecraft mc = Minecraft.getInstance();
         String[] words = value.trim().split("\\s+");
+        easy(java.util.Arrays.copyOfRange(words,1,words.length));
+    }
+
+    static void easy(String... args) {
+        Minecraft mc = Minecraft.getInstance();
         try {
-            String action = ClassicEasyAdd.apply(EDITOR,java.util.Arrays.copyOfRange(words,1,words.length),ClientPlatform.y(mc));
+            if (busy) return;
+            String action = ClassicEasyAdd.apply(EDITOR,args,ClientPlatform.y(mc));
+            message = "";
             recording = "record".equals(action);
             if (recording || "cancel".equals(action)) {
                 mc.displayGuiScreen(null);
                 if (recording) notifyRecording();
             } else if ("save".equals(action)) {
-                if (!EditorChannel.toServer(EditorChannel.SAVE,current,EDITOR.request())) notify("vizedit.error.size");
-            } else {
-                EditorScreen screen = new EditorScreen();
-                if ("properties".equals(action)) screen.showProperties();
-                mc.displayGuiScreen(screen);
-            }
-        } catch (IllegalArgumentException invalid) { notify(invalid.getMessage()); }
+                submit(EDITOR.request());
+            } else mc.displayGuiScreen(new EasyAddScreen());
+        } catch (IllegalArgumentException invalid) {
+            message = invalid.getMessage();
+            notify(message);
+        }
+    }
+
+    static boolean submit(String request) {
+        if (busy) return false;
+        busy = EditorChannel.toServer(ClassicEasyAdd.step()==ClassicEasyAdd.Step.REVIEW ? "easy_save" : EditorChannel.SAVE,current,request);
+        submitted = System.nanoTime();
+        message = busy ? "vizedit.ui.busy" : "vizedit.error.size";
+        return busy;
     }
 
     private static void open(boolean create) {
-        if (!recording) {
+        if (create) { easy(); return; }
+        ClassicEasyAdd.reset();
+        areahint.classic.ClassicRecording.end();
+        if (!recording && !areahint.classic.ClassicMenuFlow.restoreRevision(EDITOR)) {
             String selected = !create && !EDITOR.areas().isEmpty() ? EDITOR.areas().get(0).get("name").getAsString() : null;
             EDITOR.select(selected);
         }
@@ -217,7 +305,8 @@ public final class ClientEditor {
 
     @SubscribeEvent
     public void world(RenderWorldLastEvent event) {
-        if (!boundaries && !recording) return;
+        JsonObject preview=areahint.classic.ClassicMenuFlow.previewAt(current);
+        if (!boundaries && !recording && areahint.classic.ClassicRecording.operation()==null && preview==null) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || current == null || !current.equals(EDITOR.dimension())) return;
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_LINE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_DEPTH_BUFFER_BIT);
@@ -229,7 +318,9 @@ public final class ClientEditor {
             GL11.glDepthMask(false);
             GL11.glLineWidth(2f);
             if (boundaries) for (JsonObject area : EDITOR.areas()) outline(area, ClientPlatform.y(mc));
+            if (preview!=null) outline(preview,ClientPlatform.y(mc));
             if (recording) outline(EDITOR.draft(), ClientPlatform.y(mc));
+            if (areahint.classic.ClassicRecording.operation() != null) outline(areahint.classic.ClassicRecording.overlay(), ClientPlatform.y(mc));
         } finally {
             GL11.glPopMatrix();
             GL11.glPopAttrib();

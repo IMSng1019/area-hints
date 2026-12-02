@@ -8,10 +8,19 @@ import net.minecraft.entity.player.EntityPlayerMP;
 final class LegacyMessages {
     private static final Field PLAYER_LANGUAGE = languageField();
 
+    static void error(ICommandSender sender,Exception error) {
+        String message=error.getMessage();
+        if (message==null) message="vizedit.error.invalid";
+        if (message.matches("[a-z][a-z0-9_.]+")) LegacyForge.reply(sender,message,"");
+        else LegacyForge.reply(sender,"",message);
+    }
+
     static String lookup(ICommandSender sender, String key) {
         if (key.isEmpty()) return "";
         // 原版指令消息交由原版客户端自行翻译。
         if (key.startsWith("commands.")) return null;
+        // 模组客户端保留翻译键，在聊天事件中使用玩家锁定的语言，原版客户端仍得到可读字面量。
+        if (sender instanceof EntityPlayerMP && LegacyPeers.connected(LegacyChannel.connection((EntityPlayerMP)sender))) return null;
         String locale = null;
         if (sender instanceof EntityPlayerMP && PLAYER_LANGUAGE != null) {
             try {

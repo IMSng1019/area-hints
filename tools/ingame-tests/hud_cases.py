@@ -106,7 +106,7 @@ def _hold(game, mode, label):
 
 def _after_fade(game, mode):
     if game.classic:
-        # 经典客户端保留上一段文本，动画计时 3.5 或 4.25 秒后停止绘制。
+        # 经典客户端保留上一段文本，3.8 秒动画结束后用实际截图检查淡出。
         deadline = time.monotonic() + 4.4
         game.wait(lambda: time.monotonic() >= deadline, "经典标题显示时段结束", timeout=8)
     else:

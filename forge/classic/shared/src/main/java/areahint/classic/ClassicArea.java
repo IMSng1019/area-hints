@@ -127,6 +127,8 @@ final class ClassicArea {
     private static JsonObject vertex(double x, double z) {
         JsonObject vertex = new JsonObject();
         vertex.addProperty("x", x);
+        // 旧域名文件把二级顶点的纵向坐标记作 y，主版的 Vertex 反序列化器读取 z。
+        vertex.addProperty("y", z);
         vertex.addProperty("z", z);
         return vertex;
     }

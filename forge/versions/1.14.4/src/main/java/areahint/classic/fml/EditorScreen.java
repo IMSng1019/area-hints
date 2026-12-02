@@ -5,6 +5,7 @@ import net.minecraft.client.gui.widget.button.Button;
 
 /** 将共享坐标画布和属性表单绑定到本版本 Screen 的绘制接口。 */
 public final class EditorScreen extends BaseEditorScreen {
+    @Override void focusInput(TextFieldWidget widget) { setFocused(widget); widget.setFocused2(true); }
     @Override void button(int x, int y, int w, String label, Runnable action) {
         addButton(new Button(x,y,w,18,label,ignored -> action.run()));
     }

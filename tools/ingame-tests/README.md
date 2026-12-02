@@ -58,11 +58,23 @@ $testPython = '.\.deps\ingame-test-venv\Scripts\python.exe'
 
 GUI 用例通过游戏里的点击、输入、滚动和返回操作逐项核对可视指令入口，并对特定流程检查取消、确认和保存后的实际状态。入口通过说明该路径可达，报告中的 `verified_workflows` 给出另外验到结果的操作。标题用例保留稳定和淡出后的 PNG，按基线的水平居中、距顶部四分之一屏高的锚点，核对字形边界、字号和两行副字幕的位置。该预期适用于安装模组的客户端，允许字体留白及像素取整。
 
+复测玩家的界面状态时可以使用下面的命令。默认的完整测试也包含这些用例。
+
+```powershell
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --minecraft-dir L:\cs --no-build --provision --accept-eula --case 'gui.area-*' --case 'gui.approval-*' --case gui.description-book --case 'hud.text.*'
+```
+
+- **域名编辑与地图管理**。检查玩家在域名树中搜索空结果、恢复选择、输入重名、取消修改、保存中英混排名称并重新读取。适用的 Xaero 版本从地图中真实选取域名，验证管理向导的预填对象与取消后的正式数据。经典 Forge 使用其原生属性表单。
+- **多人服审批**。测试玩家以普通权限提交变色申请，验证审批前、退回后、重提、批准及拒绝时的正式域名数据、可操作按钮、意见和分页历史。空待审列表在新建专服中验收。用例使用同一个真实账号轮换普通玩家与管理员权限。
+- **域名描述书**。在正式书本界面提交空白页、写入两页中英混排文字、来回翻页、保存后重开、取消草稿和确认删除。短按绑定键读回当前域名，核对纸面笔画及存档原文。经典 Forge 在指令中录入描述，使用本代原版书本验收阅读。
+- **玩家会看到的文字**。通过进出域名触发长中文标题、自动换行以及有明确换行的混排副字幕，对照当前游戏字体独立绘制的字样检查缺字、错序、遮挡和裁切。混排场景切换 Minecraft 自带的 Unicode 字体并核对字宽和实际字形。遇到原版自动调整 GUI 缩放时，`observed_viewports` 会记录启用该字体时实际使用的缩放。
+- **查看操作结果**。`player_state_coverage` 按实际目标、窗口及用例列出 `verified`（状态及独立 PNG）、`unverified`（仍缺证据）和 `case_status`。点击某个页面后仍须核对相应的游戏状态、数据或真实图像。遗漏声明的状态会使该用例失败。某一步失败时，只要仍能核实窗口，已经验证的前序状态会保留，后续操作列为未核实。
+
 - 总报告的 `complete` 仅在全部选定目标执行结束后设为 `true`。先查看本轮 `scope`、`result` 和每项状态。失败或缺少适用依赖的测试也会正常结束并给出原因。全部选项均不适用时，`result` 为 `not_applicable`。
 - `visual_coverage` 按显示配置和用例统计。`selected_status` 对应本次选中的视觉检查，`status` 同时考虑该版本其它适用的视觉用例。`gaps` 列出失败、未运行及被筛选掉的项目。缺少本次截图、帧缓冲尺寸错误、误用其它用例截图均无法通过。
 - `screen_coverage` 从待测 JAR 的实际继承关系枚举具体 Screen 类，包括内部类和对话框。每项视觉用例开始和结束时都会核对实际窗口、帧缓冲和 GUI 缩放。`coverage_gaps` 表示存在具体缺口。按尺寸查看 `layout_checked`、`observed_without_layout_check`、`not_observed`，可以定位有截图与布局断言的界面、只观察到的界面及未进入的界面。`menu_entries` 逐个核对入口与对应页面的独立截图，多条入口可以共用一个 Screen。静态存在的类也可能是占位或只在特定条件下出现。
 - `suite_status` 的 `passed_for_tested_scope` 表示该目标在所列条件下通过已声明断言。`incomplete` 表示范围或证据有缺口。复用通过结果时请对应发布包 SHA、实际加载器、窗口和所测操作。新页面、其它语言或资源包、未覆盖的错误状态与视觉观感，需要相应的断言或针对性复核。
-- 发布前可在完整命令后加 `--require-visual-coverage`。即便被筛选的指令本身都通过，只要 UI/HUD 有失败、遗漏的显示配置或页面布局证据缺口，进程就返回非零退出码。每个目标的 `ui_hud_result` 给出对应结论，`passed_for_configured_checks` 的范围限于配置中的页面、路径和显示条件。
+- 完整运行会把 UI/HUD 失败、配置内缺少证据的玩家状态及缺少布局验证的页面计入验收结果，进程返回非零退出码。使用 `--case` 或 `--profile` 复现单项时，可加 `--require-visual-coverage` 同时要求整套界面验收通过。每个目标的 `ui_hud_result` 给出对应结论，`passed_for_configured_checks` 的范围限于配置中的页面、路径和显示条件。
 
 新增或修改指令时，更新 `command_coverage.py` 的预期可执行分支，并在 `cases.py`、`editing_cases.py` 或 `approval_cases.py` 中补上玩家操作和结果断言。运行时注册对账负责发现新增、缺失或改名的路径。经典 Forge 还按其旧命令分发方式逐项验证。无命令的标题切换、绑定键等行为有自己的场景。联动的适用条件、所需模组和行为断言集中在 `integrations.py`。
 

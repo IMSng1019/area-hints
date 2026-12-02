@@ -98,8 +98,8 @@ class Game:
         return next((a for a in self.areas() if a["name"] == name), None)
 
     def add(self, record):
-        if self.classic and self.target.mc in {"1.7.10", "1.8.9", "1.12.2"}:
-            # 早期 Forge 只接受玩家执行 add，长夹具走模组支持的文件导入和完整重载流程。
+        if self.classic:
+            # 经典 Forge 的 add 需要玩家身份，长夹具走隔离存档导入与模组的重载流程。
             from suite import write_json
             rows = self.areas()
             if any(item["name"] == record["name"] for item in rows):

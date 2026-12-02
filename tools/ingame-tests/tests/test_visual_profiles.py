@@ -8,11 +8,31 @@ import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from suite import Context, Scenario
-from run import execute_cases, planned_profiles
+from run import execute_cases, measure_display, planned_profiles
 from visual_profiles import Display, DEFAULT_DISPLAYS, check_viewport, gui_evidence, ui_hud_result, visual_summary
 
 
 class VisualProfilesTest(unittest.TestCase):
+    def test_window_recovery_requires_a_fresh_size_and_only_happens_before_a_case(self):
+        from suite import NotRun
+        with TemporaryDirectory() as tmp:
+            ctx = Context(None, tmp, lambda: None)
+            ctx.requested_display = Display(960, 540, 2)
+            view = {"windowWidth": 960, "windowHeight": 504, "framebufferWidth": 960,
+                    "framebufferHeight": 540, "width": 480, "height": 270, "guiScale": 2}
+            actions = []
+            def reply(op, action, **options):
+                actions.append(action)
+                if action == "restore-window":
+                    view["windowHeight"] = options["height"]
+                return view.copy()
+            ctx.call = reply
+            with self.assertRaises(NotRun):
+                measure_display(ctx)
+            self.assertEqual(actions, ["viewport"])
+            self.assertEqual(measure_display(ctx, prepare=True)["windowHeight"], 540)
+            self.assertEqual(actions[1:], ["viewport", "restore-window", "viewport"])
+
     def test_extra_displays_only_repeat_visual_checks(self):
         normal = Scenario("commands.inventory", "指令树", lambda _: None)
         visual = Scenario("hud.position.opengl", "位置", lambda _: None, visual=True)

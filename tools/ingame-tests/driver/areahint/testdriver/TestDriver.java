@@ -260,6 +260,9 @@ public final class TestDriver {
     }
 
     private static void fail(Throwable error) {
+        while (error instanceof java.lang.reflect.InvocationTargetException && error.getCause() != null) {
+            error = error.getCause();
+        }
         reply = new JsonObject();
         reply.addProperty("id", lastId);
         reply.addProperty("ok", false);
@@ -327,7 +330,12 @@ public final class TestDriver {
             case "screenshot": return addon("IntegrationChecks", "screenshot", mc, req);
             case "integration": return addon("IntegrationChecks", "inspect", mc, req);
             case "ui": return addon("GuiActions", "inspect", mc, req);
-            case "hud": return addon("HudVisual", "inspect", mc, req);
+            case "approval-view": return addon("ApprovalGuiProbe", "inspect", mc, req);
+            case "area-gui": return addon("AreaGui", "inspect", mc, req);
+            case "book-view": return addon("BookPageProbe", "inspect", mc, req);
+            case "hud":
+                String probe = req.get("action").getAsString().startsWith("text-") ? "PlayerTextProbe" : "HudVisual";
+                return addon(probe, "inspect", mc, req);
             case "capture-key": return addon("CaptureKey", "press", mc, req);
             case "book-input": return addon("CaptureKey", "book", mc, req);
             case "approval-action": return addon("CaptureKey", "approval", mc, req);

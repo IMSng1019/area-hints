@@ -18,7 +18,8 @@ from server_install import server_template
 from screen_coverage import class_families, summarize_screens
 from suite import Context, GameUnavailable, NotRun, missing_requirements, write_json
 from targets import ROOT, matrix, version_tuple
-from visual_profiles import DEFAULT_DISPLAYS, METRICS, Display, check_screenshots, check_viewport, gui_evidence, ui_hud_result, visual_summary
+from visual_profiles import (DEFAULT_DISPLAYS, METRICS, Display, check_screenshots, check_viewport,
+                             gui_evidence, player_state_evidence, player_state_summary, ui_hud_result, visual_summary)
 
 
 def arguments():
@@ -93,13 +94,19 @@ def profile_for(case):
 
 
 def case_catalog(target):
+    import approval_gui_cases
+    import area_gui_cases
     import cases
+    import book_gui_cases
     import gui_cases
     import hud_cases
     import integrations
+    import player_text
     import world_cases
-    scenarios = [*cases.scenarios(target), *world_cases.scenarios(target), *integrations.scenarios(target),
-                 *hud_cases.scenarios(target), *gui_cases.scenarios(target)]
+    # 在其他提交请求的用例之前检查新建测试服的空待审列表。
+    scenarios = [*approval_gui_cases.scenarios(target), *cases.scenarios(target), *world_cases.scenarios(target),
+                 *integrations.scenarios(target), *hud_cases.scenarios(target), *player_text.scenarios(target), *gui_cases.scenarios(target),
+                 *book_gui_cases.scenarios(target), *area_gui_cases.scenarios(target)]
     ids = [s.id for s in scenarios]
     if len(set(ids)) != len(ids):
         raise ValueError("用例 ID 重复：" + ", ".join(k for k,v in Counter(ids).items() if v > 1))
@@ -125,12 +132,23 @@ def planned_profiles(selected, displays, server_template):
 
 def exclusions_for(target, patterns, profile):
     import integrations
+    from command_coverage import is_classic
     exclusions = integrations.exclusions(target)
+    if is_classic(target):
+        for name in ("gui.approval-empty", "gui.approval-player", "gui.approval-reject"):
+            exclusions[name] = "经典版本通过玩家指令处理审批，没有现代审批详情和历史界面"
+        exclusions["gui.area-editor-search"] = "经典编辑器使用本代域名选择器，没有可输入的域名树搜索框"
+        exclusions["gui.area-management"] = "经典 Xaero 打开本代编辑器，现代管理面板不适用"
+    elif "integration.xaero.interaction" in exclusions:
+        exclusions["gui.area-management"] = exclusions["integration.xaero.interaction"]
     if "integration.vulkan" in exclusions:
         exclusions["hud.position.vulkan"] = exclusions["integration.vulkan"]
     if profile != "all":
         groups = {case.id: profile_for(case) for case in integrations.definitions(target)}
         groups["hud.position.vulkan"] = "vulkan"
+        groups.update(dict.fromkeys(("gui.approval-empty", "gui.approval-player", "gui.approval-reject",
+                                     "gui.area-editor-search"), "core"))
+        groups["gui.area-management"] = "integrations"
         exclusions = {k: v for k, v in exclusions.items() if groups.get(k) == profile}
     return {k: v for k, v in exclusions.items() if match(k, patterns)}
 
@@ -153,11 +171,24 @@ def command_summary(target, profiles):
             "unverified_paths": sorted(expected - verified)}
 
 
-def measure_display(ctx):
+def measure_display(ctx, *, prepare=False):
     if ctx.requested_display is None:
         raise NotRun("缺少本轮请求的显示配置")
     view = ctx.call("ui", action="viewport")
-    error = check_viewport(ctx.requested_display, view)
+    display = ctx.requested_display
+    error = check_viewport(display, view)
+    if prepare and error and (view.get("windowWidth"), view.get("windowHeight")) != (display.width, display.height):
+        try:
+            ctx.call("ui", action="restore-window", width=display.width, height=display.height)
+            def measured():
+                current = ctx.call("ui", action="viewport")
+                return current if check_viewport(display, current) is None else None
+            view = ctx.wait(measured, f"等待测试窗口恢复为 {display.key}", timeout=4)
+            error = None
+        except GameUnavailable:
+            raise
+        except (AssertionError, RuntimeError) as exc:
+            raise NotRun(f"{error}。本轮恢复游戏窗口后仍无法取得目标尺寸：{exc}") from exc
     if error:
         raise NotRun(error)
     return {key: view[key] for key in METRICS}
@@ -184,7 +215,7 @@ def execute_cases(ctx, selected, results, report_path):
             try:
                 previous = {p.name for p in evidence_dir.glob("*.png")} if case.visual else set()
                 if case.visual:
-                    before = measure_display(ctx)
+                    before = measure_display(ctx, prepare=True)
                     ctx.viewport = before.copy()
                 outcome = case.run(ctx)
                 if case.visual:
@@ -207,6 +238,8 @@ def execute_cases(ctx, selected, results, report_path):
                 return
             except Exception as exc:
                 result = row(case, "failed", f"{type(exc).__name__}: {exc}")
+                if getattr(exc, "__notes__", None):
+                    result["notes"] = exc.__notes__
                 try:
                     result["screenshot"] = ctx.call("screenshot", name="fail-" + case.id)
                 except Exception as shot_error:
@@ -229,6 +262,18 @@ def execute_cases(ctx, selected, results, report_path):
             result["display_verified"] = before is not None and before == after
             result["viewport"] = {"before": before, "after": after}
             result["screens_observed"] = sorted(ctx.case_screens)
+            if case.player_states and result["display_verified"]:
+                try:
+                    verified = player_state_evidence(case, evidence_dir, previous, ctx.visual_evidence, before)
+                    result["player_states"] = verified
+                    missing_states = [state for state in case.player_states if state not in verified]
+                    if result["status"] == "passed" and missing_states:
+                        raise AssertionError("未核实玩家操作的结果：" + ", ".join(missing_states))
+                except (AssertionError, OSError) as error:
+                    if result["status"] == "passed":
+                        result.update(status="failed", detail=str(error))
+                    else:
+                        result["player_state_error"] = str(error)
             if case.id.startswith("gui.") and result["display_verified"]:
                 layout, entries = gui_evidence(
                     evidence_dir, previous, ctx.visual_evidence, before, result["status"] == "passed")
@@ -310,8 +355,7 @@ def run_profile(target, args, profile, selected, release, directory, display=DEF
         ctx.timeout = args.step_timeout
         if any(case.visual for case in selected):
             try:
-                ctx.viewport = ctx.call("ui", action="viewport")
-                ctx.visual_issue = check_viewport(display, ctx.viewport)
+                ctx.viewport = measure_display(ctx, prepare=True)
                 display_info["observed"] = ctx.viewport
             except GameUnavailable:
                 raise
@@ -422,6 +466,7 @@ def main():
             report["counts"] = {"not_applicable": len(excluded[target])}
             report["suite_status"] = "not_selected"
             report["visual_coverage"] = visual_summary(catalogs[target], selected, args.displays, [])
+            report["player_state_coverage"] = player_state_summary(catalogs[target], selected, args.displays, [])
             report["ui_hud_result"] = "not_reviewed"
             bad |= args.require_visual_coverage
             write_json(directory / "report.json", summary)
@@ -457,9 +502,12 @@ def main():
             from gui_cases import expected_routes
             report["screen_coverage"] = summarize_screens(hierarchies[release], args.displays, report["profiles"],
                                                           expected_routes(target))
-        report["ui_hud_result"] = ui_hud_result(report["visual_coverage"], report.get("screen_coverage", {}))
+        report["player_state_coverage"] = player_state_summary(catalogs[target], selected, args.displays, report["profiles"])
+        report["ui_hud_result"] = ui_hud_result(report["visual_coverage"], report.get("screen_coverage", {}),
+                                               report["player_state_coverage"])
         execution_error = "error" in report or any("error" in p for p in report["profiles"])
-        missing_required_visuals = args.require_visual_coverage and report["ui_hud_result"] != "passed_for_configured_checks"
+        full_suite = len(selected) == len(catalogs[target])
+        missing_required_visuals = (args.require_visual_coverage or full_suite) and report["ui_hud_result"] != "passed_for_configured_checks"
         incomplete = (len(selected) != len(catalogs[target]) or counts["not_run"] or
                       report["command_coverage"]["unverified_paths"] or
                       report["visual_coverage"]["status"] != "passed_for_tested_scope" or missing_required_visuals)

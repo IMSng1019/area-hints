@@ -23,6 +23,11 @@ class Scenario:
     requires: tuple = ()
     dedicated: bool = False
     visual: bool = False
+    player_states: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if self.player_states and (not self.visual or len(set(self.player_states)) != len(self.player_states)):
+            raise ValueError(f"{self.id} 的玩家状态需要视觉用例和唯一名称")
 
 
 def missing_requirements(case, installed):
@@ -65,6 +70,17 @@ class Context:
         self.visual_evidence = {}
         self.screens_observed = set()
         self.case_screens = set()
+
+    def record_player_state(self, state, screenshot, *, viewport=None):
+        """由用例在操作结果断言完成后调用，报告还会核对图片所属用例及实际尺寸。"""
+        if screenshot not in self.visual_evidence.get("screenshots", ()):
+            raise AssertionError(f"{state} 缺少当前用例的截图 {screenshot}")
+        states = self.visual_evidence.setdefault("playerStates", {})
+        if state in states or screenshot in states.values():
+            raise AssertionError(f"玩家状态或截图重复使用：{state} / {screenshot}")
+        states[state] = screenshot
+        if viewport is not None:
+            self.visual_evidence.setdefault("stateViewports", {})[state] = dict(viewport)
 
     def check_process(self):
         code = self.poll()

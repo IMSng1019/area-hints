@@ -250,6 +250,15 @@ public final class GuiActions {
                 int bottom = ((Number)Reflect.call(widget,new String[]{"getRowBottom","method_25319","m_93485_","func_238525_j_"},i)).intValue();
                 if (bottom<=clip.y || top>=clip.y+clip.h) continue;
                 Rect rowClip = clip.intersect(new Rect(clip.x,top,clip.w,bottom-top));
+                if (screen.getClass().getSimpleName().equals("WizardSelectionListScreen")) {
+                    // 通用向导把文字画在行上，整行接收点击，没有独立按钮。
+                    Object selection = Reflect.field(row, "item");
+                    double cx = rowClip.x + rowClip.w * .5, cy = rowClip.y + rowClip.h * .5;
+                    Object at = Reflect.call(widget, new String[]{"getEntryAtPosition","method_25308","m_93412_"}, cx, cy);
+                    describe(path + "/row-" + Integer.toHexString(System.identityHashCode(row)), "row", row,
+                            (String) Reflect.get(selection, "title"), new Rect(clip.x,top,clip.w,bottom-top),
+                            clip, true, true, true, at == row && hover(screen,cx,cy) == widget);
+                }
                 int j=0;
                 for (Object child : children(row)) {
                     JsonObject item=control(child,path+"/"+i+"/"+j++,rowClip,widget,row);
@@ -317,6 +326,10 @@ public final class GuiActions {
         if ("buttonInk".equals(action)) return buttonInk(request);
         Object screen=GameClient.screen(game);
         if ("viewport".equals(action)) return viewport(game,screen);
+        if ("restore-window".equals(action)) {
+            restoreWindow(game, request.get("width").getAsInt(), request.get("height").getAsInt());
+            return true;
+        }
         if ("snapshot".equals(action)) return new Snapshot(game,screen).result;
         if (screen==null) throw new IllegalStateException("当前没有打开的游戏界面");
         boolean classic=legacy(screen);
@@ -363,6 +376,29 @@ public final class GuiActions {
                 throw new IllegalStateException("没有已聚焦的文本输入框");
             default: throw new IllegalArgumentException("未知的 GUI 操作 " + action);
         }
+    }
+
+    /** 仅恢复当前测试进程创建的窗口，尺寸最终由下一次游戏帧独立读取。 */
+    private static void restoreWindow(Object game, int width, int height) throws Exception {
+        Object window = property(game, new String[]{"getWindow","getMainWindow","method_22683","m_91268_","func_228018_at_"}, "mainWindow");
+        if (window == null) {
+            Object mode = Reflect.type("org.lwjgl.opengl.DisplayMode").getConstructor(int.class, int.class).newInstance(width, height);
+            Reflect.call(Reflect.type("org.lwjgl.opengl.Display"), new String[]{"setDisplayMode"}, mode);
+            return;
+        }
+        Object handle = property(window, new String[]{"getHandle","getWindow","handle","method_4490","m_85439_","func_198092_i"});
+        try {
+            Class<?> glfw = Reflect.type("org.lwjgl.glfw.GLFW");
+            // 只对当前 OpenGL 上下文所属的 GLFW 窗口发送恢复事件，SDL 使用游戏自己的窗口接口。
+            if (handle instanceof Long && (Long)handle != 0 && handle.equals(Reflect.get(glfw, "glfwGetCurrentContext"))) {
+                Reflect.call(glfw, new String[]{"glfwRestoreWindow"}, handle);
+                Reflect.call(glfw, new String[]{"glfwSetWindowSize"}, handle, width, height);
+                return;
+            }
+        } catch (ClassNotFoundException | IllegalStateException unusedGlfw) {
+            // 当前运行时没有使用 GLFW。
+        }
+        Reflect.call(window, new String[]{"setWindowedSize","setWindowed","method_36813","m_166462_"}, width, height);
     }
 
     private static JsonObject screenBases(JsonObject request) throws ClassNotFoundException {

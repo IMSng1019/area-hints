@@ -139,9 +139,56 @@ def visual_summary(declared, selected, displays, profiles):
             "gaps": gaps}
 
 
-def ui_hud_result(visual, screens):
+def player_state_evidence(case, directory, previous, evidence, viewport):
+    """只认可本轮此窗口中新生成且尺寸正确、由结果断言关联的那一帧。"""
+    claimed = evidence.get("playerStates", {})
+    verified = {}
+    for state, shot in claimed.items():
+        if state not in case.player_states:
+            raise AssertionError(f"{case.id} 记录了未声明的玩家状态 {state}")
+        if shot in verified.values() or shot not in evidence.get("screenshots", ()):
+            raise AssertionError(f"{state} 缺少专属截图 {shot}")
+        actual = evidence.get("stateViewports", {}).get(state, viewport)
+        window = Display(viewport["windowWidth"], viewport["windowHeight"], 0)
+        error = check_viewport(window, actual)
+        if error:
+            raise AssertionError(f"{state} 的取证视口无效：{error}")
+        check_screenshots(directory, previous, {"checks": [state], "screenshots": [shot]}, actual)
+        verified[state] = shot
+    return verified
+
+
+def player_state_summary(declared, selected, displays, profiles):
+    """按实际目标、显示配置和用例核对玩家状态，保留失败前已经独立验到的结果。"""
+    selected_ids = {case.id for case in selected}
+    rows = {(p["display"]["requested"], row["id"]): row for p in profiles
+            if p.get("display", {}).get("matched") for row in p["cases"]}
+    by_display = {}
+    expected_count = verified_count = 0
+    for display in displays:
+        cases = {}
+        for case in declared:
+            if not case.player_states:
+                continue
+            row = rows.get((display.key, case.id), {})
+            status = row.get("status", "not_run" if case.id in selected_ids else "not_selected")
+            verified = row.get("player_states", {}) if row.get("display_verified") else {}
+            verified = {key: verified[key] for key in case.player_states if key in verified}
+            missing = [key for key in case.player_states if key not in verified]
+            cases[case.id] = {"case_status": status, "verified": verified, "unverified": missing}
+            overrides = row.get("visual", {}).get("stateViewports", {})
+            cases[case.id]["observed_viewports"] = {key: overrides[key] for key in verified if key in overrides}
+            verified_count += len(verified)
+            expected_count += len(case.player_states)
+        by_display[display.key] = cases
+    return {"expected": expected_count, "verified": verified_count, "by_display": by_display}
+
+
+def ui_hud_result(visual, screens, player_states=None):
     if visual["failed"]:
         return "failed"
     if visual["status"] != "passed_for_tested_scope" or screens.get("status") != "known_layouts_checked":
+        return "coverage_gaps"
+    if player_states is not None and player_states["expected"] != player_states["verified"]:
         return "coverage_gaps"
     return "passed_for_configured_checks"

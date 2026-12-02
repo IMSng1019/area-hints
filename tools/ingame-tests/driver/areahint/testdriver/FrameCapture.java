@@ -42,7 +42,15 @@ final class FrameCapture {
             Object renderer = Reflect.field(mc, "gameRenderer", "field_1773");
             buffer = Reflect.call(renderer, new String[]{"mainRenderTarget"});
         }
-        if (!captureNative(helper, buffer, target)) captureLegacy(helper, buffer, target);
+        try {
+            if (!captureNative(helper, buffer, target)) captureLegacy(helper, buffer, target);
+        } catch (ReflectiveOperationException error) {
+            Throwable cause = error;
+            while (cause instanceof java.lang.reflect.InvocationTargetException && cause.getCause() != null) {
+                cause = cause.getCause();
+            }
+            throw new IllegalStateException("无法从游戏帧缓冲写出截图：" + cause, cause);
+        }
         return target.toAbsolutePath().toString();
     }
 
@@ -109,8 +117,8 @@ final class FrameCapture {
                 }
             } else {
                 // 仅文件参数的 PNG 编码方法，各代的原版/SRG/intermediary 名称。
-                Reflect.call(image, new String[]{"writeToFile", "writeTo", "writeFile", "method_4325",
-                        "m_85056_", "func_195710_a"}, temporary.toFile());
+                Reflect.call(image, new String[]{"writeToFile", "writeTo", "writeFile", "write", "method_4325",
+                        "m_85056_", "func_209271_a", "func_195710_a"}, temporary.toFile());
             }
             publish(temporary, target);
         } finally {

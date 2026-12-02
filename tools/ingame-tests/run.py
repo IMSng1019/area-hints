@@ -18,7 +18,7 @@ from server_install import server_template
 from screen_coverage import class_families, summarize_screens
 from suite import Context, GameUnavailable, NotRun, missing_requirements, write_json
 from targets import ROOT, matrix, version_tuple
-from visual_profiles import DEFAULT_DISPLAYS, METRICS, Display, check_screenshots, check_viewport, gui_evidence, visual_summary
+from visual_profiles import DEFAULT_DISPLAYS, METRICS, Display, check_screenshots, check_viewport, gui_evidence, ui_hud_result, visual_summary
 
 
 def arguments():
@@ -32,6 +32,8 @@ def arguments():
     parser.add_argument("--profile", choices=["all", "core", "integrations", "vulkan"], default="all")
     parser.add_argument("--display", dest="displays", action="append", type=Display.parse,
                         help="视觉用例的实际窗口和 GUI 缩放，可重复，例如 --display 960x540@2")
+    parser.add_argument("--require-visual-coverage", action="store_true",
+                        help="所选目标有已知 GUI/HUD 失败或覆盖缺口时返回非零退出码")
     parser.add_argument("--minecraft-dir", type=Path, default=os.getenv("INGAME_MINECRAFT_DIR"))
     parser.add_argument("--instance", help="启动器中指定的已安装实例 ID")
     parser.add_argument("--mods", type=Path, action="append", default=[], help="目标匹配的联动 JAR 目录")
@@ -404,7 +406,8 @@ def main():
     directory = args.output / stamp
     directory.mkdir(parents=True)
     summary = {"complete": False, "scope": {"case": args.patterns, "profile": args.profile,
-               "target_ids": [t.key for t in targets], "displays": [d.key for d in args.displays]}, "targets": []}
+               "target_ids": [t.key for t in targets], "displays": [d.key for d in args.displays],
+               "require_visual_coverage": args.require_visual_coverage}, "targets": []}
     write_json(directory / "report.json", summary)
     built = {}
     hierarchies = {}
@@ -419,6 +422,8 @@ def main():
             report["counts"] = {"not_applicable": len(excluded[target])}
             report["suite_status"] = "not_selected"
             report["visual_coverage"] = visual_summary(catalogs[target], selected, args.displays, [])
+            report["ui_hud_result"] = "not_reviewed"
+            bad |= args.require_visual_coverage
             write_json(directory / "report.json", summary)
             continue
         try:
@@ -452,19 +457,22 @@ def main():
             from gui_cases import expected_routes
             report["screen_coverage"] = summarize_screens(hierarchies[release], args.displays, report["profiles"],
                                                           expected_routes(target))
+        report["ui_hud_result"] = ui_hud_result(report["visual_coverage"], report.get("screen_coverage", {}))
         execution_error = "error" in report or any("error" in p for p in report["profiles"])
+        missing_required_visuals = args.require_visual_coverage and report["ui_hud_result"] != "passed_for_configured_checks"
         incomplete = (len(selected) != len(catalogs[target]) or counts["not_run"] or
                       report["command_coverage"]["unverified_paths"] or
-                      report["visual_coverage"]["status"] != "passed_for_tested_scope")
+                      report["visual_coverage"]["status"] != "passed_for_tested_scope" or missing_required_visuals)
         if execution_error or counts["failed"]:
             report["suite_status"] = "failed"
         elif incomplete:
             report["suite_status"] = "incomplete"
         else:
             report["suite_status"] = "passed_for_tested_scope"
-        bad |= bool(counts["failed"] or counts["not_run"] or execution_error or
+        bad |= bool(counts["failed"] or counts["not_run"] or execution_error or missing_required_visuals or
                     (len(selected) == len(catalogs[target]) and incomplete))
         print(dict(counts), flush=True)
+        print(f"GUI/HUD {report['ui_hud_result']}", flush=True)
         write_json(directory / "report.json", summary)
     summary["complete"] = True
     summary["result"] = "needs_attention" if bad else "passed_for_requested_scope"

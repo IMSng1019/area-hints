@@ -9,7 +9,7 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from suite import Context, Scenario
 from run import execute_cases, planned_profiles
-from visual_profiles import Display, DEFAULT_DISPLAYS, check_viewport, gui_evidence, visual_summary
+from visual_profiles import Display, DEFAULT_DISPLAYS, check_viewport, gui_evidence, ui_hud_result, visual_summary
 
 
 class VisualProfilesTest(unittest.TestCase):
@@ -92,3 +92,10 @@ class VisualProfilesTest(unittest.TestCase):
                     "observedRoutes":{"first":{"status":"passed","screenshot":"s.png","screen":"A"},
                                       "second":{"status":"passed","screenshot":"s.png","screen":"B"}}}
         self.assertEqual(gui_evidence(Path("."),set(),evidence,{"framebufferWidth":1},True)[1], [])
+
+    def test_a_green_selected_case_does_not_cover_an_unknown_page(self):
+        passed = {"failed": 0, "status": "passed_for_tested_scope"}
+        self.assertEqual(ui_hud_result(passed, {"status":"coverage_gaps"}), "coverage_gaps")
+        self.assertEqual(ui_hud_result(passed, {}), "coverage_gaps")
+        self.assertEqual(ui_hud_result({"failed":1}, {"status":"known_layouts_checked"}), "failed")
+        self.assertEqual(ui_hud_result(passed, {"status":"known_layouts_checked"}), "passed_for_configured_checks")

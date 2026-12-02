@@ -137,3 +137,11 @@ def visual_summary(declared, selected, displays, profiles):
             "passed": counters["passed"], "failed": counters["failed"],
             "not_run": counters["not_run"], "not_selected": counters["not_selected"], "by_group": groups,
             "gaps": gaps}
+
+
+def ui_hud_result(visual, screens):
+    if visual["failed"]:
+        return "failed"
+    if visual["status"] != "passed_for_tested_scope" or screens.get("status") != "known_layouts_checked":
+        return "coverage_gaps"
+    return "passed_for_configured_checks"

@@ -62,6 +62,7 @@ GUI 用例通过游戏里的点击、输入、滚动和返回操作逐项核对�
 - `visual_coverage` 按显示配置和用例统计。`selected_status` 对应本次选中的视觉检查，`status` 同时考虑该版本其它适用的视觉用例。`gaps` 列出失败、未运行及被筛选掉的项目。缺少本次截图、帧缓冲尺寸错误、误用其它用例截图均无法通过。
 - `screen_coverage` 从待测 JAR 的实际继承关系枚举具体 Screen 类，包括内部类和对话框。每项视觉用例开始和结束时都会核对实际窗口、帧缓冲和 GUI 缩放。`coverage_gaps` 表示存在具体缺口。按尺寸查看 `layout_checked`、`observed_without_layout_check`、`not_observed`，可以定位有截图与布局断言的界面、只观察到的界面及未进入的界面。`menu_entries` 逐个核对入口与对应页面的独立截图，多条入口可以共用一个 Screen。静态存在的类也可能是占位或只在特定条件下出现。
 - `suite_status` 的 `passed_for_tested_scope` 表示该目标在所列条件下通过已声明断言。`incomplete` 表示范围或证据有缺口。复用通过结果时请对应发布包 SHA、实际加载器、窗口和所测操作。新页面、其它语言或资源包、未覆盖的错误状态与视觉观感，需要相应的断言或针对性复核。
+- 发布前可在完整命令后加 `--require-visual-coverage`。即便被筛选的指令本身都通过，只要 UI/HUD 有失败、遗漏的显示配置或页面布局证据缺口，进程就返回非零退出码。每个目标的 `ui_hud_result` 给出对应结论，`passed_for_configured_checks` 的范围限于配置中的页面、路径和显示条件。
 
 新增或修改指令时，更新 `command_coverage.py` 的预期可执行分支，并在 `cases.py`、`editing_cases.py` 或 `approval_cases.py` 中补上玩家操作和结果断言。运行时注册对账负责发现新增、缺失或改名的路径。经典 Forge 还按其旧命令分发方式逐项验证。无命令的标题切换、绑定键等行为有自己的场景。联动的适用条件、所需模组和行为断言集中在 `integrations.py`。
 

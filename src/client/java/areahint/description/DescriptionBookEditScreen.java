@@ -41,7 +41,6 @@ public final class DescriptionBookEditScreen extends Screen {
     private PageTurnWidget nextPageButton;
     private PageTurnWidget previousPageButton;
     private boolean submitted;
-    private boolean canceled;
 
     private DescriptionBookEditScreen(PlayerEntity player, List<String> pages, Screen previousScreen) {
         super(Text.literal(I18nManager.translate("description.book.title")));
@@ -86,14 +85,14 @@ public final class DescriptionBookEditScreen extends Screen {
 
     @Override
     public void removed() {
-        if (!submitted && !canceled && DescriptionManager.getInstance().isWaitingForBookInput()) {
+        // 取消按钮、Esc 和外部关屏都要结束录入，短按绑定键才能继续查看域名描述。
+        if (!submitted && DescriptionManager.getInstance().isWaitingForBookInput()) {
             DescriptionManager.getInstance().cancel();
         }
     }
 
     @Override
     public void close() {
-        canceled = true;
         MinecraftClient client = MinecraftClient.getInstance();
         if (client != null) {
             client.setScreen(previousScreen);

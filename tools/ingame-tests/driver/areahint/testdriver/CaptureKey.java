@@ -24,7 +24,13 @@ public final class CaptureKey {
         if (!"WAITING_FOR_KEY".equals(String.valueOf(Reflect.get(manager, "getCurrentState")))) {
             throw new IllegalStateException("客户端尚未进入按键捕获状态");
         }
-        Reflect.call(manager, new String[]{"handleKeyPress"}, glfw, key.toUpperCase(java.util.Locale.ROOT));
+        int physicalKey = glfw;
+        try {
+            physicalKey = ((Number)Reflect.field(Reflect.type("com.mojang.blaze3d.platform.InputConstants"),
+                    "KEY_" + key.toUpperCase(java.util.Locale.ROOT))).intValue();
+        } catch (ClassNotFoundException | NoSuchFieldException older) { /* 早期 GLFW 客户端沿用字母键码。 */ }
+        // SDL 收到物理扫描码；产品确认后将其转换成历史配置编号，二者要分别核验。
+        Reflect.call(manager, new String[]{"handleKeyPress"}, physicalKey, key.toUpperCase(java.util.Locale.ROOT));
         if (!"CONFIRMING".equals(String.valueOf(Reflect.get(manager, "getCurrentState")))) {
             throw new IllegalStateException("更换按键没有进入待确认状态");
         }

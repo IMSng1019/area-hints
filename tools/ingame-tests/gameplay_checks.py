@@ -135,9 +135,10 @@ class Game:
             self.call("key", name=name, down=False)
 
     def bound_letter(self):
-        # 松开时的回执包含实际键位；前三个值属于 GLFW，后三个属于经典 LWJGL2。
+        # 原版使用 GLFW、经典 LWJGL2 或新版 SDL 的物理键码。
         code = self.call("key", name="bound", down=False).get("code")
-        return {88: "x", 86: "v", 66: "b", 45: "x", 47: "v", 48: "b"}[code]
+        return {88: "x", 86: "v", 66: "b", 45: "x", 47: "v", 48: "b",
+                27: "x", 25: "v", 5: "b"}[code]
 
     def bind(self, letter):
         self.close()

@@ -22,6 +22,7 @@ class Scenario:
     run: Callable
     requires: tuple = ()
     dedicated: bool = False
+    visual: bool = False
 
 
 def missing_requirements(case, installed):
@@ -58,6 +59,12 @@ class Context:
         self.server = None
         self.server_dir = None
         self.player_name = None
+        self.viewport = {}
+        self.requested_display = None
+        self.visual_issue = None
+        self.visual_evidence = {}
+        self.screens_observed = set()
+        self.case_screens = set()
 
     def check_process(self):
         code = self.poll()
@@ -95,6 +102,14 @@ class Context:
         raise GameUnavailable(f"等待驱动响应超时：{op} #{self.sequence}")
 
     def _record(self, request, reply):
+        if reply.get("ok"):
+            value = reply.get("value")
+            screen = value.get("screenClass") if isinstance(value, dict) else None
+            if request.get("op") == "screen":
+                screen = value
+            if isinstance(screen, str) and screen.startswith("areahint."):
+                self.screens_observed.add(screen)
+                self.case_screens.add(screen)
         with (self.channel / "steps.jsonl").open("a", encoding="utf-8") as output:
             output.write(json.dumps(dict(case=self.case_id, request=request, response=reply),
                                     ensure_ascii=False) + "\n")

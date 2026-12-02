@@ -1,0 +1,577 @@
+"""从游戏窗口的真实控件进入域名面板，并核对可操作布局和玩家可观察的结果。"""
+from collections import Counter
+from contextlib import contextmanager
+import json
+
+from command_coverage import is_classic
+from gameplay_checks import Game, fresh_chat, plain, rectangle
+from suite import GameUnavailable, Scenario
+from targets import ROOT, version_tuple
+
+
+# 冻结玩家应能访问的页面，运行时从实际列表取观察值，双向核对入口。
+_SELECTION = "WizardSelectionListScreen"
+_CONFIRM = "WizardConfirmScreen"
+MODERN_ROUTES = {}
+for names, classes in (
+    ("help", ("HelpCommandScreen",)),
+    ("boundviz", ("BoundVizScreen",)),
+    ("debug", ("DebugScreen",)),
+    ("language serverlanguage", (_SELECTION,)),
+    ("on off reload firstdimname_skip", (_CONFIRM,)),
+    ("frequency easyadd addarea firstdimname", ("WizardTextInputScreen",)),
+    ("hintrender titlestyle titlesize replacesubtitlesize add settp check", ("WizardOptionScreen",)),
+    ("replacesoundevent", ("SoundEventCategoryScreen",)),
+    ("soundlevel", ("SoundLevelScreen",)),
+    ("editviz", ("VizEditScreen",)),
+    ("replacebutton", ("WaitingForKeyScreen",)),
+    ("delete addsubtitle replacesubtitle deletesubtitle replacesubtitlecolor recolor rename "
+     "replaceareagamemode applyurbanarea sethigh tcp udp dimensionalityname dimensionalitycolor "
+     "expandarea shrinkarea dividearea addhint deletehint addsignature deletesignature", (_SELECTION, _CONFIRM)),
+    ("adddescription replacedescription deletedescription adddimensionalitydescription "
+     "replacedimensionalitydescription deletedimensionalitydescription", (_SELECTION, "MessageScreen")),
+):
+    MODERN_ROUTES.update(dict.fromkeys(names.split(), classes))
+
+_TITLE_KEYS = {"help": "commandui.help.title", "editviz": "vizedit.ui.title",
+               "easyadd": "commandui.easyadd.name.title", "addarea": "commandui.easyadd.name.title"}
+CLASSIC_ROUTES = (set(MODERN_ROUTES) - {"addarea"}) | {"approval"}
+_PANEL, _LIST = "CommandPanelScreen", "CommandListScreen"
+_CLASSIC_MENUS = {"LegacyMenuScreen", "CommandMenu"}
+
+
+def expected_routes(target):
+    return set(CLASSIC_ROUTES if is_classic(target) else MODERN_ROUTES)
+
+
+def inventory_delta(expected, actual):
+    counts = Counter(actual)
+    return {"missing": sorted(expected - counts.keys()), "unexpected": sorted(counts.keys() - expected),
+            "duplicate": sorted(key for key, count in counts.items() if count > 1)}
+
+
+def layout_errors(view, complete_labels=False):
+    """固定控件应在视口中可命中；滚动列表边缘可以出现尚未完全滚入的行。"""
+    width, height = view["width"], view["height"]
+    if min(width, height, view["framebufferWidth"], view["framebufferHeight"], view["guiScale"]) <= 0:
+        return ["视口或 GUI 缩放无效"]
+    errors = []
+    for item in view["widgets"]:
+        if item["kind"] not in {"button", "text"} or not item["visible"] or not item["enabled"] or item.get("inList"):
+            continue
+        x, y, w, h = (item[key] for key in ("x", "y", "width", "height"))
+        name = item["text"] or item["id"]
+        if w <= 0 or h <= 0 or min(x, y) < 0 or x + w > width or y + h > height:
+            errors.append(f"{name} 的矩形 {(x,y,w,h)} 超出 {width}×{height}")
+        elif not item["hit"]:
+            errors.append(f"{name} 的中心不能命中该可用控件")
+        if complete_labels and item["kind"] == "button" and item.get("textWidth", 0) > w - 2:
+            errors.append(f"{name} 的文字宽 {item['textWidth']} 大于控件可用宽 {w-2}")
+    return errors
+
+
+def _short(view):
+    return (view.get("screenClass") or "").rsplit(".", 1)[-1].rsplit("$", 1)[-1]
+
+
+def _actionable(view, kind=None):
+    return [w for w in view["widgets"] if w["visible"] and w["enabled"] and w["hit"]
+            and (kind is None or w["kind"] == kind)]
+
+
+def label_ink_errors(buttons, frames):
+    expected = {w["id"]: w["text"] for w in buttons}
+    observed = {w["id"]: w for w in frames}
+    if expected.keys() != observed.keys():
+        return ["截图中未量取全部固定按钮的标签笔画"]
+    errors = []
+    for ident, label in expected.items():
+        ink = observed[ident]
+        sx, sy = ink["scaleX"], ink["scaleY"]
+        if (sx <= 0 or sy <= 0 or ink["inkPixels"] < 4 * sx * sy
+                or ink["glyphRows"] < 3 * sy or ink["glyphColumns"] < 3 * sx
+                or len(label.strip()) > 1 and ink["maxRuns"] < 2):
+            errors.append(f"{label!r} 中央未画出可辨识的亮暗笔画：{ink}")
+    return errors
+
+
+class Gui:
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.game = Game(ctx)
+        self.classic = self.game.classic
+        self.paged = self.classic and version_tuple(ctx.target.mc) >= (1, 14)
+        self.evidence = ctx.visual_evidence
+        self.evidence.update(screenshots=[], pageCaptures={}, layoutScreens=[], checks=[], observedRoutes={})
+        lang = self.game.config().get("language", "zh_cn")
+        directory = ROOT / "src/main/resources/assets/areas-hint/lang"
+        self.labels = json.loads((directory / "en_us.json").read_text("utf-8"))
+        if (directory / (lang + ".json")).is_file():
+            self.labels.update(json.loads((directory / (lang + ".json")).read_text("utf-8")))
+
+    def call(self, action, **fields):
+        return self.ctx.call("ui", action=action, **fields)
+
+    def snapshot(self):
+        return self.call("snapshot")
+
+    def wait_view(self, test, message, timeout=6):
+        def matches():
+            view = self.snapshot()
+            return view if test(view) else None
+        return self.ctx.wait(matches, message, timeout)
+
+    def screen(self, *classes):
+        return self.wait_view(lambda v: _short(v) in classes, "等待界面 " + "/".join(classes))
+
+    def validate(self, view, *, full_labels=False):
+        errors = layout_errors(view, full_labels)
+        if errors:
+            raise AssertionError("；".join(errors[:8]))
+        if not _actionable(view):
+            raise AssertionError(f"{view['screenClass']} 没有可命中的控件")
+        if view["screenClass"] not in self.evidence["layoutScreens"]:
+            self.evidence["layoutScreens"].append(view["screenClass"])
+        return {"screen": view["screenClass"], "title": plain(view["title"]),
+                "width": view["width"], "height": view["height"],
+                "visibleControls": len(_actionable(view))}
+
+    def capture(self, label, view):
+        name = self.ctx.case_id.replace(".", "-") + "-" + label
+        self.game.ticks(2)
+        assert self.snapshot().get("screenClass") == view["screenClass"], "截图前界面发生变化"
+        self.ctx.call("screenshot", name=name)
+        path = self.ctx.channel / "evidence" / (name + ".png")
+        self.ctx.wait(lambda: path.is_file() and path.stat().st_size > 32, "写入 " + name)
+        self.evidence["screenshots"].append(name + ".png")
+        self.evidence["pageCaptures"][name + ".png"] = view.get("screenClass")
+        if _short(view) in {_PANEL, _CONFIRM, "WizardTextInputScreen"}:
+            buttons = [w for w in _actionable(view, "button") if w["text"] and not w.get("inList")]
+            if not buttons or any(w.get("textWidth", 0) <= 0 for w in buttons):
+                raise AssertionError("无法测量该页面的固定按钮文字")
+            sample = self.call("buttonInk", frame=name, guiWidth=view["width"], guiHeight=view["height"],
+                               widgets=[{k: w[k] for k in ("id", "x", "y", "width", "height", "textWidth")}
+                                        for w in buttons])
+            if (sample["width"], sample["height"]) != (view["framebufferWidth"], view["framebufferHeight"]):
+                raise AssertionError("量取按钮文字时视口尺寸已变")
+            errors = label_ink_errors(buttons, sample["buttons"])
+            names = {w["id"]: w["text"] for w in buttons}
+            self.evidence.setdefault("buttonLabels", {})[name + ".png"] = [
+                dict(item, text=names.get(item["id"], "")) for item in sample["buttons"]]
+            if errors:
+                raise AssertionError("；".join(errors))
+            metric = "实际界面截图中固定按钮中央存在多行、多列对比笔画"
+            if metric not in self.evidence["checks"]:
+                self.evidence["checks"].append(metric)
+        return name + ".png"
+
+    def click(self, item):
+        if not (item["enabled"] and item["visible"] and item["hit"]):
+            raise AssertionError(f"控件不能从屏幕坐标操作：{item['text'] or item['id']}")
+        self.call("click", widgetId=item["id"])
+
+    def label_button(self, view, key):
+        label = self.labels[key]
+        matches = [w for w in _actionable(view, "button") if plain(w["text"]) == label]
+        if len(matches) != 1:
+            labels = [w["text"] for w in _actionable(view, "button")]
+            raise AssertionError(f"需要一个可点击的 {label!r}，实际为 {labels}")
+        return matches[0]
+
+    def edit(self, view, text):
+        fields = _actionable(view, "text")
+        if len(fields) != 1:
+            raise AssertionError(f"{view['title']} 应有一个可输入的文本框，实际 {len(fields)}")
+        self.click(fields[0])
+        self.call("clear")
+        if text:
+            self.call("text", text=str(text))
+        self.wait_view(lambda v: any(w.get("value") == text for w in _actionable(v, "text")), f"文本框显示 {text!r}")
+
+    def leave(self):
+        # Esc 交还给业务界面，以便录点、描述编辑等会话执行自己的取消逻辑。
+        for _ in range(5):
+            if not self.game.state().get("screen"):
+                return
+            self.call("back")
+            self.game.ticks(2)
+        if self.game.state().get("screen"):
+            raise AssertionError("从 GUI 逐层返回后仍未回到世界")
+
+    def panel(self):
+        if self.classic and not self.paged:
+            self.ctx.command("areahint")
+            return self.screen(*_CLASSIC_MENUS)
+        # 经典 1.14/1.16 的无参指令输出帮助，双列图形面板由长按绑定键进入。
+        panel = "CommandMenu" if self.paged else _PANEL
+        self.ctx.call("key", name="bound", down=True)
+        try:
+            self.ctx.wait(lambda: self.game.state().get("screen") == panel, "从游戏中长按绑定键打开主面板")
+        finally:
+            self.ctx.call("key", name="bound", down=False)
+        return self.screen(panel)
+
+    def menu(self):
+        self.leave()
+        view = self.panel()
+        if self.classic:
+            return view
+        self.click(self.label_button(view, "commandui.button.commands"))
+        return self.screen(_LIST)
+
+    def page_next(self, view):
+        if self.paged:
+            candidates = [w for w in _actionable(view, "button") if w["text"] == ">"]
+            if len(candidates) != 1:
+                raise AssertionError("经典菜单的翻页按钮不可用")
+            self.click(candidates[0])
+        else:
+            lists = [w for w in view["widgets"] if w["kind"] == "list" and w["visible"]]
+            if lists:
+                rect = lists[0]
+                x = rect["x"] + rect["width"] // 2
+                y = rect["y"] + rect["height"] // 2
+            else:
+                x, y = view["width"] // 2, view["height"] // 2
+            self.call("scroll", x=x, y=y, amount=-4)
+        self.game.ticks(3)
+        return self.snapshot()
+
+    def buttons(self, view):
+        return {w["commandId"]: w for w in _actionable(view) if w.get("commandId")}
+
+    def inventory(self, view, expected):
+        if view.get("inventoryComplete"):
+            if "commandIds" not in view:
+                raise AssertionError("完整菜单快照缺少真实条目")
+            return view["commandIds"]
+        found, pages = set(), []
+        for _ in range(len(expected) + 2):
+            page = [w["commandId"] for w in _actionable(view) if w.get("commandId")]
+            pages.extend(page)
+            visible = set(page)
+            found.update(visible)
+            next_view = self.page_next(view)
+            if set(self.buttons(next_view)) == visible:
+                return pages if self.paged else sorted(found)
+            view = next_view
+        raise AssertionError("菜单翻页没有到达末尾")
+
+    def route(self, name):
+        view = self.menu()
+        if self.paged:
+            for _ in range(len(CLASSIC_ROUTES)):
+                if name in self.buttons(view):
+                    break
+                next_view = self.page_next(view)
+                if set(self.buttons(next_view)) == set(self.buttons(view)):
+                    break
+                view = next_view
+        else:
+            self.edit(view, name)
+            view = self.wait_view(lambda v: name in self.buttons(v), f"搜索后显示 {name} 的可点击项")
+        item = self.buttons(view).get(name)
+        if item is None:
+            raise AssertionError(f"列表中没有可点击的 {name}")
+        trace = self.evidence["observedRoutes"].get(name)
+        if trace is not None:
+            trace["sourceButton"] = {field: item.get(field) for field in
+                                     ("text", "x", "y", "width", "height", "textWidth", "fullyVisible")}
+            if item.get("textWidth", 0) > item["width"] - 2:
+                self.evidence.setdefault("labelsWiderThanButton", []).append(name)
+        if item.get("fullyVisible") is False:
+            raise AssertionError(f"{name} 的入口按钮在选中时没有完整进入视口")
+        previous_chat = self.game.state().get("chat", []) if self.paged and name == "approval" else []
+        self.click(item)
+        if self.classic:
+            if self.paged and name == "approval":
+                # 这代面板直接请求审批列表，空列表时结果在聊天 HUD。
+                self.screen("")
+                self.ctx.wait(lambda: any(relevant in plain(s).lower() for s in
+                              fresh_chat(previous_chat, self.game.state().get("chat", []))
+                              for relevant in ("approval", "request", "审批", "申请")), "审批入口显示新的列表结果")
+                return self.snapshot()
+            return self.wait_view(lambda v: v.get("classicCommand") == name and bool(self.classic_options(v, name)),
+                                  f"进入 {name} 的实际参数菜单")
+        title = self.labels[_TITLE_KEYS.get(name, "commandui." + name + ".title")]
+        return self.wait_view(lambda v: _short(v) in MODERN_ROUTES[name] and plain(v["title"]) == title,
+                              f"{name} 应显示 {title}，页面类型 {MODERN_ROUTES[name]}")
+
+    def classic_options(self, view, name):
+        prefix = "/areahint " + name
+        return [w for w in _actionable(view) if plain(w.get("command", w["text"])) == prefix
+                or plain(w.get("command", w["text"])).startswith(prefix + " ")]
+
+
+@contextmanager
+def session(ctx):
+    ui = Gui(ctx)
+    old = None
+    error = None
+    try:
+        if not ui.classic:
+            # 默认 X 在部分客户端与原版工具栏冲突，入口遍历使用正式改键流程绑定 V。
+            old = ui.game.bound_letter()
+            if old != "v":
+                ui.game.bind("v")
+        yield ui
+    except Exception as exc:
+        error = exc
+        raise
+    finally:
+        try:
+            try:
+                ui.leave()
+            finally:
+                if old and old != "v":
+                    ui.game.bind(old)
+        except Exception as cleanup:
+            if error is None:
+                raise
+            error.add_note(f"恢复 GUI 测试输入失败：{cleanup}")
+
+
+@contextmanager
+def subtitle_fixture(ui):
+    # 删除副字幕与修改颜色的入口仅向有副字幕的域名提供候选项。
+    name = "QaGuiSubtitle"
+    game = ui.game
+    if game.area(name):
+        raise AssertionError(f"测试域名 {name} 在本轮开始前已存在")
+    game.add(rectangle(name, 104, 104, 8, subtitle="UI fixture", subtitlecolor="#55FF55"))
+    try:
+        yield
+    finally:
+        ui.leave()
+        game.step("delete")
+        game.step("delete select " + name)
+        game.cmd("delete confirm")
+        game.wait(lambda: game.area(name) is None, "移除测试用副字幕域名")
+
+
+def command_entries(ctx):
+    with session(ctx) as ui, subtitle_fixture(ui):
+        expected = expected_routes(ctx.target)
+        view = ui.menu()
+        rows = ui.evidence["observedRoutes"]
+        ui.evidence["expectedRoutes"] = sorted(expected)
+        ui.evidence["unverifiedStates"] = ["各入口后续的所有分支、文本排版与提示框美观度"]
+        ui.capture("list", view)
+        observed = ui.inventory(view, expected)
+        diff = inventory_delta(expected, observed)
+        ui.evidence["inventory"] = {"observed": sorted(observed), **diff}
+        ui.evidence["checks"].append("实际菜单条目与独立预期双向对账")
+        for name in sorted(expected):
+            entry = rows[name] = {"level": "entry", "status": "not_run"}
+            if name in diff["missing"]:
+                continue
+            try:
+                view = ui.route(name)
+                entry["screen"] = view.get("screenClass")
+                entry["screenshot"] = ui.capture(name, view)
+                if view.get("screenClass"):
+                    entry.update(ui.validate(view))
+                entry["status"] = "passed"
+            except GameUnavailable:
+                raise
+            except Exception as exc:
+                entry.update(status="failed", detail=str(exc))
+                try:
+                    failed = ui.snapshot()
+                    entry["observedScreen"] = failed.get("screenClass")
+                    entry["evidence"] = ui.capture(name + "-failure", failed)
+                except Exception as evidence_error:
+                    entry["evidenceError"] = str(evidence_error)
+        ui.evidence["checks"].append("逐入口真实点击、目标页面或子选项、固定控件边界及命中")
+        failures = [name for name, row in rows.items() if row["status"] != "passed"]
+        if any(diff.values()) or failures:
+            raise AssertionError(f"菜单差异 {diff}，未通过的图形入口 {failures}")
+
+
+def _classic_select(ui, view, name, value=""):
+    command = ("/areahint " + name + " " + value).strip()
+    matches = [w for w in ui.classic_options(view, name) if plain(w.get("command", w["text"])) == command]
+    if len(matches) != 1:
+        raise AssertionError(f"需要一个菜单项 {command}，实际为 {[w['text'] for w in view['widgets']]}")
+    ui.click(matches[0])
+    if ui.paged:
+        # 中代 Forge 先用所选参数预填聊天栏，由玩家按回车提交。
+        ui.wait_view(lambda v: "Chat" in _short(v) or "chat" in _short(v).lower(), "进入预填的聊天界面")
+        ui.call("enter")
+
+
+def frequency(ctx):
+    with session(ctx) as ui:
+        old = ui.game.config().get("frequency", 1)
+        new = 10 if old != 10 else 5
+        def change(value, save):
+            view = ui.route("frequency")
+            ui.validate(view, full_labels=not ui.classic)
+            if ui.classic:
+                if save:
+                    _classic_select(ui, view, "frequency", f"{value:g}")
+                else:
+                    ui.call("back")
+            else:
+                ui.edit(view, str(value))
+                ui.click(ui.label_button(ui.snapshot(), "commandui.button.next" if save else "commandui.button.cancel"))
+        try:
+            view = ui.route("frequency")
+            ui.capture("input", view)
+            if not ui.classic:
+                ui.edit(view, "99")
+                ui.click(ui.label_button(ui.snapshot(), "commandui.button.next"))
+                view = ui.wait_view(lambda v: _short(v) == "WizardTextInputScreen" and
+                                    any(w.get("value") != "99" for w in _actionable(v, "text")),
+                                    "越界输入提交后向导重新显示有效频率")
+                ui.capture("invalid", view)
+                assert ui.game.config().get("frequency", 1) == old, "错误输入不应改变配置"
+                ui.evidence["checks"].append("越界输入重新显示向导且原配置保留")
+            change(new, False)
+            ui.game.ticks(3)
+            assert ui.game.config().get("frequency", 1) == old, "取消后原频率应保留"
+            change(new, True)
+            ui.ctx.wait(lambda: ui.game.config().get("frequency") == new, "从 GUI 保存的频率写入个人配置")
+            ui.evidence["checks"].append("真实菜单修改频率、取消不写盘、提交后持久化")
+        finally:
+            if ui.game.config().get("frequency", 1) != old:
+                if ui.classic and old not in (1, 5, 10, 20, 60):
+                    ui.ctx.command(f"areahint frequency {old}")
+                else:
+                    change(old, True)
+                ui.ctx.wait(lambda: ui.game.config().get("frequency", 1) == old, "恢复原频率")
+
+
+def confirmation(ctx):
+    with session(ctx) as ui:
+        old = ui.game.config().get("enabled", True)
+        change = "off" if old else "on"
+        restore = "on" if old else "off"
+        def submit(name, confirm):
+            view = ui.route(name)
+            if ui.classic:
+                if confirm:
+                    _classic_select(ui, view, name)
+                else:
+                    ui.call("back")
+            else:
+                ui.validate(view, full_labels=True)
+                key = "commandui." + name + ".confirm" if confirm else "commandui.button.cancel"
+                ui.click(ui.label_button(view, key))
+        try:
+            view = ui.route(change)
+            ui.capture("before", view)
+            submit(change, False)
+            ui.game.ticks(3)
+            assert ui.game.config().get("enabled", True) is old, "取消时域名显示状态被修改"
+            submit(change, True)
+            wanted = not old
+            ui.ctx.wait(lambda: ui.game.config().get("enabled") is wanted, "图形确认后切换启用状态")
+            ui.evidence["checks"].append("取消与确认两条图形路径的配置副作用")
+        finally:
+            if ui.game.config().get("enabled", True) is not old:
+                submit(restore, True)
+                ui.ctx.wait(lambda: ui.game.config().get("enabled") is old, "恢复本轮原状态")
+
+
+def _settings_draft(ui, panel):
+    old = ui.game.config().get("enabled", True)
+    def change(view, save):
+        before = ui.game.config().get("enabled", True)
+        ui.click(ui.label_button(view, "commandui.button.settings"))
+        page = ui.screen("AreasHintConfigScreen")
+        ui.validate(page)
+        label = ui.labels["screen.areahint.config.value." + ("on" if before else "off")]
+        candidates = [w for w in _actionable(page, "button") if w.get("inList") and plain(w["text"]) == label]
+        assert candidates, f"设置首页的启用开关 {label!r} 不可用"
+        primary = min(candidates, key=lambda w: w["y"])
+        ui.click(primary)
+        changed_text = ui.labels["screen.areahint.config.value." + ("off" if before else "on")]
+        page = ui.wait_view(lambda v: any(w["id"] == primary["id"] and plain(w["text"]) == changed_text
+                                          for w in _actionable(v, "button")), "设置草稿中的开关显示已改变")
+        assert ui.game.config().get("enabled", True) is before, "按完成前，设置草稿已经写入配置"
+        if not save:
+            ui.capture("settings-draft", page)
+        footer = ui.label_button(page, "screen.areahint.config." + ("done" if save else "cancel"))
+        ui.click(footer)
+        try:
+            view = ui.screen(_PANEL)
+        except AssertionError as error:
+            after = ui.snapshot()
+            old_labels = {w["id"]: w["text"] for w in page["widgets"]}
+            changed = [[old_labels[w["id"]], w["text"]] for w in after["widgets"]
+                       if w["id"] in old_labels and old_labels[w["id"]] != w["text"]]
+            ui.evidence["unexpectedClick"] = {"button": footer["text"], "x": footer["clickX"], "y": footer["clickY"],
+                                              "screen": after.get("screenClass"), "changedLabels": changed}
+            ui.capture("settings-unexpected-click", after)
+            raise AssertionError(f"点击 {footer['text']} 中心 ({footer['clickX']}, {footer['clickY']}) "
+                                 f"后未返回主面板，实际页面 {_short(after)}，其他控件变化 {changed}") from error
+        expected = not before if save else before
+        ui.ctx.wait(lambda: ui.game.config().get("enabled", True) is expected, "设置页离开后的正式启用值正确")
+        return view
+    try:
+        panel = change(panel, False)
+        panel = change(panel, True)
+    finally:
+        if ui.game.config().get("enabled", True) is not old:
+            ui.leave()
+            panel = change(ui.panel(), True)
+    ui.evidence["checks"].append("设置页草稿切换、取消、保存及恢复后的持久化启用状态")
+    return panel
+
+
+def settings_draft(ctx):
+    with session(ctx) as ui:
+        panel = ui.panel()
+        ui.capture("main", panel)
+        _settings_draft(ui, panel)
+
+
+def panel_navigation(ctx):
+    with session(ctx) as ui:
+        view = ui.menu() if ui.classic else ui.panel()
+        ui.capture("main", view)
+        ui.validate(view, full_labels=not ui.classic)
+        if ui.classic:
+            ui.evidence["unverifiedStates"] = ["经典面板使用当前版本的旧版选择器"]
+        else:
+            for label, screen, back_key in (
+                ("commandui.button.settings", "AreasHintConfigScreen", "screen.areahint.config.cancel"),
+                ("commandui.button.boundviz", "BoundVizScreen", "commandui.button.back"),
+                ("commandui.button.language", _SELECTION, "commandui.button.cancel"),
+                ("commandui.button.help", "HelpCommandScreen", "commandui.button.back"),
+                ("approval.ui.requests", "ApprovalListScreen", "approval.ui.back"),
+            ):
+                ui.click(ui.label_button(view, label))
+                page = ui.screen(screen)
+                ui.capture(screen, page)
+                ui.validate(page)
+                ui.click(ui.label_button(page, back_key))
+                if label == "commandui.button.language":
+                    ui.screen("")
+                    view = ui.panel()
+                else:
+                    view = ui.screen(_PANEL)
+            ui.click(ui.label_button(view, "commandui.button.commands"))
+            view = ui.screen(_LIST)
+        original = set(ui.buttons(view))
+        next_view = ui.page_next(view)
+        if original == set(ui.buttons(next_view)) and len(original) < len(CLASSIC_ROUTES if ui.classic else MODERN_ROUTES):
+            raise AssertionError("当前视口仅显示部分命令，实际滚动或翻页未改变可点击条目")
+        ui.capture("scrolled", next_view)
+        if not ui.paged:
+            ui.edit(next_view, "notacommandzzzz")
+            ui.wait_view(lambda v: not ui.buttons(v), "无匹配搜索清空可点击命令")
+            ui.edit(ui.snapshot(), "frequency")
+            ui.wait_view(lambda v: "frequency" in ui.buttons(v), "精确搜索恢复频率入口")
+        ui.evidence["checks"].append("从正式面板点击、滚动或翻页，并通过实际输入筛选命令")
+
+
+def scenarios(target):
+    cases = [Scenario("gui.panel-navigation", "主面板导航、设置、帮助及命令查找", panel_navigation, visual=True),
+             Scenario("gui.command-entries", "逐项点击并核对所有可视指令入口", command_entries, visual=True),
+             Scenario("gui.frequency", "通过图形控件输入、取消及保存频率", frequency, visual=True),
+             Scenario("gui.confirmation", "从真实菜单取消、执行并恢复显示开关", confirmation, visual=True)]
+    if not is_classic(target):
+        cases.append(Scenario("gui.settings-draft", "设置草稿、取消及点击完成后写入配置", settings_draft, visual=True))
+    return cases

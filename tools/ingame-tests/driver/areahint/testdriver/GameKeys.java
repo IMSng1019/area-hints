@@ -35,7 +35,7 @@ final class GameKeys {
                 pollClassic();
             }
             try {
-                Reflect.call(binding, new String[]{"setPressed", "setDown", "method_23481", "m_7249_", "func_225593_"}, down);
+                Reflect.call(binding, new String[]{"setPressed", "setDown", "method_23481", "m_7249_", "func_225593_a_"}, down);
             } catch (NoSuchMethodException classic) {
                 Reflect.call(binding.getClass(), new String[]{"setKeyBindState", "func_74510_a"}, code, down);
                 if (!down) Reflect.set(binding, false, "pressed", "field_74513_e");
@@ -79,7 +79,7 @@ final class GameKeys {
             // 打开界面时，实际输入经屏幕处理，避免关掉屏幕后世界再消费同一个按键。
             sendToScreen(screen, code);
         } else if (screen == null && down) {
-            Reflect.call(binding.getClass(), new String[]{"onKeyPressed", "click", "onTick", "method_1420", "m_90835_", "func_74507_a"}, key);
+            Reflect.call(binding.getClass(), new String[]{"onKeyPressed", "click", "onTick", "method_1420", "m_90835_", "func_197981_a", "func_74507_a"}, key);
         }
         Map<String, Object> receipt = new java.util.LinkedHashMap<>();
         receipt.put("code", code);
@@ -125,7 +125,7 @@ final class GameKeys {
 
     static void sendToScreen(Object screen, int key) throws ReflectiveOperationException {
         try {
-            Reflect.call(screen, new String[]{"keyPressed", "method_25404", "m_7933_"}, key, 0, 0);
+            Reflect.call(screen, new String[]{"keyPressed", "method_25404", "m_7933_", "func_231046_a_"}, key, 0, 0);
         } catch (NoSuchMethodException oldOrNew) {
             try {
                 Reflect.call(screen, new String[]{"keyTyped", "func_73869_a"}, '\0', key);

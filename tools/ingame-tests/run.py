@@ -15,8 +15,10 @@ from uuid import uuid4
 from launcher import prepare, game_java, start_guest
 from server import LocalServer, loopback_port
 from server_install import server_template
+from screen_coverage import class_families, summarize_screens
 from suite import Context, GameUnavailable, NotRun, missing_requirements, write_json
 from targets import ROOT, matrix, version_tuple
+from visual_profiles import DEFAULT_DISPLAYS, METRICS, Display, check_screenshots, check_viewport, gui_evidence, visual_summary
 
 
 def arguments():
@@ -28,6 +30,8 @@ def arguments():
     parser.add_argument("--list-cases", action="store_true")
     parser.add_argument("--case", dest="patterns", action="append", default=[], help="用例 ID 或 glob，可重复")
     parser.add_argument("--profile", choices=["all", "core", "integrations", "vulkan"], default="all")
+    parser.add_argument("--display", dest="displays", action="append", type=Display.parse,
+                        help="视觉用例的实际窗口和 GUI 缩放，可重复，例如 --display 960x540@2")
     parser.add_argument("--minecraft-dir", type=Path, default=os.getenv("INGAME_MINECRAFT_DIR"))
     parser.add_argument("--instance", help="启动器中指定的已安装实例 ID")
     parser.add_argument("--mods", type=Path, action="append", default=[], help="目标匹配的联动 JAR 目录")
@@ -48,6 +52,7 @@ def arguments():
                         help="按 加载器-MC版本 存放可复用测试服模板的目录")
     parser.add_argument("--accept-eula", action="store_true", help="已接受 Minecraft EULA，在本次隔离测试服使用 eula=true")
     args = parser.parse_args()
+    args.displays = tuple(dict.fromkeys(args.displays or DEFAULT_DISPLAYS))
     if not (args.all or args.mc or args.loader or args.list_targets or args.list_cases):
         parser.error("请选择 --loader、--mc 或 --all")
     if args.jar and (not args.mc or not args.loader):
@@ -85,23 +90,45 @@ def profile_for(case):
     return "core"
 
 
-def select_cases(target, args):
+def case_catalog(target):
     import cases
+    import gui_cases
+    import hud_cases
     import integrations
     import world_cases
-    scenarios = [*cases.scenarios(target), *world_cases.scenarios(target), *integrations.scenarios(target)]
+    scenarios = [*cases.scenarios(target), *world_cases.scenarios(target), *integrations.scenarios(target),
+                 *hud_cases.scenarios(target), *gui_cases.scenarios(target)]
     ids = [s.id for s in scenarios]
     if len(set(ids)) != len(ids):
         raise ValueError("用例 ID 重复：" + ", ".join(k for k,v in Counter(ids).items() if v > 1))
-    return [case for case in scenarios if match(case.id, args.patterns) and
+    return scenarios
+
+
+def select_cases(target, args, catalog=None):
+    return [case for case in (case_catalog(target) if catalog is None else catalog) if match(case.id, args.patterns) and
             (args.profile == "all" or profile_for(case) == args.profile)]
+
+
+def planned_profiles(selected, displays, server_template):
+    for index, display in enumerate(displays):
+        groups = {}
+        for case in selected:
+            if index and not case.visual:
+                continue
+            label = profile_for(case) + ("-server" if server_template or case.dedicated else "")
+            groups.setdefault(label, []).append(case)
+        for label, group in groups.items():
+            yield (label if not index else label + "-" + display.key), display, group
 
 
 def exclusions_for(target, patterns, profile):
     import integrations
     exclusions = integrations.exclusions(target)
+    if "integration.vulkan" in exclusions:
+        exclusions["hud.position.vulkan"] = exclusions["integration.vulkan"]
     if profile != "all":
         groups = {case.id: profile_for(case) for case in integrations.definitions(target)}
+        groups["hud.position.vulkan"] = "vulkan"
         exclusions = {k: v for k, v in exclusions.items() if groups.get(k) == profile}
     return {k: v for k, v in exclusions.items() if match(k, patterns)}
 
@@ -124,19 +151,45 @@ def command_summary(target, profiles):
             "unverified_paths": sorted(expected - verified)}
 
 
+def measure_display(ctx):
+    if ctx.requested_display is None:
+        raise NotRun("缺少本轮请求的显示配置")
+    view = ctx.call("ui", action="viewport")
+    error = check_viewport(ctx.requested_display, view)
+    if error:
+        raise NotRun(error)
+    return {key: view[key] for key in METRICS}
+
+
 def execute_cases(ctx, selected, results, report_path):
     for i, case in enumerate(selected):
         ctx.case_id = case.id
         ctx.command_coverage = None
+        ctx.visual_evidence = {}
+        ctx.case_screens.clear()
+        before = after = None
+        previous = set()
+        evidence_dir = ctx.channel / "evidence"
         recovery_error = None
         start = time.monotonic()
         missing = missing_requirements(case, ctx.installed)
         if missing:
             result = row(case, "not_run", "运行条件未满足：" + ", ".join(missing))
+        elif case.visual and ctx.visual_issue:
+            result = row(case, "not_run", ctx.visual_issue)
         else:
             print(f"  {case.id}  {case.title}", flush=True)
             try:
+                previous = {p.name for p in evidence_dir.glob("*.png")} if case.visual else set()
+                if case.visual:
+                    before = measure_display(ctx)
+                    ctx.viewport = before.copy()
                 outcome = case.run(ctx)
+                if case.visual:
+                    after = measure_display(ctx)
+                    if before != after:
+                        raise NotRun("视觉用例执行期间，窗口、帧缓冲或 GUI 缩放发生变化")
+                    check_screenshots(evidence_dir, previous, ctx.visual_evidence, before)
                 result = row(case, "passed", outcome if outcome is not None else "")
             except NotRun as exc:
                 result = row(case, "not_run", str(exc))
@@ -144,6 +197,8 @@ def execute_cases(ctx, selected, results, report_path):
                 interrupted = row(case, "failed", str(exc))
                 if ctx.command_coverage:
                     interrupted["commands"] = ctx.command_coverage
+                if ctx.visual_evidence:
+                    interrupted["visual"] = ctx.visual_evidence
                 results.append(interrupted)
                 results.extend(row(remaining, "not_run", "游戏连接已中断") for remaining in selected[i+1:])
                 write_json(report_path, results)
@@ -162,6 +217,24 @@ def execute_cases(ctx, selected, results, report_path):
         result["seconds"] = round(time.monotonic() - start, 3)
         if ctx.command_coverage:
             result["commands"] = ctx.command_coverage
+        if case.visual:
+            result["visual"] = ctx.visual_evidence
+            if before and after is None:
+                try:
+                    after = measure_display(ctx)
+                except RuntimeError as error:
+                    result["display_error"] = str(error)
+            result["display_verified"] = before is not None and before == after
+            result["viewport"] = {"before": before, "after": after}
+            result["screens_observed"] = sorted(ctx.case_screens)
+            if case.id.startswith("gui.") and result["display_verified"]:
+                layout, entries = gui_evidence(
+                    evidence_dir, previous, ctx.visual_evidence, before, result["status"] == "passed")
+                result["visual"].update(layoutEvidence=layout, entriesWithEvidence=entries)
+                claimed = {key for key, entry in ctx.visual_evidence.get("observedRoutes", {}).items()
+                           if entry.get("status") == "passed"}
+                if result["status"] == "passed" and claimed - set(entries):
+                    result.update(status="failed", detail="缺少独立对应页面截图的入口：" + ", ".join(sorted(claimed - set(entries))))
         results.append(result)
         write_json(report_path, results)
         if recovery_error:
@@ -202,13 +275,14 @@ def verified_ready(ctx, timeout):
     return first
 
 
-def run_profile(target, args, profile, selected, release, directory):
+def run_profile(target, args, profile, selected, release, directory, display=DEFAULT_DISPLAYS[0], families=None):
     directory.mkdir()
     game = directory / "game"
     game.mkdir()
     requested = {key for case in selected for key in case.requires if not key.startswith("!")}
     rows = []
-    diagnostics = {"profile": profile, "cases": rows, "directory": str(directory)}
+    display_info = {"requested": display.key, "matched": None}
+    diagnostics = {"profile": profile, "cases": rows, "directory": str(directory), "display": display_info}
     process = server = ctx = None
     try:
         use_server = args.server_template or any(case.dedicated for case in selected)
@@ -217,7 +291,7 @@ def run_profile(target, args, profile, selected, release, directory):
             template, server_argv = server_template(target, args, java)
         port = loopback_port() if use_server else None
         command, mods, notes, instance = prepare(target, args, game, requested, release,
-                                               f"127.0.0.1:{port}" if port else None)
+                                               f"127.0.0.1:{port}" if port else None, display=display)
         diagnostics.update(instance=instance, installed_files=sorted(mods), dependency_errors=notes)
         if use_server:
             server = LocalServer(template, server_argv, directory / "server",
@@ -226,11 +300,31 @@ def run_profile(target, args, profile, selected, release, directory):
         with (directory / "client.log").open("wb") as log:
             process = subprocess.Popen(command, cwd=game, stdout=log, stderr=subprocess.STDOUT)
         ctx = Context(target, game, process.poll)
+        ctx.requested_display = display
         ctx.server = server
         ctx.server_dir = server.directory if server else None
         ready = verified_ready(ctx, args.startup_timeout)
         diagnostics["runtime"] = ready
         ctx.timeout = args.step_timeout
+        if any(case.visual for case in selected):
+            try:
+                ctx.viewport = ctx.call("ui", action="viewport")
+                ctx.visual_issue = check_viewport(display, ctx.viewport)
+                display_info["observed"] = ctx.viewport
+            except GameUnavailable:
+                raise
+            except RuntimeError as error:
+                ctx.visual_issue = f"无法取得游戏实际显示尺寸：{error}"
+            display_info["matched"] = ctx.visual_issue is None
+            if ctx.visual_issue:
+                display_info["reason"] = ctx.visual_issue
+            if families:
+                try:
+                    diagnostics["screen_bases"] = ctx.call("ui", action="screen-bases", names=sorted(families))
+                except GameUnavailable:
+                    raise
+                except RuntimeError as error:
+                    diagnostics["screen_inventory_error"] = str(error)
         if server:
             ctx.guest = lambda: start_guest(target, args, game, port)
             for jar in (server.directory / "mods").glob("*.jar"):
@@ -245,6 +339,8 @@ def run_profile(target, args, profile, selected, release, directory):
         if isinstance(exc, KeyboardInterrupt):
             raise
     finally:
+        if ctx is not None:
+            diagnostics["screens_observed"] = sorted(ctx.screens_observed)
         if process and process.poll() is None:
             try:
                 if ctx and "runtime" in diagnostics:
@@ -290,7 +386,8 @@ def main():
         for t in targets:
             print(f"{t.key:19} JAR {t.baseline:8} Java {t.java}  {t.loader} {t.loader_version}")
         return 0
-    selections = {t: select_cases(t, args) for t in targets}
+    catalogs = {t: case_catalog(t) for t in targets}
+    selections = {t: select_cases(t, args, catalogs[t]) for t in targets}
     excluded = {t: exclusions_for(t, args.patterns, args.profile) for t in targets}
     if not any(selections.values()) and not any(excluded.values()):
         raise SystemExit("没有匹配的用例")
@@ -298,15 +395,19 @@ def main():
         for target, selected in selections.items():
             for item in selected:
                 profile = profile_for(item) + ("-server" if item.dedicated else "")
-                print(f"{target.key}  {profile}  {item.id}  {item.title}")
+                displays = "  " + ", ".join(d.key for d in args.displays) if item.visual else ""
+                print(f"{target.key}  {profile}  {item.id}  {item.title}{displays}")
             for id_, reason in excluded[target].items():
                 print(f"{target.key}  N/A  {id_}  {reason}")
         return 0
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid4().hex[:8]
     directory = args.output / stamp
     directory.mkdir(parents=True)
-    summary = {"scope": {"case": args.patterns, "profile": args.profile}, "targets": []}
+    summary = {"complete": False, "scope": {"case": args.patterns, "profile": args.profile,
+               "target_ids": [t.key for t in targets], "displays": [d.key for d in args.displays]}, "targets": []}
+    write_json(directory / "report.json", summary)
     built = {}
+    hierarchies = {}
     bad = False
     for target, selected in selections.items():
         subdir = directory / target.key
@@ -316,6 +417,8 @@ def main():
         summary["targets"].append(report)
         if not selected:
             report["counts"] = {"not_applicable": len(excluded[target])}
+            report["suite_status"] = "not_selected"
+            report["visual_coverage"] = visual_summary(catalogs[target], selected, args.displays, [])
             write_json(directory / "report.json", summary)
             continue
         try:
@@ -325,28 +428,49 @@ def main():
                 with (subdir / "build.log").open("wb") as log:
                     subprocess.run(build, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
             if release not in built:
+                hierarchies[release] = class_families(release)
                 built[release] = hashlib.sha256(release.read_bytes()).hexdigest()
             report.update(jar=str(release), sha256=built[release])
-            for profile in ("core", "integrations", "vulkan"):
-                for dedicated in ((True,) if args.server_template else (False, True)):
-                    group = [case for case in selected if profile_for(case) == profile and
-                             (args.server_template or case.dedicated == dedicated)]
-                    if group:
-                        label = profile + ("-server" if dedicated else "")
-                        report["profiles"].append(run_profile(target, args, label, group, release, subdir / label))
-                        write_json(directory / "report.json", summary)
+            for label, display, group in planned_profiles(selected, args.displays, args.server_template):
+                report["profiles"].append(run_profile(target, args, label, group, release, subdir / label,
+                                                      display, hierarchies[release]))
+                write_json(directory / "report.json", summary)
         except Exception as exc:
             report["error"] = str(exc)
-            report["profiles"].append({"profile": "setup", "cases": [row(c, "not_run", str(exc)) for c in selected]})
+            done = {p["profile"] for p in report["profiles"]}
+            for label, display, group in planned_profiles(selected, args.displays, args.server_template):
+                if label not in done:
+                    report["profiles"].append({"profile": label, "display": {"requested": display.key},
+                                               "cases": [row(c, "not_run", str(exc)) for c in group]})
         counts = Counter(r["status"] for p in report["profiles"] for r in p["cases"])
         if excluded[target]:
             counts["not_applicable"] = len(excluded[target])
         report["counts"] = counts
         report["command_coverage"] = command_summary(target, report["profiles"])
-        bad |= bool(counts["failed"] or counts["not_run"] or "error" in report or
-                    any("error" in profile for profile in report["profiles"]))
+        report["visual_coverage"] = visual_summary(catalogs[target], selected, args.displays, report["profiles"])
+        if "jar" in report:
+            from gui_cases import expected_routes
+            report["screen_coverage"] = summarize_screens(hierarchies[release], args.displays, report["profiles"],
+                                                          expected_routes(target))
+        execution_error = "error" in report or any("error" in p for p in report["profiles"])
+        incomplete = (len(selected) != len(catalogs[target]) or counts["not_run"] or
+                      report["command_coverage"]["unverified_paths"] or
+                      report["visual_coverage"]["status"] != "passed_for_tested_scope")
+        if execution_error or counts["failed"]:
+            report["suite_status"] = "failed"
+        elif incomplete:
+            report["suite_status"] = "incomplete"
+        else:
+            report["suite_status"] = "passed_for_tested_scope"
+        bad |= bool(counts["failed"] or counts["not_run"] or execution_error or
+                    (len(selected) == len(catalogs[target]) and incomplete))
         print(dict(counts), flush=True)
         write_json(directory / "report.json", summary)
+    summary["complete"] = True
+    summary["result"] = "needs_attention" if bad else "passed_for_requested_scope"
+    if not any(selections.values()):
+        summary["result"] = "not_applicable"
+    write_json(directory / "report.json", summary)
     print(directory / "report.json", flush=True)
     return int(bad)
 

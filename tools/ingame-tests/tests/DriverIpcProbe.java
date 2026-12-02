@@ -51,6 +51,103 @@ public final class DriverIpcProbe {
         public void func_71400_g() { stopped = true; }
     }
 
+    public static final class UiWindow {
+        public int getScreenWidth() { return 960; }
+        public int getScreenHeight() { return 540; }
+        public int getFramebufferWidth() { return 960; }
+        public int getFramebufferHeight() { return 540; }
+        public int getGuiScaledWidth() { return 480; }
+        public int getGuiScaledHeight() { return 270; }
+        public double getGuiScale() { return 2; }
+    }
+
+    public static final class UiButton {
+        public int x = 8, y = 12, width = 50, height = 20;
+        public boolean active = true, visible = true;
+        public String getMessage() { return "Open"; }
+        public boolean isMouseOver(double px, double py) {
+            return px >= x && px < x + width && py >= y && py < y + height;
+        }
+    }
+
+    public static final class UiScreen {
+        public int width = 480, height = 270;
+        public final UiButton first = new UiButton(), covered = new UiButton();
+        int presses, releases;
+        public String getTitle() { return "Test"; }
+        public java.util.List<UiButton> children() { return java.util.Arrays.asList(first, covered); }
+        public java.util.Optional<UiButton> getChildAt(double x, double y) {
+            return first.isMouseOver(x, y) ? java.util.Optional.of(first) : java.util.Optional.empty();
+        }
+        public boolean mouseClicked(double x, double y, int button) {
+            if (!first.isMouseOver(x, y) || button != 0 || !first.active) throw new AssertionError("错误的控件命中");
+            presses++; return true;
+        }
+        public boolean mouseReleased(double x, double y, int button) { releases++; return true; }
+    }
+
+    public static final class UiGame {
+        public UiScreen currentScreen = new UiScreen();
+        public final UiWindow window = new UiWindow();
+        public UiWindow getWindow() { return window; }
+    }
+
+    private static void verifyUiHitTesting() throws Exception {
+        UiGame game = new UiGame();
+        Class<?> ui = Reflect.type("areahint.testdriver.GuiActions");
+        JsonObject req = new JsonObject();
+        req.addProperty("action", "snapshot");
+        JsonObject state = (JsonObject) Reflect.call(ui, new String[]{"inspect"}, game, req);
+        if (state.get("width").getAsInt()!=480 || state.get("framebufferWidth").getAsInt()!=960) {
+            throw new AssertionError("界面坐标和帧缓冲像素的比例错误");
+        }
+        JsonObject front = state.getAsJsonArray("widgets").get(0).getAsJsonObject();
+        JsonObject covered = state.getAsJsonArray("widgets").get(1).getAsJsonObject();
+        if (!front.get("hit").getAsBoolean() || covered.get("hit").getAsBoolean()) {
+            throw new AssertionError("被遮挡的按钮也被标成可点击");
+        }
+        req.addProperty("action", "click");
+        req.addProperty("id", 42);
+        req.addProperty("widgetId", front.get("id").getAsString());
+        Reflect.call(ui, new String[]{"inspect"}, game, req);
+        if (game.currentScreen.presses != 1 || game.currentScreen.releases != 1) {
+            throw new AssertionError("点击未使用屏幕的正常分派入口");
+        }
+        verifyButtonInk(ui, game, front);
+    }
+
+    private static void verifyButtonInk(Class<?> ui, UiGame game, JsonObject widget) throws Exception {
+        Path evidence = Paths.get(System.getProperty("areahint.test.dir")).resolve("evidence");
+        Files.createDirectories(evidence);
+        JsonObject req = new JsonObject();
+        req.addProperty("action", "buttonInk");
+        req.addProperty("guiWidth", 480);
+        req.addProperty("guiHeight", 270);
+        widget.addProperty("textWidth", 20);
+        com.google.gson.JsonArray widgets = new com.google.gson.JsonArray();
+        widgets.add(widget);
+        req.add("widgets", widgets);
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(480,270,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D canvas = image.createGraphics();
+        canvas.setColor(java.awt.Color.darkGray);
+        canvas.fillRect(8,12,50,20);
+        canvas.setColor(java.awt.Color.white);
+        canvas.drawRect(8,12,49,19);
+        javax.imageio.ImageIO.write(image, "png", evidence.resolve("button-no-label.png").toFile());
+        req.addProperty("frame", "button-no-label");
+        JsonObject result = (JsonObject) Reflect.call(ui,new String[]{"inspect"},game,req);
+        if (result.getAsJsonArray("buttons").get(0).getAsJsonObject().get("inkPixels").getAsInt() != 0)
+            throw new AssertionError("空白按钮边框被误认作标签");
+        for (int x=25; x<43; x+=4) canvas.fillRect(x,18,1,7);
+        canvas.dispose();
+        javax.imageio.ImageIO.write(image, "png", evidence.resolve("button-with-label.png").toFile());
+        req.addProperty("frame", "button-with-label");
+        result = (JsonObject) Reflect.call(ui,new String[]{"inspect"},game,req);
+        JsonObject ink = result.getAsJsonArray("buttons").get(0).getAsJsonObject();
+        if (ink.get("inkPixels").getAsInt()<20 || ink.get("maxRuns").getAsInt()<3)
+            throw new AssertionError("没有检测到位于按钮中央的笔画");
+    }
+
     public static void main(String[] args) throws Exception {
         Path directory = Paths.get(args[0]);
         System.setProperty("areahint.test.dir", directory.toString());
@@ -67,6 +164,7 @@ public final class DriverIpcProbe {
         game.currentScreen = new Object();
         exchange(directory, game, "{\"id\":5,\"op\":\"recover\"}", 5, true);
         if (original.down || game.currentScreen != null) throw new AssertionError("重新绑定后原键或界面未恢复");
+        verifyUiHitTesting();
         legacyShutdown(directory);
         System.out.println("DriverIpcProbe passed on Java " + System.getProperty("java.version"));
     }

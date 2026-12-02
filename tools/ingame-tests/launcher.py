@@ -236,10 +236,12 @@ def multiplayer_options(target, address):
     return {"server": host, "port": port}
 
 
-def prepare(target, args, game, requested, release, server_address=None):
+def prepare(target, args, game, requested, release, server_address=None, *, display=None):
     from minecraft_launcher_lib.command import get_minecraft_command
     from minecraft_launcher_lib.natives import extract_natives
     from driver_build import build_driver
+    from visual_profiles import DEFAULT_DISPLAYS
+    display = display or DEFAULT_DISPLAYS[0]
 
     java = game_java(target.java, args.java)
     root, profile = installation(target, args, java)
@@ -258,7 +260,7 @@ def prepare(target, args, game, requested, release, server_address=None):
     options = {"username": "IngameTester", "uuid": "dd2cbd6dfd053d1b920a827e6588f65d", "token": "0",
                "launcherName": "areas-hint-ingame-tests", "gameDirectory": str(game),
                "nativesDirectory": str(natives), "executablePath": str(java),
-               "customResolution": True, "resolutionWidth": "960", "resolutionHeight": "540",
+               "customResolution": True, "resolutionWidth": str(display.width), "resolutionHeight": str(display.height),
                "jvmArguments": ["-Xmx2G", "-Dfml.earlyprogresswindow=false",
                                 f"-Dareahint.test.dir={game / 'ingame-test'}"]}
     if "vulkanmod" in installed:
@@ -283,7 +285,7 @@ def prepare(target, args, game, requested, release, server_address=None):
         create_world(game.parent / "server", target, client_jar, dedicated=True)
     else:
         create_world(game, target, client_jar)
-    (game / "options.txt").write_text("lang:en_us\nguiScale:2\nrenderDistance:4\nsimulationDistance:4\n"
+    (game / "options.txt").write_text(f"lang:en_us\nguiScale:{display.scale}\nrenderDistance:4\nsimulationDistance:4\n"
                                       "pauseOnLostFocus:false\nskipMultiplayerWarning:true\n"
                                       "onboardAccessibility:false\nmaxFps:40\n", encoding="utf-8")
     # 游戏 JDK 可以是 Java 8，测试包用支持 --release 的 javac 生成该版本可读的字节码。

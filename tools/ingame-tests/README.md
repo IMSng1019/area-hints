@@ -36,6 +36,7 @@ $testPython = '.\.deps\ingame-test-venv\Scripts\python.exe'
 ```
 
 - 默认运行所选目标的全部适用用例。`--case` 可重复指定，复测特定失败项。`--profile core`、`--profile integrations`、`--profile vulkan` 可按环境筛选。Sodium 与 VulkanMod 分开启动。
+- GUI 与标题位置用例默认在 `960x540@2`、`1280x960@3` 和 `1280x720@3` 各跑一次。这里的数值是窗口宽、高和 GUI 缩放。第三种配置覆盖紧凑布局，能检查列表底部是否遮挡“完成”按钮。其余用例在首个窗口运行一次。重复传入 `--display` 可指定要验收的窗口，缩放 `0` 使用游戏自动选择的比例。报告会核对实际窗口、帧缓冲和有效缩放。
 - `--mc` 填真实运行的游戏版本。例如 Fabric 1.20.5 会定位到 1.20.6 基线产物，再在 1.20.5 客户端里验证。可以用 `--jar` 给单个目标指定历史发布包。
 - 通过 `--mods <目录>` 提供自己要验证的第三方模组版本和依赖。可按 `fabric-1.20.4` 等目标名建立子目录，里面直接放 JAR。遇到同一目录有多个匹配版本时，程序会列出文件名。运行时依赖来自真实加载清单。缺少适用依赖会记录为未运行。
 - 通过 `--servers-dir` 复用多个目标的专服模板，每个子目录以 `加载器-MC版本` 命名。单个目标也可用 `--server-template <目录>`。模板可提供 `server-command.json`，例如 `["{java}", "-Xmx2G", "-jar", "fabric-server-launch.jar", "nogui"]`。脚本也能识别 `server.args` 和 Forge 的平台启动参数文件。审批和权限场景在本机回环专服中以实际玩家身份运行。
@@ -48,6 +49,19 @@ $testPython = '.\.deps\ingame-test-venv\Scripts\python.exe'
 每个环境下的 `results.json` 会在用例结束后更新。`client.log`、`game/logs/latest.log`、`game/ingame-test/steps.jsonl` 记录游戏和驱动活动，`game/ingame-test/evidence/` 保存截图，独立服控制台记录在 `server/console.log`。
 
 专服会先接纳装有发布包的测试玩家，再用另一份缺少模组的同版本客户端连接并核对模组自身的拒绝说明。对应日志保存在该环境的 `guest/guest.log` 中。`gameplay.altitude-log` 验证跨出高度范围后的维度提示和域名进出日志，`network.sync` 验证服务端新增、重载域名以后客户端能显示正确标题。
+
+## 查看界面和域名弹出位置
+
+```powershell
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --minecraft-dir L:\cs --no-build --provision --case 'gui.*' --case 'hud.*'
+```
+
+GUI 用例通过游戏里的点击、输入、滚动和返回操作逐项核对可视指令入口，并对特定流程检查取消、确认和保存后的实际状态。入口通过说明该路径可达，报告中的 `verified_workflows` 给出另外验到结果的操作。标题用例保留稳定和淡出后的 PNG，按基线的水平居中、距顶部四分之一屏高的锚点，核对字形边界、字号和两行副字幕的位置。该预期适用于安装模组的客户端，允许字体留白及像素取整。
+
+- 总报告的 `complete` 仅在全部选定目标执行结束后设为 `true`。先查看本轮 `scope`、`result` 和每项状态。失败或缺少适用依赖的测试也会正常结束并给出原因。全部选项均不适用时，`result` 为 `not_applicable`。
+- `visual_coverage` 按显示配置和用例统计。`selected_status` 对应本次选中的视觉检查，`status` 同时考虑该版本其它适用的视觉用例。`gaps` 列出失败、未运行及被筛选掉的项目。缺少本次截图、帧缓冲尺寸错误、误用其它用例截图均无法通过。
+- `screen_coverage` 从待测 JAR 的实际继承关系枚举具体 Screen 类，包括内部类和对话框。每项视觉用例开始和结束时都会核对实际窗口、帧缓冲和 GUI 缩放。`coverage_gaps` 表示存在具体缺口。按尺寸查看 `layout_checked`、`observed_without_layout_check`、`not_observed`，可以定位有截图与布局断言的界面、只观察到的界面及未进入的界面。`menu_entries` 逐个核对入口与对应页面的独立截图，多条入口可以共用一个 Screen。静态存在的类也可能是占位或只在特定条件下出现。
+- `suite_status` 的 `passed_for_tested_scope` 表示该目标在所列条件下通过已声明断言。`incomplete` 表示范围或证据有缺口。复用通过结果时请对应发布包 SHA、实际加载器、窗口和所测操作。新页面、其它语言或资源包、未覆盖的错误状态与视觉观感，需要相应的断言或针对性复核。
 
 新增或修改指令时，更新 `command_coverage.py` 的预期可执行分支，并在 `cases.py`、`editing_cases.py` 或 `approval_cases.py` 中补上玩家操作和结果断言。运行时注册对账负责发现新增、缺失或改名的路径。经典 Forge 还按其旧命令分发方式逐项验证。无命令的标题切换、绑定键等行为有自己的场景。联动的适用条件、所需模组和行为断言集中在 `integrations.py`。
 

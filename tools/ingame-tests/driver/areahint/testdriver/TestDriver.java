@@ -159,11 +159,16 @@ public final class TestDriver {
                 startupScreen = type;
             }
             if (attemptedWorld) return;
-            if (type.equals("net.minecraftforge.client.gui.LoadingErrorScreen")) {
+            if (type.equals("net.minecraftforge.client.gui.LoadingErrorScreen")
+                    || type.equals("net.minecraftforge.fml.client.gui.screen.LoadingErrorScreen")) {
                 Collection<?> errors = (Collection<?>) Reflect.field(screen, "modLoadErrors");
                 Collection<?> warnings = (Collection<?>) Reflect.field(screen, "modLoadWarnings");
                 System.out.println("[Areas Hint Test] Forge loading warnings " + warnings);
                 if (!errors.isEmpty()) throw new IllegalStateException("Forge 模组加载失败 " + errors);
+                if (type.equals("net.minecraftforge.fml.client.gui.screen.LoadingErrorScreen")) {
+                    GuiActions.continueClassicForgeWarning(screen);
+                    return;
+                }
                 // 该页面在只有警告时提供继续按钮，其原生动作就是返回主菜单。
                 GameClient.close(mc);
                 return;
@@ -321,6 +326,8 @@ public final class TestDriver {
                 return true;
             case "screenshot": return addon("IntegrationChecks", "screenshot", mc, req);
             case "integration": return addon("IntegrationChecks", "inspect", mc, req);
+            case "ui": return addon("GuiActions", "inspect", mc, req);
+            case "hud": return addon("HudVisual", "inspect", mc, req);
             case "capture-key": return addon("CaptureKey", "press", mc, req);
             case "book-input": return addon("CaptureKey", "book", mc, req);
             case "approval-action": return addon("CaptureKey", "approval", mc, req);

@@ -66,23 +66,23 @@ final class GameClient {
         }
     }
 
-    static double coordinate(Object player, String method, String intermediary, String srg, String field, String legacy) throws ReflectiveOperationException {
+    static double coordinate(Object player, String method, String intermediary, String srg, String oldForge, String field, String legacy) throws ReflectiveOperationException {
         try {
-            return ((Number) Reflect.get(player, method, intermediary, srg)).doubleValue();
+            return ((Number) Reflect.get(player, method, intermediary, srg, oldForge)).doubleValue();
         } catch (NoSuchMethodException oldPosition) {
             return ((Number) Reflect.field(player, field, legacy)).doubleValue();
         }
     }
 
     static List<Double> position(Object player) throws ReflectiveOperationException {
-        return Arrays.asList(coordinate(player, "getX", "method_23317", "m_20185_", "posX", "field_70165_t"),
+        return Arrays.asList(coordinate(player, "getX", "method_23317", "m_20185_", "func_226277_ct_", "posX", "field_70165_t"),
                 feetY(player),
-                coordinate(player, "getZ", "method_23321", "m_20189_", "posZ", "field_70161_v"));
+                coordinate(player, "getZ", "method_23321", "m_20189_", "func_226281_cx_", "posZ", "field_70161_v"));
     }
 
     private static double feetY(Object player) throws ReflectiveOperationException {
         try {
-            return ((Number) Reflect.get(player, "getY", "method_23318", "m_20186_")).doubleValue();
+            return ((Number) Reflect.get(player, "getY", "method_23318", "m_20186_", "func_226278_cu_")).doubleValue();
         } catch (NoSuchMethodException oldPosition) {
             // 1.7.10 的客户端 posY 含眼高，碰撞箱底面才与 tp 和方块坐标的语义一致。
             try {

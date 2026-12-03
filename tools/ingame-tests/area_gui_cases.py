@@ -14,7 +14,7 @@ SEARCH = ("area.search-empty", "area.search-selected")
 MODERN_PROPERTIES = ("area.properties-open", "area.duplicate-error", "area.unsaved-discard",
                      "area.long-input", "area.long-description", "area.save-review", "area.persisted")
 CLASSIC_PROPERTIES = ("area.properties-open", "area.invalid-level", "area.cancelled",
-                      "area.long-input", "area.persisted")
+                      "area.long-input", "area.save-review", "area.persisted")
 MANAGEMENT = ("area.management-target", "area.management-rename", "area.management-cancelled")
 DESCRIPTION = "城门实测记录 North Gate 42，每次装载后应完整保留中文和英文。" * 4
 
@@ -132,6 +132,8 @@ def player_editor(ctx):
                     break
                 if screen == "VizEditDialog" and ui.read().get("unsaved"):
                     ui.button("vizedit.ui.discard")
+                elif screen in {"EditorScreen", "LegacyEditorScreen"} and ui.read().get("page") == "DISCARD":
+                    _classic_confirm(ui)
                 else:
                     ui.call("back")
                 ui.game.ticks(2)
@@ -148,7 +150,10 @@ def search(ctx):
         view = ui.open()
         original = ui.game.area("IngameTown")
         query = "不存在的域名-NoMatch-5Q"
-        ui.edit(view, query)
+        if ui.classic:
+            _classic_filter(ui, query)
+        else:
+            ui.edit(view, query)
         tree = ctx.wait(lambda: (s if (s := ui.read())["query"] == query and s["totalRows"] == 0 else None),
                         "筛选后编辑器应没有任何树行")
         assert tree["rows"] == []
@@ -158,6 +163,19 @@ def search(ctx):
             ui.evidence["emptyTreePixels"] = count
             assert count == 0, f"空结果的树区域仍有 {count} 个浅色字形像素"
         ui.mark(SEARCH[0], view, "输入无匹配条件后实际树和画面均无残留行", before_record=empty)
+        if ui.classic:
+            tree = _classic_filter(ui, "IngameTown")
+            x, y = only_row(tree, "IngameTown")
+            before_click = ui.snapshot()
+            visible = ui.capture("matched-tree-row", before_click)
+            count = ui.ink(visible, before_click, tree["rect"], "tree")
+            assert count >= 8*before_click["guiScale"]**2, "恢复筛选后缺少域名行文字"
+            ui.evidence["selectedTreePixels"] = count
+            ui.call("click", x=x, y=y)
+            ctx.wait(lambda: ui.read()["draft"].get("name") == "IngameTown", "点击筛选行后草稿绑定到指定正式域名")
+            assert ui.game.area("IngameTown") == original
+            ui.mark(SEARCH[1], ui.snapshot(), "恢复后的树行可见，点击后选中指定域名且正式文件未改变")
+            return
         view = ui.select("IngameTown")
         tree = ui.read()
         def selected(frame):
@@ -291,10 +309,42 @@ def _classic_row_button(ui, row, count, index):
     ui.call("click", x=5 + step*index + step//2, y=row + 8)
 
 
+def _classic_filter(ui, text):
+    state = ui.read()
+    if not state.get("searchSupported"):
+        from suite import NotRun
+        raise NotRun("当前发布包的经典域名选择器尚无搜索树")
+    if state["page"] != "AREAS":
+        if ui.paged:
+            ui.button("vizedit.ui.search")
+        else:
+            _classic_row_button(ui, 15, 4, 1)
+    state = ui.ctx.wait(lambda: (s if (s := ui.read())["page"] == "AREAS" else None), "经典可输入搜索树已打开")
+    if ui.paged:
+        ui.edit(ui.snapshot(), text)
+    else:
+        field = state["searchInput"]
+        ui.call("click", x=field["x"], y=field["y"])
+        ui.ctx.call("area-gui", action="clear-search")
+        ui.call("text", text=text)
+    return ui.ctx.wait(lambda: (s if (s := ui.read()).get("query") == text else None), "搜索框与树显示完整查询")
+
+
+def _classic_confirm(ui):
+    if ui.paged:
+        ui.button("vizedit.ui.confirm")
+    else:
+        _classic_row_button(ui, ui.snapshot()["height"]-22, 2, 0)
+
+
 def _classic_open(ui, name):
     ui.open()
     state = ui.read()
-    if ui.paged:
+    if state.get("searchSupported"):
+        tree = _classic_filter(ui, name)
+        x, y = only_row(tree, name)
+        ui.call("click", x=x, y=y)
+    elif ui.paged:
         # 中代 Forge 用左右按钮在当前真实域名列表中循环，读取每一步之后的选择。
         for _ in range(state["totalRows"] + 1):
             if state["draft"].get("name") == name:
@@ -377,6 +427,11 @@ def classic_properties(ui, before, long_name, surface):
         _classic_row_button(ui, form["height"]-22, 2, 0)
         ui.ctx.wait(lambda: ui.read()["page"] == "GRID", "经典属性确认后返回网格")
         _classic_row_button(ui, form["height"]-22, 3, 1)
+    if ui.flow:
+        ui.ctx.wait(lambda: ui.read()["page"] == "REVIEW", "经典保存核对页已打开")
+        assert ui.game.area(old) == before and ui.game.area(long_name) is None, "确认保存前正式数据提前改变"
+        ui.mark(CLASSIC_PROPERTIES[4], ui.snapshot(), "核对页显示期间正式存档仍为旧值")
+        _classic_confirm(ui)
     ui.ctx.wait(lambda: ui.game.area(long_name) and not ui.game.area(old), "经典编辑器正式保存域名更名")
     check_saved(ui.game.area(long_name), before, long_name, surface)
     ui.leave()
@@ -384,7 +439,7 @@ def classic_properties(ui, before, long_name, surface):
     reloaded = _classic_open(ui, long_name)
     values = {f["name"]: f["value"] for f in ui.read()["inputs"]}
     assert values["name"] == long_name and values["surfacename"] == surface
-    ui.mark(CLASSIC_PROPERTIES[4], reloaded, "重新加载的经典属性页和正式 JSON 读回同一组完整长名称")
+    ui.mark(CLASSIC_PROPERTIES[5], reloaded, "重新加载的经典属性页和正式 JSON 读回同一组完整长名称")
 
 
 def management(ctx):
@@ -428,12 +483,17 @@ def management(ctx):
             _inspect(ctx, "overlay", minimap=False, enabled=original_overlay)
 
 
-def scenarios(target):
+def scenarios(target, *, older_classic=False):
     classic = is_classic(target)
+    states = CLASSIC_PROPERTIES if classic else MODERN_PROPERTIES
+    if older_classic:
+        # 旧版表单直接保存，保留写盘、取消和重新打开后的断言。
+        states = tuple(state for state in states if state != "area.save-review")
     yield Scenario("gui.area-properties", "玩家编辑域名属性、取消草稿与确认正式保存", properties, visual=True,
-                   player_states=CLASSIC_PROPERTIES if classic else MODERN_PROPERTIES)
-    if not classic:
+                   player_states=states)
+    if not older_classic:
         yield Scenario("gui.area-editor-search", "域名树空搜索、恢复选中与绘制", search, visual=True, player_states=SEARCH)
+    if not classic:
         if "integration.xaero.interaction" not in integration_exclusions(target):
             yield Scenario("gui.area-management", "从 Xaero 所选域名进入管理操作并取消", management,
                            requires=("xaeroworldmap",), visual=True, player_states=MANAGEMENT)

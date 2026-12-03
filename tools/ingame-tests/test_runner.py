@@ -1,18 +1,20 @@
 import json
 import ast
+import hashlib
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 from zipfile import ZipFile
 
 from targets import ROOT, matrix
 from suite import Context, GameUnavailable, Scenario, missing_requirements, write_json
 from launcher import find_profile
-from fixtures import seed_domains
+from fixtures import WORLD, create_world, seed_domains
 from mods import install_mods
 from run import execute_cases, exclusions_for
 from server_install import installer_url, template_command
@@ -94,6 +96,55 @@ class BridgeTest(unittest.TestCase):
 
 
 class RuntimeConfigurationTest(unittest.TestCase):
+    def test_historical_classic_editor_keeps_checks_for_features_present_in_the_jar(self):
+        from run import case_catalog
+        target = next(t for t in matrix() if t.key == 'forge-1.7.10')
+        current = {c.id: c for c in case_catalog(target)}
+        old = {c.id: c for c in case_catalog(target, older_classic=True)}
+        self.assertEqual(current.keys() - old.keys(), {'gui.classic-approval', 'gui.area-editor-search'})
+        self.assertEqual(set(current['gui.area-properties'].player_states) - set(old['gui.area-properties'].player_states),
+                         {'area.save-review'})
+        self.assertIn('area.persisted', old['gui.area-properties'].player_states)
+        self.assertIn('commands.approval', old)
+        self.assertIn('gui.classic-approval', exclusions_for(target, ['gui.classic-approval'], 'core', older_classic=True))
+
+    def test_visual_profiles_keep_the_same_candidate_if_the_build_output_changes(self):
+        import run
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            jar = root / 'release.jar'
+            with ZipFile(jar, 'w') as archive:
+                archive.writestr('fabric.mod.json', '{"id":"areas-hint"}')
+            original = jar.read_bytes()
+            copies = []
+            def capture(target, args, profile, selected, release, directory, display, families):
+                copies.append(release.read_bytes())
+                jar.write_bytes(b'new build output')
+                return {'profile': profile, 'display': {'requested': display.key, 'matched': False},
+                        'cases': [run.row(case, 'not_run', '仅验证候选包快照') for case in selected]}
+            argv = ['run.py', '--loader', 'fabric', '--mc', '1.20.4', '--jar', str(jar), '--output', str(root / 'out'),
+                    '--case', 'gui.frequency', '--display', '960x540@2', '--display', '1280x960@3']
+            with patch('sys.argv', argv), patch.object(run, 'run_profile', side_effect=capture):
+                self.assertEqual(run.main(), 1)
+            self.assertEqual(copies, [original, original])
+            report = json.loads(next((root / 'out').glob('*/report.json')).read_text('utf8'))['targets'][0]
+            self.assertEqual(Path(report['tested_jar']).read_bytes(), original)
+            self.assertEqual(report['sha256'], hashlib.sha256(original).hexdigest())
+
+    def test_114_flat_world_generates_a_floor_at_the_test_player_height(self):
+        import nbtlib
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            client = path / 'client.jar'
+            with ZipFile(client, 'w') as archive:
+                archive.writestr('version.json', '{"world_version":1976}')
+            create_world(path, SimpleNamespace(mc="1.14.4"), client)
+            level = nbtlib.load(path / 'saves' / WORLD / 'level.dat')['Data']
+            settings = level['generatorOptions']
+            self.assertIsInstance(settings, nbtlib.Compound)
+            self.assertEqual([layer['block'] for layer in settings['layers']], ['minecraft:bedrock', 'minecraft:stone'])
+            self.assertEqual(sum(layer['height'] for layer in settings['layers']), level['SpawnY'])
+
     def test_legacy_coordinates_and_na_are_explicit(self):
         targets = {(t.loader,t.mc): t for t in matrix()}
         self.assertIn('10.13.4.1614-1.7.10', installer_url(targets['forge','1.7.10']))

@@ -62,10 +62,11 @@ def create_world(game, target, client_jar, *, dedicated=False):
         level["DataVersion"] = Int(data_version)
         level["Version"] = Compound({"Name": String(target.mc), "Id": Int(data_version),
                                      "Series": String("main"), "Snapshot": Byte(0)})
-    if version >= (1, 16):
+    if version >= (1, 13):
         floor_height = 143 if version >= (1, 18) else 79
         layers = List[Compound]([Compound({"block": String("minecraft:bedrock"), "height": Int(1)}),
                                  Compound({"block": String("minecraft:stone"), "height": Int(floor_height)})])
+    if version >= (1, 16):
         settings = Compound({"biome": String("minecraft:plains"), "layers": layers,
                              "features": Byte(0), "lakes": Byte(0),
                              "structures": Compound({"structures": Compound()}),
@@ -94,6 +95,10 @@ def create_world(game, target, client_jar, *, dedicated=False):
             n.File({"data": gen, "DataVersion": Int(data_version)}, gzipped=True).save(data / "world_gen_settings.dat")
         else:
             level["WorldGenSettings"] = gen
+    elif version >= (1, 13):
+        # 扁平化后的旧世界从 NBT 复合标签读取地层，传字符串会退回地面仅 Y=4 的预设。
+        level["generatorOptions"] = Compound({"biome": String("minecraft:plains"), "layers": layers,
+                                              "structures": Compound()})
     else:
         level["generatorOptions"] = String("2;7,79x1;1" if version < (1, 8) else
                                            "3;minecraft:bedrock,79*minecraft:stone;1;")

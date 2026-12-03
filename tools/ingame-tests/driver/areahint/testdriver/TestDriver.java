@@ -91,6 +91,20 @@ public final class TestDriver {
         }
     }
 
+    /** 1.7.10 的 FML 随后会再次刷新资源，先让原版第一次异步初始化完成，避免两个线程争用同一个 OpenAL 上下文。 */
+    public static void awaitLegacySoundStartup() {
+        for (Thread worker : Thread.getAllStackTraces().keySet()) {
+            if (worker == Thread.currentThread() || !"Sound Library Loader".equals(worker.getName())) continue;
+            try {
+                worker.join(5000);
+                System.out.println("[Areas Hint Test] First sound loader before Forge resource reload: " + worker.getState());
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
     public static void classicTick(Object event) {
         try {
             if ("START".equals(String.valueOf(Reflect.field(event, "phase")))) {
@@ -159,13 +173,15 @@ public final class TestDriver {
                 startupScreen = type;
             }
             if (attemptedWorld) return;
+            boolean classicWarning = type.equals("net.minecraftforge.fml.client.gui.LoadingErrorScreen")
+                    || type.equals("net.minecraftforge.fml.client.gui.screen.LoadingErrorScreen");
             if (type.equals("net.minecraftforge.client.gui.LoadingErrorScreen")
-                    || type.equals("net.minecraftforge.fml.client.gui.screen.LoadingErrorScreen")) {
+                    || classicWarning) {
                 Collection<?> errors = (Collection<?>) Reflect.field(screen, "modLoadErrors");
                 Collection<?> warnings = (Collection<?>) Reflect.field(screen, "modLoadWarnings");
                 System.out.println("[Areas Hint Test] Forge loading warnings " + warnings);
                 if (!errors.isEmpty()) throw new IllegalStateException("Forge 模组加载失败 " + errors);
-                if (type.equals("net.minecraftforge.fml.client.gui.screen.LoadingErrorScreen")) {
+                if (classicWarning) {
                     GuiActions.continueClassicForgeWarning(screen);
                     return;
                 }

@@ -1,7 +1,10 @@
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gui_cases
@@ -19,6 +22,30 @@ def button(x=20, y=40, hit=True, **kwargs):
 
 
 class GuiContractTest(unittest.TestCase):
+    def test_a_different_subpage_of_the_same_classic_screen_cannot_supply_evidence(self):
+        original = dict(screen([]), classicFlow=True, classicPage="approval-details", classicText="区域")
+        for change in ({"classicPage": "approval-list"}, {"classicText": "other"}):
+            ui = object.__new__(gui_cases.Gui)
+            ui.ctx = SimpleNamespace(case_id="gui.command-entries")
+            ui.game = SimpleNamespace(ticks=lambda _: None)
+            ui.snapshot = lambda: dict(original, **change)
+            with self.assertRaisesRegex(AssertionError, "截图前"):
+                ui.capture("approval", original)
+
+    def test_classic_menu_contract_follows_the_selected_release(self):
+        target = SimpleNamespace(loader="forge", mc="1.7.10")
+        with tempfile.TemporaryDirectory() as directory:
+            release = Path(directory) / "candidate.jar"
+            with ZipFile(release, "w") as jar:
+                jar.writestr("areahint/classic/ClassicMenu.class", b"")
+            old = gui_cases.expected_routes(target, release)
+            with ZipFile(release, "a") as jar:
+                jar.writestr("areahint/classic/ClassicMenuFlow.class", b"")
+            current = gui_cases.expected_routes(target, release)
+            self.assertEqual(len(old), 51)
+            self.assertEqual(current - old, {"description", "addarea"})
+            self.assertEqual(len(current), 53)
+
     def test_command_entry_contract_matches_checked_in_registries(self):
         for root in [ROOT / "src/client/java", ROOT / "modern/src/client/java"]:
             registry = (root / "areahint/commandui/CommandVisualRegistry.java").read_text("utf-8")

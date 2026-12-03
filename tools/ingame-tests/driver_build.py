@@ -54,6 +54,8 @@ def _registration(loader, mc):
         fml = "net.neoforged.fml"
     annotation = fml + ".common.Mod"
     attributes = "String modid(); String name(); String version(); String acceptableRemoteVersions();" if legacy else "String value();"
+    if mc == "1.7.10":
+        attributes += " @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) public @interface EventHandler {}"
     sources = {annotation: f"package {fml}.common;\n"
                "@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)\n"
                f"public @interface Mod {{ {attributes} }}\n"}
@@ -73,6 +75,13 @@ def _registration(loader, mc):
     public void tick({event_package}.TickEvent.ClientTickEvent event) {{ TestDriver.classicTick(event); }}
     @{subscriber}
     public void serverTick({event_package}.TickEvent.ServerTickEvent event) {{ TestDriver.classicServerTick(event); }}
+'''
+        if mc == "1.7.10":
+            event = fml + ".common.event.FMLLoadCompleteEvent"
+            sources[event] = f"package {fml}.common.event; public class FMLLoadCompleteEvent {{}}"
+            entry += f'''
+    @{annotation}.EventHandler
+    public void loadComplete({event} event) {{ TestDriver.awaitLegacySoundStartup(); }}
 '''
     else:
         entry = f'    public LoaderEntry() {{ TestDriver.registerPort("{loader}"); }}'

@@ -2,6 +2,7 @@
 from collections import Counter
 from contextlib import contextmanager
 import json
+from zipfile import ZipFile
 
 from command_coverage import is_classic
 from gameplay_checks import Game, fresh_chat, plain, rectangle
@@ -35,13 +36,28 @@ for names, classes in (
 
 _TITLE_KEYS = {"help": "commandui.help.title", "editviz": "vizedit.ui.title",
                "easyadd": "commandui.easyadd.name.title", "addarea": "commandui.easyadd.name.title"}
-CLASSIC_ROUTES = (set(MODERN_ROUTES) - {"addarea"}) | {"approval"}
+OLDER_CLASSIC_ROUTES = (set(MODERN_ROUTES) - {"addarea"}) | {"approval"}
+CLASSIC_ROUTES = OLDER_CLASSIC_ROUTES | {"addarea", "description"}
 _PANEL, _LIST = "CommandPanelScreen", "CommandListScreen"
 _CLASSIC_MENUS = {"LegacyMenuScreen", "CommandMenu"}
 
 
-def expected_routes(target):
-    return set(CLASSIC_ROUTES if is_classic(target) else MODERN_ROUTES)
+def has_older_classic_menu(release):
+    if release is None:
+        return False
+    with ZipFile(release) as jar:
+        members = set(jar.namelist())
+        return ("areahint/classic/ClassicMenu.class" in members
+                and "areahint/classic/ClassicMenuFlow.class" not in members
+                and "areahint/classic/ClassicAreaTree.class" not in members)
+
+
+def expected_routes(target, release=None):
+    if not is_classic(target):
+        return set(MODERN_ROUTES)
+    if has_older_classic_menu(release):
+        return set(OLDER_CLASSIC_ROUTES)
+    return set(CLASSIC_ROUTES)
 
 
 def inventory_delta(expected, actual):
@@ -101,6 +117,8 @@ class Gui:
         self.game = Game(ctx)
         self.classic = self.game.classic
         self.paged = self.classic and version_tuple(ctx.target.mc) >= (1, 14)
+        self.expected_routes = expected_routes(ctx.target, getattr(ctx, "release", None))
+        self.flow = self.classic and "description" in self.expected_routes
         self.evidence = ctx.visual_evidence
         self.evidence.update(screenshots=[], pageCaptures={}, layoutScreens=[], checks=[], observedRoutes={})
         lang = self.game.config().get("language", "zh_cn")
@@ -118,6 +136,8 @@ class Gui:
     def wait_view(self, test, message, timeout=6):
         def matches():
             view = self.snapshot()
+            if view.get("classicReady") is False:
+                return None
             return view if test(view) else None
         return self.ctx.wait(matches, message, timeout)
 
@@ -138,11 +158,16 @@ class Gui:
 
     def capture(self, label, view):
         name = self.ctx.case_id.replace(".", "-") + "-" + label
+        def same_page(current):
+            # 经典主面板的各个子页面共用同一 Screen 类，核对本页实例和筛选文字。
+            return all(current.get(key) == view.get(key) for key in ("screenClass", "classicPage", "classicText"))
         self.game.ticks(2)
-        assert self.snapshot().get("screenClass") == view["screenClass"], "截图前界面发生变化"
+        assert same_page(self.snapshot()), "截图前界面或搜索条件发生变化"
         self.ctx.call("screenshot", name=name)
         path = self.ctx.channel / "evidence" / (name + ".png")
         self.ctx.wait(lambda: path.is_file() and path.stat().st_size > 32, "写入 " + name)
+        if view.get("classicFlow"):
+            assert same_page(self.snapshot()), "写入截图期间进入了其他经典子页面"
         self.evidence["screenshots"].append(name + ".png")
         self.evidence["pageCaptures"][name + ".png"] = view.get("screenClass")
         if _short(view) in {_PANEL, _CONFIRM, "WizardTextInputScreen"}:
@@ -214,13 +239,18 @@ class Gui:
     def menu(self):
         self.leave()
         view = self.panel()
-        if self.classic:
+        if self.classic and not self.flow:
             return view
         self.click(self.label_button(view, "commandui.button.commands"))
+        if self.flow:
+            return self.wait_view(lambda v: v.get("inventoryComplete") and v.get("classicReady")
+                                   and not v.get("classicPolicyPending")
+                                   and v.get("title") == self.labels["commandui.commands.title"],
+                                  "经典命令列表已完成绘制")
         return self.screen(_LIST)
 
     def page_next(self, view):
-        if self.paged:
+        if self.paged and not self.flow:
             candidates = [w for w in _actionable(view, "button") if w["text"] == ">"]
             if len(candidates) != 1:
                 raise AssertionError("经典菜单的翻页按钮不可用")
@@ -253,14 +283,14 @@ class Gui:
             found.update(visible)
             next_view = self.page_next(view)
             if set(self.buttons(next_view)) == visible:
-                return pages if self.paged else sorted(found)
+                return pages if self.paged and not self.flow else sorted(found)
             view = next_view
         raise AssertionError("菜单翻页没有到达末尾")
 
     def route(self, name):
         view = self.menu()
-        if self.paged:
-            for _ in range(len(CLASSIC_ROUTES)):
+        if self.paged and not self.flow:
+            for _ in range(len(self.expected_routes)):
                 if name in self.buttons(view):
                     break
                 next_view = self.page_next(view)
@@ -269,7 +299,21 @@ class Gui:
                 view = next_view
         else:
             self.edit(view, name)
-            view = self.wait_view(lambda v: name in self.buttons(v), f"搜索后显示 {name} 的可点击项")
+            if self.flow:
+                view = self.wait_view(lambda v: v.get("classicText") == name and name in v["commandIds"],
+                                      f"经典搜索结果中包含 {name}")
+                # 经典版按注册顺序做模糊过滤，完全匹配的命令也可能需要再翻页。
+                for _ in range(len(view["commandIds"])):
+                    if name in self.buttons(view):
+                        break
+                    offset = view["classicOffset"]
+                    self.click(next(w for w in _actionable(view, "button") if w["text"] == "›"))
+                    self.game.ticks(2)
+                    view = self.snapshot()
+                    if offset == view["classicOffset"]:
+                        break
+            else:
+                view = self.wait_view(lambda v: name in self.buttons(v), f"搜索后显示 {name} 的可点击项")
         item = self.buttons(view).get(name)
         if item is None:
             raise AssertionError(f"列表中没有可点击的 {name}")
@@ -281,8 +325,11 @@ class Gui:
                 self.evidence.setdefault("labelsWiderThanButton", []).append(name)
         if item.get("fullyVisible") is False:
             raise AssertionError(f"{name} 的入口按钮在选中时没有完整进入视口")
-        previous_chat = self.game.state().get("chat", []) if self.paged and name == "approval" else []
+        previous_chat = self.game.state().get("chat", []) if self.paged and not self.flow and name == "approval" else []
+        old_page = view.get("classicPage")
         self.click(item)
+        if self.flow:
+            return self.flow_destination(name, old_page)
         if self.classic:
             if self.paged and name == "approval":
                 # 这代面板直接请求审批列表，空列表时结果在聊天 HUD。
@@ -296,6 +343,42 @@ class Gui:
         title = self.labels[_TITLE_KEYS.get(name, "commandui." + name + ".title")]
         return self.wait_view(lambda v: _short(v) in MODERN_ROUTES[name] and plain(v["title"]) == title,
                               f"{name} 应显示 {title}，页面类型 {MODERN_ROUTES[name]}")
+
+    def flow_destination(self, name, old_page):
+        if name in {"easyadd", "addarea"}:
+            return self.wait_view(lambda v: _short(v) in {"LegacyEasyAddScreen", "EasyAddScreen"}
+                                  and v.get("classicEasyAddStep") == "NAME"
+                                  and _actionable(v, "text") and _actionable(v, "button"),
+                                  f"{name} 进入能填写域名的第一个创建步骤")
+        if name == "editviz":
+            view = self.screen("LegacyEditorScreen", "EditorScreen")
+            if _short(view) == "LegacyEditorScreen":
+                if self.ctx.call("area-gui")["page"] == "GRID":
+                    # 经典画布第一行的第二项打开域名树；实际搜索结果验证坐标命中。
+                    cell = (view["width"] - 10) // 4
+                    self.call("click", x=5 + cell + cell//2, y=24)
+                view = self.wait_view(lambda v: _short(v) == "LegacyEditorScreen" and _actionable(v, "text"),
+                                      "从经典编辑器画布打开域名树搜索框")
+                self.edit(view, "IngameTown")
+                self.ctx.wait(lambda: any(r["name"] == "IngameTown" for r in self.ctx.call("area-gui").get("rows", ())),
+                              "通过编辑器入口检索到独立测试世界的 IngameTown")
+                view = self.snapshot()
+            return view
+        if name == "description":
+            return self.screen("GuiScreenBook", "ReadBookScreen", "BookViewScreen")
+        keys = {
+            "approval": "approval.ui.requests", "help": "commandui.help.title",
+            "frequency": "screen.areahint.config.frequency", "settp": "screen.areahint.config.teleport_format",
+            "hintrender": "screen.areahint.config.hint_render", "titlestyle": "screen.areahint.config.title_style",
+            "titlesize": "screen.areahint.config.title_size", "replacesubtitlesize": "screen.areahint.config.subtitle_size",
+            "replacebutton": "screen.areahint.config.record_key", "language": "screen.areahint.config.language",
+            "soundlevel": "screen.areahint.config.sound_level", "replacesoundevent": "screen.areahint.config.sound_event",
+        }
+        key = keys.get(name, f"commandui.{name}.title")
+        expected = plain(self.labels.get(key, name))
+        return self.wait_view(lambda v: v.get("classicFlow") and v.get("classicPage") != old_page
+                              and plain(v["title"]) == expected and bool(_actionable(v, "button")),
+                              f"{name} 实际打开标题为 {expected!r} 的经典页面")
 
     def classic_options(self, view, name):
         prefix = "/areahint " + name
@@ -351,7 +434,7 @@ def subtitle_fixture(ui):
 
 def command_entries(ctx):
     with session(ctx) as ui, subtitle_fixture(ui):
-        expected = expected_routes(ctx.target)
+        expected = ui.expected_routes
         view = ui.menu()
         rows = ui.evidence["observedRoutes"]
         ui.evidence["expectedRoutes"] = sorted(expected)
@@ -361,7 +444,8 @@ def command_entries(ctx):
         diff = inventory_delta(expected, observed)
         ui.evidence["inventory"] = {"observed": sorted(observed), **diff}
         ui.evidence["checks"].append("实际菜单条目与独立预期双向对账")
-        for name in sorted(expected):
+        # 新一代编辑别名和读描述的独立窗口先验收，长列表后续失败时仍会保留这两个实际结果。
+        for name in sorted(expected, key=lambda n: (n not in {"addarea", "description"}, n)):
             entry = rows[name] = {"level": "entry", "status": "not_run"}
             if name in diff["missing"]:
                 continue
@@ -407,7 +491,10 @@ def frequency(ctx):
         def change(value, save):
             view = ui.route("frequency")
             ui.validate(view, full_labels=not ui.classic)
-            if ui.classic:
+            if ui.flow:
+                ui.edit(view, f"{value:g}")
+                ui.click(ui.label_button(ui.snapshot(), "commandui.button.confirm" if save else "commandui.button.back"))
+            elif ui.classic:
                 if save:
                     _classic_select(ui, view, "frequency", f"{value:g}")
                 else:
@@ -449,7 +536,9 @@ def confirmation(ctx):
         restore = "on" if old else "off"
         def submit(name, confirm):
             view = ui.route(name)
-            if ui.classic:
+            if ui.flow:
+                ui.click(ui.label_button(view, "commandui.button.confirm" if confirm else "commandui.button.cancel"))
+            elif ui.classic:
                 if confirm:
                     _classic_select(ui, view, name)
                 else:
@@ -556,10 +645,10 @@ def panel_navigation(ctx):
             view = ui.screen(_LIST)
         original = set(ui.buttons(view))
         next_view = ui.page_next(view)
-        if original == set(ui.buttons(next_view)) and len(original) < len(CLASSIC_ROUTES if ui.classic else MODERN_ROUTES):
+        if original == set(ui.buttons(next_view)) and len(original) < len(ui.expected_routes):
             raise AssertionError("当前视口仅显示部分命令，实际滚动或翻页未改变可点击条目")
         ui.capture("scrolled", next_view)
-        if not ui.paged:
+        if not ui.paged or ui.flow:
             ui.edit(next_view, "notacommandzzzz")
             ui.wait_view(lambda v: not ui.buttons(v), "无匹配搜索清空可点击命令")
             ui.edit(ui.snapshot(), "frequency")

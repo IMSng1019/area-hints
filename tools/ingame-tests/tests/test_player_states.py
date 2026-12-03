@@ -20,7 +20,7 @@ class PlayerStateTest(unittest.TestCase):
             evidence = ctx.channel / "evidence"
             evidence.mkdir()
             def only_save(ctx):
-                png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kmhUAAAAASUVORK5CYII="
+                png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC"
                 (evidence / "saved.png").write_bytes(base64.b64decode(png))
                 ctx.visual_evidence.update(screenshots=["saved.png"], checks=["结果已写入存档"])
                 ctx.record_player_state("saved", "saved.png")

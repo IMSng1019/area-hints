@@ -37,7 +37,8 @@ final class GameKeys {
             try {
                 Reflect.call(binding, new String[]{"setPressed", "setDown", "method_23481", "m_7249_", "func_225593_a_"}, down);
             } catch (NoSuchMethodException classic) {
-                Reflect.call(binding.getClass(), new String[]{"setKeyBindState", "func_74510_a"}, code, down);
+                // 1.14 的静态分派接收 InputMappings.Input，LWJGL2 各版使用整数键码。
+                Reflect.call(binding.getClass(), new String[]{"setKeyBindState", "func_197980_a", "func_74510_a"}, key, down);
                 if (!down) Reflect.set(binding, false, "pressed", "field_74513_e");
             }
         }

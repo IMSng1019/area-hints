@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 import re
 import struct
+import zlib
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,55 @@ def check_viewport(requested, observed):
     return None
 
 
+def _image_name(shot):
+    if not isinstance(shot, str) or not shot or Path(shot).name != shot:
+        raise AssertionError(f"证据须为本实例 evidence 目录中的截图文件名：{shot}")
+    return shot if shot.lower().endswith(".png") else shot + ".png"
+
+
+def _verify_png(path, expected):
+    """验证游戏输出的无交错 PNG 数据块、校验和及全部像素行。"""
+    data = path.read_bytes()
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise AssertionError(f"无法读取截图：{path.name}")
+    offset = 8
+    compressed = bytearray()
+    stride = height = None
+    ended = False
+    while offset + 12 <= len(data):
+        size = struct.unpack_from(">I", data, offset)[0]
+        kind = data[offset + 4:offset + 8]
+        end = offset + size + 12
+        if end > len(data) or zlib.crc32(data[offset + 4:end - 4]) != struct.unpack_from(">I", data, end - 4)[0]:
+            raise AssertionError(f"截图数据块损坏：{path.name}")
+        payload = data[offset + 8:end - 4]
+        if offset == 8:
+            if kind != b"IHDR" or size != 13:
+                raise AssertionError(f"截图缺少有效的图像头：{path.name}")
+            width, height, depth, color, compression, filtering, interlace = struct.unpack(">IIBBBBB", payload)
+            channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color)
+            if (width, height) != expected:
+                raise AssertionError(f"{path.name} 的实际尺寸 {(width,height)} 与游戏帧缓冲 {expected} 不一致")
+            if not channels or depth not in (1, 2, 4, 8, 16) or compression or filtering or interlace:
+                raise AssertionError(f"截图格式不属于游戏支持的像素格式：{path.name}")
+            stride = 1 + (width * depth * channels + 7) // 8
+        elif kind == b"IDAT":
+            compressed.extend(payload)
+        elif kind == b"IEND":
+            ended = size == 0 and end == len(data)
+            break
+        offset = end
+    if not ended or not compressed:
+        raise AssertionError(f"截图缺少完整的图像数据：{path.name}")
+    decoder = zlib.decompressobj()
+    try:
+        pixels = decoder.decompress(compressed, height * stride + 1)
+    except zlib.error as exc:
+        raise AssertionError(f"截图像素无法解压：{path.name}") from exc
+    if not decoder.eof or decoder.unused_data or len(pixels) != height * stride or any(f > 4 for f in pixels[::stride]):
+        raise AssertionError(f"截图像素行数或过滤器无效：{path.name}")
+
+
 def check_screenshots(directory, previous, evidence, viewport):
     if not isinstance(evidence.get("checks"), list) or not evidence["checks"]:
         raise AssertionError("视觉用例没有记录其验证项目")
@@ -51,22 +101,13 @@ def check_screenshots(directory, previous, evidence, viewport):
     if not isinstance(shots, list) or not shots:
         raise AssertionError("视觉用例未保存本轮截图")
     expected = (viewport["framebufferWidth"], viewport["framebufferHeight"])
+    used = {name.casefold() for name in previous}
     for shot in shots:
-        if not isinstance(shot, str) or not shot or Path(shot).name != shot:
-            raise AssertionError(f"证据须为本实例 evidence 目录中的截图文件名：{shot}")
-        name = shot if shot.endswith(".png") else shot + ".png"
-        if name in previous:
-            raise AssertionError(f"截图不属于当前用例：{name}")
-        with (directory / name).open("rb") as data:
-            header = data.read(24)
-            if len(header) != 24 or not header.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"):
-                raise AssertionError(f"无法读取截图：{name}")
-            size = struct.unpack(">II", header[16:])
-            if size != expected:
-                raise AssertionError(f"{name} 的实际尺寸 {size} 与游戏帧缓冲 {expected} 不一致")
-            data.seek(-12, 2)
-            if data.read() != b"\x00\x00\x00\x00IEND\xaeB\x60\x82":
-                raise AssertionError(f"截图写入不完整：{name}")
+        name = _image_name(shot)
+        if name.casefold() in used:
+            raise AssertionError(f"证据重复使用同一张截图：{name}")
+        used.add(name.casefold())
+        _verify_png(directory / name, expected)
 
 
 def gui_evidence(directory, previous, evidence, viewport, passed):
@@ -81,10 +122,16 @@ def gui_evidence(directory, previous, evidence, viewport, passed):
                        if screen in screens and name in evidence.get("screenshots", [])})
     entries = []
     observed_routes = evidence.get("observedRoutes", {})
-    names = Counter(entry.get("screenshot") for entry in observed_routes.values() if entry.get("screenshot"))
+    def image_key(name):
+        try:
+            return _image_name(name).casefold()
+        except AssertionError:
+            return None
+    names = Counter(image_key(entry.get("screenshot")) for entry in observed_routes.values())
     for route, entry in observed_routes.items():
         name, screen = entry.get("screenshot"), entry.get("screen")
-        if (entry.get("status") != "passed" or names[name] != 1 or name not in evidence.get("screenshots", [])
+        key = image_key(name)
+        if (entry.get("status") != "passed" or key is None or names[key] != 1 or name not in evidence.get("screenshots", [])
                 or name not in captures or captures[name] != screen):
             continue
         if not passed:
@@ -143,18 +190,21 @@ def player_state_evidence(case, directory, previous, evidence, viewport):
     """只认可本轮此窗口中新生成且尺寸正确、由结果断言关联的那一帧。"""
     claimed = evidence.get("playerStates", {})
     verified = {}
+    images = set()
     for state, shot in claimed.items():
         if state not in case.player_states:
             raise AssertionError(f"{case.id} 记录了未声明的玩家状态 {state}")
-        if shot in verified.values() or shot not in evidence.get("screenshots", ()):
+        name = _image_name(shot)
+        if name.casefold() in images or shot not in evidence.get("screenshots", ()):
             raise AssertionError(f"{state} 缺少专属截图 {shot}")
+        images.add(name.casefold())
         actual = evidence.get("stateViewports", {}).get(state, viewport)
         window = Display(viewport["windowWidth"], viewport["windowHeight"], 0)
         error = check_viewport(window, actual)
         if error:
             raise AssertionError(f"{state} 的取证视口无效：{error}")
         check_screenshots(directory, previous, {"checks": [state], "screenshots": [shot]}, actual)
-        verified[state] = shot
+        verified[state] = name
     return verified
 
 

@@ -50,7 +50,7 @@ public final class GuiActions {
     }
 
     private static JsonObject viewport(Object game, Object screen) throws ReflectiveOperationException {
-        Object window = property(game, new String[]{"getWindow", "getMainWindow", "method_22683", "m_91268_", "func_228018_at_"}, "mainWindow");
+        Object window = property(game, new String[]{"getWindow", "getMainWindow", "method_22683", "m_91268_", "func_228018_at_"}, "mainWindow", "field_195558_d");
         JsonObject out = new JsonObject();
         if (window != null) {
             out.addProperty("windowWidth", integer(property(window, new String[]{"getScreenWidth", "method_4480", "m_85443_", "getWidth", "func_198105_m"}), "windowWidth"));
@@ -168,9 +168,45 @@ public final class GuiActions {
             }
             result.addProperty("screenClass", screen.getClass().getName());
             result.addProperty("title", label(property(screen, new String[]{"getTitle", "method_25440", "m_96636_", "func_231171_q_"}, "title")));
+            if (screen.getClass().getName().equals("areahint.classic.LegacyMenuScreen")
+                    || screen.getClass().getName().equals("areahint.classic.fml.CommandMenu")) {
+                Object flow = field(screen, "ui");
+                if (flow != null && flow.getClass().getName().equals("areahint.classic.ClassicMenuFlow")) {
+                    flowRows(flow);
+                    return;
+                }
+            }
             if (screen.getClass().getName().equals("areahint.classic.LegacyMenuScreen")) { classicRows(); return; }
             int index=0;
             for (Object widget : children(screen)) inspectWidget(widget, Integer.toString(index++));
+            if (screen.getClass().getName().equals("areahint.classic.LegacyEditorScreen")
+                    && "AREAS".equals(String.valueOf(field(screen, "page")))) {
+                // 经典域名树的搜索框由编辑器自行绘制和命中，不在 GuiScreen.buttonList 中。
+                Object search = field(screen, "search");
+                if (search != null) {
+                    Rect box = bounds(search);
+                    if (box == null) throw new IllegalStateException("无法读取经典域名树搜索框位置");
+                    JsonObject input = describe("editor-search", "text", search, "", box, viewport, true, true, false, true);
+                    input.addProperty("value", (String)inputValue(search));
+                    input.addProperty("focused", (Boolean)Reflect.get(search, "isFocused", "func_146206_l"));
+                }
+            }
+            if (screen.getClass().getName().equals("areahint.classic.LegacyEasyAddScreen")
+                    || screen.getClass().getName().equals("areahint.classic.fml.EasyAddScreen")) {
+                Object step=Reflect.get(Reflect.type("areahint.classic.ClassicEasyAdd"),"step");
+                result.addProperty("classicEasyAddStep",String.valueOf(step));
+                if (legacy(screen)) {
+                    String titleKey=(String)Reflect.field(step,"key")+".title";
+                    result.addProperty("title",(String)Reflect.call(screen,new String[]{"tr"},titleKey));
+                    for (Object input : (List<?>)Reflect.field(screen,"fields")) {
+                        Rect box=bounds(input);
+                        if (box==null) throw new IllegalStateException("无法读取实际录点向导输入框");
+                        JsonObject item=describe("easy-input/"+index++, "text",input,"",box,viewport,true,true,false,true);
+                        item.addProperty("value",(String)inputValue(input));
+                        item.addProperty("focused",(Boolean)Reflect.get(input,"isFocused","func_146206_l"));
+                    }
+                }
+            }
             if (screen.getClass().getSimpleName().equals("CommandMenu"))
                 result.addProperty("classicCommand", (String)field(screen,"command"));
         }
@@ -289,6 +325,104 @@ public final class GuiActions {
             return null;
         }
 
+        void flowRows(Object flow) throws ReflectiveOperationException {
+            Object layout = Reflect.field(screen, "layout");
+            Object page = Reflect.field(flow, "page");
+            result.addProperty("classicFlow", true);
+            result.addProperty("classicReady", false);
+            result.addProperty("classicStatus", (String)Reflect.field(flow, "status"));
+            result.addProperty("classicPolicyPending", Reflect.field(flow,"pendingMeta") != null);
+            if (page == null || Reflect.field(screen, "shown") != page) return;
+            String title = (String)Reflect.field(page, "title");
+            String query = (String)Reflect.field(page, "text");
+            String pageId = Integer.toHexString(System.identityHashCode(page));
+            boolean multiline = (Boolean)Reflect.field(page,"multiline");
+            int offset = integer(Reflect.field(page,"offset"), "offset");
+            result.addProperty("title", title);
+            result.addProperty("classicPage", pageId);
+            result.addProperty("classicText", query);
+            result.addProperty("classicInput", Reflect.field(page,"submit") != null);
+            result.addProperty("classicSearchable", (Boolean)Reflect.field(page, "searchable"));
+            result.addProperty("classicMultiline", multiline);
+            result.addProperty("classicOffset", offset);
+            JsonArray logical = new JsonArray();
+            result.add("classicRows", logical);
+            int left = integer(Reflect.field(layout, "left"), "left");
+            int right = integer(Reflect.field(layout, "right"), "right");
+            int height = integer(Reflect.field(layout, "height"), "height");
+            if (left >= right || height <= 0) return;
+            int mid = (left + right) / 2;
+            if (multiline) {
+                JsonObject text = describe(pageId+"/editor", "text", screen, "", new Rect(left,25,right-left,height-69),
+                        viewport,true,true,false,true);
+                text.addProperty("value", query);
+                text.addProperty("focused", true);
+                flowFooter(pageId, mid-87, mid-3, height, "back", "commandui.button.back", screen);
+                flowFooter(pageId, mid+3, mid+87, height, "confirm", "commandui.button.confirm", screen);
+                result.addProperty("classicReady", true);
+                return;
+            }
+            // 读取上一次真正 drawMenu 绘出并用于 click 命中的行；页面切换或查询变化时须等下一帧。
+            if (Reflect.field(layout, "old") != page
+                    || !Reflect.field(layout, "oldVersion").equals(Reflect.field(flow, "version"))
+                    || !query.equals(Reflect.field(layout, "filter"))) return;
+            List<?> rows = (List<?>)Reflect.field(layout, "rows");
+            List<?> rendered = (List<?>)Reflect.field(layout, "labels");
+            int top = integer(Reflect.field(layout, "top"), "top");
+            int count = integer(Reflect.field(layout, "count"), "count");
+            int step = integer(Reflect.field(layout.getClass(), "STEP"), "step");
+            Object input = field(screen, "input");
+            if (input != null) {
+                Rect box = bounds(input);
+                if (box == null) throw new IllegalStateException("无法读取经典菜单的文本框位置");
+                JsonObject text = describe(pageId+"/input", "text", input, "", box, viewport,true,true,false,true);
+                text.addProperty("value", (String)inputValue(input));
+                text.addProperty("focused", Boolean.TRUE.equals(property(input,
+                        new String[]{"isFocused","isFocused2","func_146206_l","func_230999_j_","func_231009_k_"})));
+            }
+            String commandsTitle = (String)Reflect.call(screen, new String[]{"translate"}, "commandui.commands.title");
+            boolean commandsPage = title.equals(commandsTitle) && (Boolean)Reflect.field(page,"searchable");
+            for (int index=0; index<rows.size(); index++) {
+                Object entry=rows.get(index);
+                String label=(String)Reflect.field(entry, "label");
+                String shown=(String)rendered.get(index);
+                boolean enabled=Reflect.field(entry, "action") != null;
+                JsonObject row=new JsonObject();
+                row.addProperty("text",shown);
+                row.addProperty("fullText",label);
+                row.addProperty("enabled",enabled);
+                String command = null;
+                int prefix=label.lastIndexOf("/areahint ");
+                if (commandsPage && enabled && prefix >= 0) {
+                    String value=label.substring(prefix+"/areahint ".length());
+                    if (value.matches("[a-z][a-z_0-9]*")) {
+                        command=value;
+                        commands.add(new JsonPrimitive(command));
+                        row.addProperty("commandId",command);
+                    }
+                }
+                logical.add(row);
+                if (index<offset || index>=offset+count) continue;
+                JsonObject widget = describe(pageId+"/row/"+index, enabled ? "button" : "other", entry, shown,
+                        new Rect(left,top+(index-offset)*step,right-left,20),viewport,true,enabled,true,enabled);
+                widget.addProperty("fullText",label);
+                if (command!=null) widget.addProperty("commandId",command);
+            }
+            flowFooter(pageId,left,left+36,height,"previous",null,"‹");
+            flowFooter(pageId,right-36,right,height,"next",null,"›");
+            flowFooter(pageId,mid-42,mid+42,height,"back","commandui.button.back",screen);
+            result.addProperty("classicReady",true);
+            result.addProperty("inventoryComplete",commandsPage && query.isEmpty());
+        }
+
+        void flowFooter(String page, int left, int right, int height, String id, String key, Object labelSource)
+                throws ReflectiveOperationException {
+            String title = key == null ? (String)labelSource :
+                    (String)Reflect.call(labelSource, new String[]{"translate"}, key);
+            describe(page + "/" + id, "button", screen, title, new Rect(left,height-23,right-left,18),
+                    viewport,true,true,false,true);
+        }
+
         void classicRows() throws ReflectiveOperationException {
             Object search = Reflect.field(screen,"search");
             String parent = (String)Reflect.field(screen,"parent");
@@ -380,7 +514,7 @@ public final class GuiActions {
 
     /** 仅恢复当前测试进程创建的窗口，尺寸最终由下一次游戏帧独立读取。 */
     private static void restoreWindow(Object game, int width, int height) throws Exception {
-        Object window = property(game, new String[]{"getWindow","getMainWindow","method_22683","m_91268_","func_228018_at_"}, "mainWindow");
+        Object window = property(game, new String[]{"getWindow","getMainWindow","method_22683","m_91268_","func_228018_at_"}, "mainWindow", "field_195558_d");
         if (window == null) {
             Object mode = Reflect.type("org.lwjgl.opengl.DisplayMode").getConstructor(int.class, int.class).newInstance(width, height);
             Reflect.call(Reflect.type("org.lwjgl.opengl.Display"), new String[]{"setDisplayMode"}, mode);

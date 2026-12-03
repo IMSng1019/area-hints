@@ -7,10 +7,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
 from uuid import uuid4
+from zipfile import BadZipFile
 
 from launcher import prepare, game_java, start_guest
 from server import LocalServer, loopback_port
@@ -93,20 +95,23 @@ def profile_for(case):
     return "core"
 
 
-def case_catalog(target):
+def case_catalog(target, *, older_classic=False):
     import approval_gui_cases
     import area_gui_cases
     import cases
     import book_gui_cases
+    import classic_approval_gui
     import gui_cases
     import hud_cases
     import integrations
     import player_text
     import world_cases
     # 在其他提交请求的用例之前检查新建测试服的空待审列表。
-    scenarios = [*approval_gui_cases.scenarios(target), *cases.scenarios(target), *world_cases.scenarios(target),
+    classic_approvals = () if older_classic else classic_approval_gui.scenarios(target)
+    scenarios = [*approval_gui_cases.scenarios(target), *classic_approvals,
+                 *cases.scenarios(target), *world_cases.scenarios(target),
                  *integrations.scenarios(target), *hud_cases.scenarios(target), *player_text.scenarios(target), *gui_cases.scenarios(target),
-                 *book_gui_cases.scenarios(target), *area_gui_cases.scenarios(target)]
+                 *book_gui_cases.scenarios(target), *area_gui_cases.scenarios(target, older_classic=older_classic)]
     ids = [s.id for s in scenarios]
     if len(set(ids)) != len(ids):
         raise ValueError("用例 ID 重复：" + ", ".join(k for k,v in Counter(ids).items() if v > 1))
@@ -130,15 +135,17 @@ def planned_profiles(selected, displays, server_template):
             yield (label if not index else label + "-" + display.key), display, group
 
 
-def exclusions_for(target, patterns, profile):
+def exclusions_for(target, patterns, profile, *, older_classic=False):
     import integrations
     from command_coverage import is_classic
     exclusions = integrations.exclusions(target)
     if is_classic(target):
         for name in ("gui.approval-empty", "gui.approval-player", "gui.approval-reject"):
-            exclusions[name] = "经典版本通过玩家指令处理审批，没有现代审批详情和历史界面"
-        exclusions["gui.area-editor-search"] = "经典编辑器使用本代域名选择器，没有可输入的域名树搜索框"
-        exclusions["gui.area-management"] = "经典 Xaero 打开本代编辑器，现代管理面板不适用"
+            exclusions[name] = "经典版本的审批图形流程见 gui.classic-approval，审批指令见 commands.approval"
+        exclusions["gui.area-management"] = "此项针对现代地图管理面板，经典地图入口另有 integration.xaero.interaction"
+        if older_classic:
+            exclusions["gui.classic-approval"] = "此候选 JAR 使用旧版菜单，审批由 commands.approval 验证"
+            exclusions["gui.area-editor-search"] = "此候选 JAR 使用旧版域名选择器，没有可搜索的域名树"
     elif "integration.xaero.interaction" in exclusions:
         exclusions["gui.area-management"] = exclusions["integration.xaero.interaction"]
     if "integration.vulkan" in exclusions:
@@ -146,9 +153,9 @@ def exclusions_for(target, patterns, profile):
     if profile != "all":
         groups = {case.id: profile_for(case) for case in integrations.definitions(target)}
         groups["hud.position.vulkan"] = "vulkan"
-        groups.update(dict.fromkeys(("gui.approval-empty", "gui.approval-player", "gui.approval-reject",
-                                     "gui.area-editor-search"), "core"))
+        groups.update(dict.fromkeys(("gui.approval-empty", "gui.approval-player", "gui.approval-reject"), "core"))
         groups["gui.area-management"] = "integrations"
+        groups.update(dict.fromkeys(("gui.classic-approval", "gui.area-editor-search"), "core"))
         exclusions = {k: v for k, v in exclusions.items() if groups.get(k) == profile}
     return {k: v for k, v in exclusions.items() if match(k, patterns)}
 
@@ -296,9 +303,13 @@ def verified_ready(ctx, timeout):
     first = ctx.call("ready")
     if first.get("protocol") != 1:
         raise GameUnavailable(f"驱动协议不匹配：{first}")
+    if first.get("worldError"):
+        raise GameUnavailable("无法进入测试世界：" + first["worldError"])
     if not first.get("world") or not first.get("player"):
         def in_world():
             ready = ctx.call("ready")
+            if ready.get("worldError"):
+                raise GameUnavailable("无法进入测试世界：" + ready["worldError"])
             return ready if ready.get("world") and ready.get("player") else None
         first = ctx.wait(in_world, "测试玩家进入世界", timeout)
     if first.get("mc") != ctx.target.mc or first.get("loader") != ctx.target.loader:
@@ -347,6 +358,7 @@ def run_profile(target, args, profile, selected, release, directory, display=DEF
         with (directory / "client.log").open("wb") as log:
             process = subprocess.Popen(command, cwd=game, stdout=log, stderr=subprocess.STDOUT)
         ctx = Context(target, game, process.poll)
+        ctx.release = game / "mods" / release.name
         ctx.requested_display = display
         ctx.server = server
         ctx.server_dir = server.directory if server else None
@@ -432,9 +444,20 @@ def main():
         for t in targets:
             print(f"{t.key:19} JAR {t.baseline:8} Java {t.java}  {t.loader} {t.loader_version}")
         return 0
-    catalogs = {t: case_catalog(t) for t in targets}
+    from command_coverage import is_classic
+    from gui_cases import has_older_classic_menu
+    historical = set()
+    for target in targets:
+        if is_classic(target) and (args.no_build or args.jar):
+            try:
+                if has_older_classic_menu(args.jar or target.build()[1]):
+                    historical.add(target)
+            except (OSError, BadZipFile):
+                # 构建和启动阶段统一报告缺失、损坏及读不出的成品。
+                pass
+    catalogs = {t: case_catalog(t, older_classic=t in historical) for t in targets}
     selections = {t: select_cases(t, args, catalogs[t]) for t in targets}
-    excluded = {t: exclusions_for(t, args.patterns, args.profile) for t in targets}
+    excluded = {t: exclusions_for(t, args.patterns, args.profile, older_classic=t in historical) for t in targets}
     if not any(selections.values()) and not any(excluded.values()):
         raise SystemExit("没有匹配的用例")
     if args.list_cases:
@@ -478,11 +501,16 @@ def main():
                 with (subdir / "build.log").open("wb") as log:
                     subprocess.run(build, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
             if release not in built:
-                hierarchies[release] = class_families(release)
-                built[release] = hashlib.sha256(release.read_bytes()).hexdigest()
-            report.update(jar=str(release), sha256=built[release])
+                # 一轮的多种窗口和加载组合共用同一份发布包，构建目录中的后续重建不影响已有证据。
+                frozen = subdir / "candidate" / release.name
+                frozen.parent.mkdir()
+                shutil.copyfile(release, frozen)
+                hierarchies[release] = class_families(frozen)
+                built[release] = (frozen, hashlib.sha256(frozen.read_bytes()).hexdigest())
+            frozen, digest = built[release]
+            report.update(jar=str(release), tested_jar=str(frozen), sha256=digest)
             for label, display, group in planned_profiles(selected, args.displays, args.server_template):
-                report["profiles"].append(run_profile(target, args, label, group, release, subdir / label,
+                report["profiles"].append(run_profile(target, args, label, group, frozen, subdir / label,
                                                       display, hierarchies[release]))
                 write_json(directory / "report.json", summary)
         except Exception as exc:
@@ -501,7 +529,7 @@ def main():
         if "jar" in report:
             from gui_cases import expected_routes
             report["screen_coverage"] = summarize_screens(hierarchies[release], args.displays, report["profiles"],
-                                                          expected_routes(target))
+                                                          expected_routes(target, frozen))
         report["player_state_coverage"] = player_state_summary(catalogs[target], selected, args.displays, report["profiles"])
         report["ui_hud_result"] = ui_hud_result(report["visual_coverage"], report.get("screen_coverage", {}),
                                                report["player_state_coverage"])

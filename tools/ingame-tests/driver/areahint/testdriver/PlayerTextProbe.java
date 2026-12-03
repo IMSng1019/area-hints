@@ -32,7 +32,7 @@ final class PlayerTextProbe {
 
     private static boolean uniform(Object mc, JsonObject q) throws Exception {
         Object opts = Reflect.field(mc, "options", "gameSettings", "field_1690", "f_91066_", "field_71474_y");
-        String[] fields = {"forceUnicodeFont", "field_1819", "f_92008_", "field_151455_aw"};
+        String[] fields = {"forceUnicodeFont", "field_1819", "f_92008_", "field_151455_aw", "field_211842_aO"};
         Object setting;
         try {
             setting = Reflect.get(opts, "getForceUnicodeFont", "forceUnicodeFont", "method_42437", "m_231819_");

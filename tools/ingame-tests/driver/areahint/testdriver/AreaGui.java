@@ -45,10 +45,9 @@ public final class AreaGui {
                 Reflect.set(mouse, current - 120, "dwheel");
                 return true;
             }
-            if (name.equals("LegacyEditorScreen") && "clear-field".equals(action)) {
-                List<?> fields = (List<?>)Reflect.field(screen,"fields");
-                int index = request.get("index").getAsInt();
-                Object focused = fields.get(index);
+            if (name.equals("LegacyEditorScreen") && ("clear-field".equals(action) || "clear-search".equals(action))) {
+                Object focused = "clear-search".equals(action) ? Reflect.field(screen, "search") :
+                        ((List<?>)Reflect.field(screen, "fields")).get(request.get("index").getAsInt());
                 if (!(Boolean)Reflect.get(focused,"isFocused","func_146206_l"))
                     throw new IllegalStateException("要清空的经典输入框尚未获得焦点");
                 int count = ((String)Reflect.get(focused, "getText", "func_146179_b")).length();
@@ -116,18 +115,40 @@ public final class AreaGui {
         state.add("draft", draft);
         int width = number(Reflect.field(screen, "width", "field_146294_l", "field_230708_k_"));
         int height = number(Reflect.field(screen, "height", "field_146295_m", "field_230709_l_"));
+        Object tree = null;
+        try { tree = Reflect.field(model, "tree"); } catch (NoSuchFieldException beforeSearch) { /* 旧发布包的选择器是平面列表。 */ }
+        state.addProperty("searchSupported", tree != null);
         String page = old ? String.valueOf(Reflect.field(screen, "page"))
                 : (Boolean.TRUE.equals(Reflect.field(screen, "properties")) ? "PROPERTIES" : "GRID");
+        if (!old && tree != null) {
+            Object dialog = Reflect.field(screen, "dialog");
+            if (dialog != null) page = "vizedit.ui.review".equals(dialog) ? "REVIEW" : "DISCARD";
+            else if (Boolean.TRUE.equals(Reflect.field(screen, "searching"))) page = "AREAS";
+        }
         state.addProperty("page", page);
         List<?> rows = (List<?>)Reflect.get(model, "areas");
         state.addProperty("totalRows", rows.size());
-        if (old && page.equals("AREAS")) {
-            int offset = number(Reflect.field(screen, "firstRow")), capacity = number(Reflect.get(screen, "rows"));
+        if (page.equals("AREAS")) {
+            int offset = number(Reflect.field(screen, old ? "firstRow" : "listOffset"));
+            int capacity = old ? number(Reflect.get(screen, "rows")) : Math.max(1,(height-60)/21);
+            int step = old ? 19 : 21;
+            int top = old ? (tree == null ? 37 : 56) : 33;
+            if (tree != null) {
+                Object input = Reflect.field(screen,"search");
+                String query = (String)Reflect.get(input,"getText","func_146179_b","func_146179_b_");
+                rows = (List<?>)Reflect.call(tree,new String[]{"rows"},query);
+                state.addProperty("query", query);
+                state.add("searchInput", point("search", width/2, old ? 43 : 19));
+                state.addProperty("totalRows", rows.size());
+            }
             JsonArray visible = new JsonArray();
             for (int i = offset; i < Math.min(rows.size(), offset+capacity); i++) {
-                visible.add(point(((JsonObject)rows.get(i)).get("name").getAsString(), width/2, 45 + (i-offset)*19));
+                Object row = rows.get(i);
+                String name = tree == null ? ((JsonObject)row).get("name").getAsString() : (String)Reflect.field(row,"name");
+                int left = tree == null ? 7 : 26 + number(Reflect.call(row,new String[]{"indent"},width));
+                visible.add(point(name,(left + width-6)/2,top + (i-offset)*step + 8));
             }
-            state.add("rect", rectangle(6,37,width-6,height-2));
+            state.add("rect", rectangle(6,top,width-6, old ? height-2 : height-27));
             state.add("rows", visible);
         }
         state.addProperty("error", old ? (Boolean.TRUE.equals(Reflect.field(screen, "invalid")) ? "vizedit.client.invalid_fields" : "")

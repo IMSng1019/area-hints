@@ -9,10 +9,30 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from suite import Context, Scenario
 from run import execute_cases, measure_display, planned_profiles
-from visual_profiles import Display, DEFAULT_DISPLAYS, check_viewport, gui_evidence, ui_hud_result, visual_summary
+from visual_profiles import (Display, DEFAULT_DISPLAYS, check_screenshots, check_viewport, gui_evidence,
+                             ui_hud_result, visual_summary)
 
 
 class VisualProfilesTest(unittest.TestCase):
+    def test_empty_or_corrupted_png_and_alternate_names_cannot_be_evidence(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def chunk(kind, payload):
+                return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+            header = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            tail = chunk(b"IEND", b"")
+            good = header + chunk(b"IDAT", zlib.compress(bytes(4))) + tail
+            viewport = {"framebufferWidth": 1, "framebufferHeight": 1}
+            def check(shots):
+                check_screenshots(root, set(), {"checks": ["frame"], "screenshots": shots}, viewport)
+            for bad in (header + tail, good[:-14] + b"!!" + tail, header + chunk(b"IDAT", zlib.compress(b"")) + tail):
+                (root / "a.png").write_bytes(bad)
+                with self.assertRaises(AssertionError):
+                    check(["a.png"])
+            (root / "a.png").write_bytes(good)
+            check(["a.png"])
+            with self.assertRaises(AssertionError):
+                check(["a", "a.png"])
     def test_window_recovery_requires_a_fresh_size_and_only_happens_before_a_case(self):
         from suite import NotRun
         with TemporaryDirectory() as tmp:

@@ -51,6 +51,7 @@ abstract class BaseEasyAddScreen extends Screen implements ClassicEasyAddPage.Wi
         }
         return super.keyPressed(key,scan,flags);
     }
-    @Override public void onClose() { execute(ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD ? "continue" : "cancel"); }
+    // 仅在玩家按 Esc 时取消或继续录点，替换向导界面时保留当前步骤。
+    final void requestClose() { execute(ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD ? "continue" : "cancel"); }
     @Override public boolean isPauseScreen() { return false; }
 }

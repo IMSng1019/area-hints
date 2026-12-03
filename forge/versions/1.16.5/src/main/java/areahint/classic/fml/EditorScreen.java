@@ -9,6 +9,8 @@ import net.minecraft.util.text.StringTextComponent;
 public final class EditorScreen extends BaseEditorScreen {
     private MatrixStack matrices;
 
+    @Override public void closeScreen() { requestClose(); }
+
     @Override void focusInput(TextFieldWidget widget) { setListener(widget); widget.setFocused2(true); }
     @Override void button(int x, int y, int w, String label, Runnable action) {
         addButton(new Button(x,y,w,18,new StringTextComponent(label),ignored -> action.run()));

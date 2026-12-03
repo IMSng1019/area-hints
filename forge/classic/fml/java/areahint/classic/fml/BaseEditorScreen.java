@@ -98,7 +98,7 @@ abstract class BaseEditorScreen extends Screen {
             ClientEditor.notifyRecording();
         });
         button(5+cell, height-23, cell-2, ClientPresentation.label("vizedit.ui.save"), this::save);
-        button(5+cell*2, height-23, cell-2, ClientPresentation.label("vizedit.ui.close"), this::onClose);
+        button(5+cell*2, height-23, cell-2, ClientPresentation.label("vizedit.ui.close"), this::requestClose);
         if (!properties) return;
         JsonObject data = model.draft();
         for (int i=0; i<FIELDS.length; i++) {
@@ -338,13 +338,15 @@ abstract class BaseEditorScreen extends Screen {
         return handled;
     }
     private void updateSearch() {
+        int cursor = search.getCursorPosition();
         query=search.getText(); listOffset=0; rebuild();
-        // 结果重建之后保留键盘焦点，方便输入完整域名。
-        search.mouseClicked(8,15,0);
+        // 重建树行时还原输入位置，连续输入和在词中插入都保持原顺序。
         focusInput(search);
+        search.setCursorPosition(cursor);
     }
     abstract void focusInput(TextFieldWidget field);
-    @Override public void onClose() {
+    // 各版本的 Esc 回调名称不同，界面被替换时原版另行执行自己的移除回调。
+    final void requestClose() {
         if (ClientEditor.busy) return;
         if (dialog!=null) { dialog=null; rebuild(); }
         else if (searching) { searching=false; rebuild(); }

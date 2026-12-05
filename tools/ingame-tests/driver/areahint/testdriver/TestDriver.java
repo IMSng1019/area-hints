@@ -159,8 +159,8 @@ public final class TestDriver {
     }
 
     private static void openConfiguredWorld(Object mc) {
+        if (ticks < 20) return;
         String name = System.getProperty("areahint.test.world");
-        if (name == null || ticks < 20) return;
         try {
             if (GameClient.world(mc) != null) {
                 attemptedWorld = true;
@@ -172,13 +172,15 @@ public final class TestDriver {
                 System.out.println("[Areas Hint Test] startup screen " + type);
                 startupScreen = type;
             }
-            if (attemptedWorld) return;
-            boolean classicWarning = type.equals("net.minecraftforge.fml.client.gui.LoadingErrorScreen")
-                    || type.equals("net.minecraftforge.fml.client.gui.screen.LoadingErrorScreen");
-            if (type.equals("net.minecraftforge.client.gui.LoadingErrorScreen")
-                    || classicWarning) {
-                Collection<?> errors = (Collection<?>) Reflect.field(screen, "modLoadErrors");
-                Collection<?> warnings = (Collection<?>) Reflect.field(screen, "modLoadWarnings");
+            // 警告页对单人/专服所有 profile 都可能出现，须先于世界开启逻辑处理。
+            boolean modernWarning = type.equals("net.minecraftforge.client.gui.LoadingErrorScreen");
+            // 兼容 cpw.mods.fml（1.7.10）与 net.minecraftforge.fml 各代的加载警告页。
+            boolean classicWarning = type.endsWith("LoadingErrorScreen") && !modernWarning;
+            if (modernWarning || classicWarning) {
+                Collection<?> errors = java.util.Collections.emptyList();
+                Collection<?> warnings = java.util.Collections.emptyList();
+                try { errors = (Collection<?>) Reflect.field(screen, "modLoadErrors"); } catch (ReflectiveOperationException ignored) {}
+                try { warnings = (Collection<?>) Reflect.field(screen, "modLoadWarnings"); } catch (ReflectiveOperationException ignored) {}
                 System.out.println("[Areas Hint Test] Forge loading warnings " + warnings);
                 if (!errors.isEmpty()) throw new IllegalStateException("Forge 模组加载失败 " + errors);
                 if (classicWarning) {
@@ -189,6 +191,13 @@ public final class TestDriver {
                 GameClient.close(mc);
                 return;
             }
+            // 世界风险/实验性设置确认页（ConfirmScreen）：点“我知道该怎么做”继续进入世界。
+            if (type.endsWith("ConfirmScreen") || type.contains("ConfirmExperimental")) {
+                GuiActions.confirmWorldRisk(screen);
+                return;
+            }
+            // 专服 profile 无单人世界可开，自动连接由启动参数完成。
+            if (name == null || attemptedWorld) return;
             if (!GameClient.titleScreen(mc)) return;
             attemptedWorld = true;
             System.out.println("[Areas Hint Test] opening world " + name);
@@ -224,11 +233,24 @@ public final class TestDriver {
                 Files.createDirectories(DIRECTORY);
                 Path temp = DIRECTORY.resolve("response.part");
                 Files.write(temp, GSON.toJson(reply).getBytes(StandardCharsets.UTF_8));
-                try {
-                    Files.move(temp, DIRECTORY.resolve("response.json"), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (AtomicMoveNotSupportedException oldFs) {
-                    Files.move(temp, DIRECTORY.resolve("response.json"), StandardCopyOption.REPLACE_EXISTING);
+                // Windows 上读取端短暂持有 response.json 会令原子替换撞锁，退避重试直至落地。
+                Path target = DIRECTORY.resolve("response.json");
+                java.io.IOException lastMoveError = null;
+                for (int attempt = 0; attempt < 200; attempt++) {
+                    try {
+                        try {
+                            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                        } catch (AtomicMoveNotSupportedException oldFs) {
+                            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                        }
+                        lastMoveError = null;
+                        break;
+                    } catch (java.nio.file.FileSystemException locked) {
+                        lastMoveError = locked;
+                        try { Thread.sleep(10); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+                    }
                 }
+                if (lastMoveError != null) throw lastMoveError;
                 reply = null;
                 lastIoError = null;
                 if (stopWhenWritten) {

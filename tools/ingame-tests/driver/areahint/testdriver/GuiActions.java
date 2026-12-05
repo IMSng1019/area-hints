@@ -636,19 +636,60 @@ public final class GuiActions {
         }
     }
 
-    /** 只在 Forge 已确认没有加载错误时，通过本机版本的真实“继续启动”按钮处理警告。 */
-    static void continueClassicForgeWarning(Object screen) throws Exception {
-        String expected = (String) Reflect.call(Reflect.type("net.minecraftforge.fml.ForgeI18n"),
-                new String[]{"parseMessage"}, "fml.button.continue.launch", new Object[0]);
+    /** 世界风险/实验性设置确认页：触发其确认回调（等价于点击“我知道该怎么做”）。 */
+    static void confirmWorldRisk(Object screen) throws Exception {
+        for (Class<?> c = screen.getClass(); c != null; c = c.getSuperclass()) {
+            for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                try {
+                    java.lang.reflect.Method accept = f.getType().getMethod("accept", boolean.class);
+                    f.setAccessible(true);
+                    Object callback = f.get(screen);
+                    if (callback != null) { accept.invoke(callback, true); return; }
+                } catch (NoSuchMethodException ignored) {}
+            }
+        }
+        // 无布尔回调（如 BackupConfirmScreen）：点击非取消的继续/加载按钮。
         for (Object child : children(screen)) {
             Object message = property(child, new String[]{"getMessage", "func_230458_i_"}, "message", "field_230684_a_");
-            if (!expected.equals(label(message))) continue;
+            String text = label(message);
+            String low = text.toLowerCase();
+            if (low.contains("cancel") || low.contains("back") || text.contains("取消") || text.contains("返回")) continue;
             if (Boolean.FALSE.equals(field(child,"active","field_230693_o_")) ||
                     Boolean.FALSE.equals(field(child,"visible","field_230694_p_"))) continue;
             Rect button = bounds(child);
-            if (button == null) break;
+            if (button == null) continue;
             double x = button.x + button.w/2.0, y = button.y + button.h/2.0;
-            if (hover(screen,x,y) != child) break;
+            if (hover(screen,x,y) != child) continue;
+            if (mouse(screen,x,y,true,false)) return;
+        }
+        throw new IllegalStateException("确认页没有可用的确认回调");
+    }
+
+    /** 只在 Forge 已确认没有加载错误时，通过本机版本的真实“继续启动”按钮处理警告。 */
+    static void continueClassicForgeWarning(Object screen) throws Exception {
+        // 不同 Forge 代际/语言下继续按钮文案不一，收集本机译文与常见标签逐一匹配。
+        java.util.List<String> accept = new java.util.ArrayList<>();
+        try {
+            accept.add((String) Reflect.call(Reflect.type("net.minecraftforge.fml.ForgeI18n"),
+                    new String[]{"parseMessage"}, "fml.button.continue.launch", new Object[0]));
+        } catch (ReflectiveOperationException | LinkageError ignored) {}
+        accept.addAll(java.util.Arrays.asList("我知道该怎么做", "继续启动", "继续加载", "继续", "Continue",
+                "I know what I'm doing", "Proceed", "Load Anyway"));
+        for (Object child : children(screen)) {
+            Object message = property(child, new String[]{"getMessage", "func_230458_i_"}, "message", "field_230684_a_");
+            String text = label(message);
+            boolean match = false;
+            for (String candidate : accept) {
+                if (candidate == null || candidate.isEmpty()) continue;
+                if (text.equals(candidate) || text.contains(candidate)) { match = true; break; }
+            }
+            if (!match) continue;
+            if (Boolean.FALSE.equals(field(child,"active","field_230693_o_")) ||
+                    Boolean.FALSE.equals(field(child,"visible","field_230694_p_"))) continue;
+            Rect button = bounds(child);
+            if (button == null) continue;
+            double x = button.x + button.w/2.0, y = button.y + button.h/2.0;
+            if (hover(screen,x,y) != child) continue;
             if (mouse(screen,x,y,true,false)) return;
         }
         throw new IllegalStateException("Forge 警告页上没有可命中的继续启动按钮");

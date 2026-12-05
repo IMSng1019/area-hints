@@ -62,7 +62,12 @@ final class GameClient {
                     : new String[]{"sendChatMessage", "sendChat", "method_45729", "m_246175_"};
             Reflect.call(connection(mc), names, text);
         } catch (NoSuchMethodException oldProtocol) {
-            Reflect.call(player(mc), new String[]{"sendChatMessage", "chat", "method_3142", "m_108627_", "func_71165_d"}, command ? "/" + text : text);
+            try {
+                // 1.19 系连接类仅 method_2874(String)（签名聊天）；1.19.1+ 命令包需签名，适配待后续完善。
+                Reflect.call(connection(mc), new String[]{"method_2874"}, text);
+            } catch (NoSuchMethodException noConn) {
+                Reflect.call(player(mc), new String[]{"sendChatMessage", "chat", "method_3142", "m_108627_", "func_71165_d"}, command ? "/" + text : text);
+            }
         }
     }
 
@@ -133,20 +138,55 @@ final class GameClient {
 
     static void openWorld(Object mc, String name) throws ReflectiveOperationException {
         Object menu = screen(mc);
+        Object loader;
         try {
-            Object loader = Reflect.get(mc, "createIntegratedServerLoader", "createWorldOpenFlows", "createWorldOpenFlowsForLoading", "method_41735", "m_231466_");
+            loader = Reflect.get(mc, "createIntegratedServerLoader", "createWorldOpenFlows", "createWorldOpenFlowsForLoading", "method_41735", "m_231466_");
+        } catch (NoSuchMethodException named) {
+            // 早期 Forge 字段用 SRG 名（各代不同），按类型 CreateWorldOpenFlows 兜底查找。
+            loader = createWorldOpenFlows(mc);
+        }
+        if (loader != null) {
             try {
                 Reflect.call(loader, new String[]{"start", "openWorld", "openWorldLoadLevelStem", "method_54618", "method_57784", "m_306404_", "m_319376_"}, name, (Runnable) () -> {});
             } catch (NoSuchMethodException previous) {
-                Reflect.call(loader, new String[]{"start", "loadLevel", "openWorld", "method_41894", "m_233133_"}, menu, name);
+                try {
+                    Reflect.call(loader, new String[]{"start", "loadLevel", "openWorld", "method_41894", "m_233133_"}, menu, name);
+                } catch (NoSuchMethodException srg) {
+                    invokeLoadLevelBySignature(loader, menu, name);
+                }
             }
-        } catch (NoSuchMethodException oldLoader) {
-            try {
-                Reflect.call(mc, new String[]{"startIntegratedServer", "loadWorld", "loadLevel", "method_29606", "method_29610", "func_238191_a_"}, name);
-            } catch (NoSuchMethodException classicLoader) {
-                Reflect.call(mc, new String[]{"launchIntegratedServer", "func_71371_a"}, name, name, null);
+            return;
+        }
+        try {
+            Reflect.call(mc, new String[]{"startIntegratedServer", "loadWorld", "loadLevel", "method_29606", "method_29610", "func_238191_a_", "m_91200_"}, name);
+        } catch (NoSuchMethodException classicLoader) {
+            Reflect.call(mc, new String[]{"launchIntegratedServer", "func_71371_a"}, name, name, null);
+        }
+    }
+
+    // 按类型查找 CreateWorldOpenFlows 字段，规避各代 SRG 字段名差异。
+    private static Object createWorldOpenFlows(Object mc) {
+        for (Class<?> c = mc.getClass(); c != null; c = c.getSuperclass()) {
+            for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                if (f.getType().getSimpleName().equals("CreateWorldOpenFlows")) {
+                    f.setAccessible(true);
+                    try { return f.get(mc); } catch (IllegalAccessException ignored) { return null; }
+                }
             }
         }
+        return null;
+    }
+
+    // 按 (Screen, String) 签名兜底调用 loadLevel，覆盖未知 SRG 方法名。
+    private static void invokeLoadLevelBySignature(Object loader, Object menu, String name) throws ReflectiveOperationException {
+        for (java.lang.reflect.Method m : loader.getClass().getMethods()) {
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length == 2 && p[1] == String.class && menu != null && p[0].isInstance(menu)) {
+                m.invoke(loader, menu, name);
+                return;
+            }
+        }
+        throw new NoSuchMethodException("CreateWorldOpenFlows.loadLevel(Screen,String)");
     }
 
     static boolean titleScreen(Object mc) throws ReflectiveOperationException {

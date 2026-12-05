@@ -45,7 +45,9 @@ def platformLine = { String line ->
             .replace('NetworkCompatImpl1204','NetworkCompatImpl1206')
             .replace('new Identifier(channel.namespace() == null ? Areashint.MOD_ID : channel.namespace(), channel.path())',
                      'Identifier.tryParse((channel.namespace() == null ? Areashint.MOD_ID : channel.namespace()) + ":" + channel.path())')
-            .replace('new ClickEvent(ClickEvent.Action.OPEN_URL, ModHandshake.DOWNLOAD_URL)', 'HandshakeDownloadLink.clickEvent()')
+            // 只改写握手消息中的调用，保留旧版链接工厂内部的构造器。
+            .replace('.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, ModHandshake.DOWNLOAD_URL))',
+                     '.withClickEvent(HandshakeDownloadLink.clickEvent())')
     if (atLeast('1.21.11')) line = line.replace('client.util.ObjectAllocator', 'client.util.memory.ObjectAllocator')
             .replace('client/util/ObjectAllocator;', 'client/util/memory/ObjectAllocator;')
     if (bus7) {

@@ -62,12 +62,8 @@ final class GameClient {
                     : new String[]{"sendChatMessage", "sendChat", "method_45729", "m_246175_"};
             Reflect.call(connection(mc), names, text);
         } catch (NoSuchMethodException oldProtocol) {
-            try {
-                // 1.19 系连接类仅 method_2874(String)（签名聊天）；1.19.1+ 命令包需签名，适配待后续完善。
-                Reflect.call(connection(mc), new String[]{"method_2874"}, text);
-            } catch (NoSuchMethodException noConn) {
-                Reflect.call(player(mc), new String[]{"sendChatMessage", "chat", "method_3142", "m_108627_", "func_71165_d"}, command ? "/" + text : text);
-            }
+            // 旧版由客户端玩家发送聊天，斜杠用于让服务端识别指令。
+            Reflect.call(player(mc), new String[]{"sendChatMessage", "chat", "method_3142", "m_108627_", "func_71165_d"}, command ? "/" + text : text);
         }
     }
 

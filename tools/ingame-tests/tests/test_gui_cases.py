@@ -22,6 +22,36 @@ def button(x=20, y=40, hit=True, **kwargs):
 
 
 class GuiContractTest(unittest.TestCase):
+    def test_description_route_waits_for_the_selection_screen(self):
+        name = "deletedimensionalitydescription"
+        title = "Delete Dimension Description"
+        menu = screen([button(commandId=name)])
+        loading = dict(screen([button()]), title=title,
+                       screenClass="areahint.description.DeleteDimensionalityDescriptionVisualController$MessageScreen")
+        other = dict(screen([button()]), title=title, screenClass="areahint.commandui.WizardConfirmScreen")
+        ready = dict(screen([button()]), title=title, screenClass="areahint.commandui.WizardSelectionListScreen")
+        ui = object.__new__(gui_cases.Gui)
+        ui.classic = ui.paged = ui.flow = False
+        ui.labels = {f"commandui.{name}.title": title}
+        ui.evidence = {"observedRoutes": {}}
+        ui.menu = lambda: menu
+        ui.edit = ui.click = lambda *_: None
+
+        def wait(predicate, message, timeout):
+            try:
+                while not (result := predicate()):
+                    pass
+            except StopIteration:
+                raise AssertionError(message) from None
+            return result
+
+        ui.ctx = SimpleNamespace(wait=wait)
+        ui.snapshot = iter([menu, loading, other, dict(ready, title="Other"), ready]).__next__
+        self.assertEqual(ui.route(name), ready)
+        ui.snapshot = iter([menu, loading, other]).__next__
+        with self.assertRaisesRegex(AssertionError, "WizardSelectionListScreen"):
+            ui.route(name)
+
     def test_a_different_subpage_of_the_same_classic_screen_cannot_supply_evidence(self):
         original = dict(screen([]), classicFlow=True, classicPage="approval-details", classicText="区域")
         for change in ({"classicPage": "approval-list"}, {"classicText": "other"}):

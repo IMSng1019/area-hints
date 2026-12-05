@@ -4,6 +4,7 @@ import io
 import json
 import locale
 import os
+from contextlib import closing
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -14,10 +15,33 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from launcher import find_profile, installation, java_command
+from server import LocalServer
 from targets import Target
 
 
 FABRIC = Target("fabric", "1.16.5", "1.16.5", 17, "0.19.5")
+
+
+class LocalServerTest(unittest.TestCase):
+    def test_local_whitelist_admits_both_test_identities(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / "template"
+            template.mkdir()
+            (template / "server.properties").write_text("white-list=true\n", encoding="utf-8")
+            (template / "whitelist.json").write_text("[]", encoding="utf-8")
+            client_mods = root / "mods"
+            client_mods.mkdir()
+            with patch("server.subprocess.Popen"):
+                server = LocalServer(template, ["{java}"], root / "server", client_mods, "java", 25565)
+            with closing(server.log):
+                allowed = json.loads((server.directory / "whitelist.json").read_text("utf-8"))
+                ops = json.loads((server.directory / "ops.json").read_text("utf-8"))
+                self.assertEqual({entry["name"]: entry["uuid"] for entry in allowed}, {
+                    "IngameTester": ops[0]["uuid"],
+                    "IngameGuest": "53dfdfbd-306c-3b1b-b5f8-f38ad00e3925",
+                })
+                self.assertEqual([entry["name"] for entry in ops], ["IngameTester"])
 
 
 def profile(root, name, **metadata):

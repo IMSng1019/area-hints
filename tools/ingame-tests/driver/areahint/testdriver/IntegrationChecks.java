@@ -162,7 +162,7 @@ public final class IntegrationChecks {
             boolean neo = "neoforge".equals(loader);
             String platform = neo ? "net.neoforged" : "net.minecraftforge";
             // 早期 NeoForge 1.20.1 仍有以 net.minecraftforge 命名的 FML 类。
-            Object modList = invoke(Reflect.type(platform + ".fml.ModList", "net.minecraftforge.fml.ModList"), "get");
+            Object modList = Reflect.forgeModList();
             Object container = ((Optional<?>) invoke(modList, "getModContainerById", "areas_hint")).get();
             Object info = invoke(container, "getModInfo");
             Class<?> api = Reflect.type(platform + ".neoforge.client.gui.IConfigScreenFactory",

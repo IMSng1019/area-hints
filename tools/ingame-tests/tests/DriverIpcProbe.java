@@ -38,6 +38,19 @@ public final class DriverIpcProbe {
         public Object currentScreen;
         public void setScreen(Object value) { currentScreen = value; }
     }
+    public static final class LegacyFabricConnection {
+        public Object method_2874(String name) { return null; }
+    }
+    public static final class LegacyFabricPlayer {
+        public final LegacyFabricConnection field_3944 = new LegacyFabricConnection();
+        final java.util.List<String> sent = new java.util.ArrayList<>();
+        public void method_3142(String text) { sent.add(text); }
+    }
+    public static final class LegacyFabricGame {
+        public final LegacyFabricPlayer field_1724 = new LegacyFabricPlayer();
+        public Object field_1687;
+        public Object field_1755;
+    }
     public static final class LegacyWorld {
         boolean disconnected;
         public void func_72882_A() { disconnected = true; }
@@ -166,6 +179,12 @@ public final class DriverIpcProbe {
         if (original.down || game.currentScreen != null) throw new AssertionError("重新绑定后原键或界面未恢复");
         verifyUiHitTesting();
         legacyShutdown(directory);
+        LegacyFabricGame legacyFabric = new LegacyFabricGame();
+        exchange(directory, legacyFabric, "{\"id\":8,\"op\":\"command\",\"text\":\"areahint sethigh\"}", 8, true);
+        exchange(directory, legacyFabric, "{\"id\":9,\"op\":\"chat\",\"text\":\"89\"}", 9, true);
+        if (!legacyFabric.field_1724.sent.equals(java.util.Arrays.asList("/areahint sethigh", "89"))) {
+            throw new AssertionError("旧 Fabric 的指令和聊天没有经过玩家的发送入口");
+        }
         System.out.println("DriverIpcProbe passed on Java " + System.getProperty("java.version"));
     }
 

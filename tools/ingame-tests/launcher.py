@@ -291,15 +291,15 @@ def prepare(target, args, game, requested, release, server_address=None, *, disp
     # 游戏 JDK 可以是 Java 8，测试包用支持 --release 的 javac 生成该版本可读的字节码。
     javac = args.javac or shutil.which("javac") or java.with_name("javac" + java.suffix)
     build_driver(target.loader, target.mc, game / "mods" / "areahint-test-driver.jar",
-                 classpath=classpath, javac=javac)
+                 classpath=classpath, javac=javac, client_jar=client_jar)
     return java_command(java, command[1:], game, target.java), installed, notes, profile
 
 
 def start_guest(target, args, primary, port):
     """让同版本、同加载器的独立访客通过正常登录流程连接本轮回环专服。"""
-    import uuid
     from minecraft_launcher_lib.command import get_minecraft_command
     from mods import mod_info
+    from server import offline_player_id
 
     guest = primary.parent / "guest"
     guest.mkdir()
@@ -310,8 +310,7 @@ def start_guest(target, args, primary, port):
     shutil.copy2(primary / "options.txt", guest / "options.txt")
     java = game_java(target.java, args.java)
     root, profile = installation(target, args, java)
-    import hashlib
-    identity = uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:IngameGuest").digest(), version=3)
+    identity = offline_player_id("IngameGuest")
     options = {"username": "IngameGuest", "uuid": identity.hex, "token": "0",
                "launcherName": "areas-hint-ingame-tests", "gameDirectory": str(guest),
                "executablePath": str(java), "nativesDirectory": str(primary / "natives"),

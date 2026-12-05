@@ -140,8 +140,7 @@ public final class TestDriver {
             }
         } else {
             try {
-                Class<?> type = Reflect.type("net.neoforged.fml.ModList", "net.minecraftforge.fml.ModList");
-                list = (Collection<?>) Reflect.get(Reflect.get(type, "get"), "getMods");
+                list = (Collection<?>) Reflect.get(Reflect.forgeModList(), "getMods");
             } catch (ClassNotFoundException legacy) {
                 Class<?> type = Reflect.type("net.minecraftforge.fml.common.Loader", "cpw.mods.fml.common.Loader");
                 list = (Collection<?>) Reflect.get(Reflect.get(type, "instance"), "getActiveModList");

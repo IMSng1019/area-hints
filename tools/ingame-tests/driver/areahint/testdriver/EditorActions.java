@@ -5,8 +5,9 @@ import com.google.gson.JsonObject;
 import java.awt.geom.Area;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.List;
 
-/** 驱动已打开的网格编辑器画矩形、撤销、重做和提交；几何运算由模组自己的界面执行。 */
+/** 驱动已打开的网格编辑器绘图、撤销、重做和提交；几何运算由模组自己的界面执行。 */
 public final class EditorActions {
     private EditorActions() {}
 
@@ -40,11 +41,10 @@ public final class EditorActions {
             Reflect.call(manager, new String[]{"review"}, false, null);
             return true;
         }
+        if ("pen-drag".equals(action)) return dragPen(screen, session);
+        if ("pen-state".equals(action)) return penState(session);
         if ("draw".equals(action)) {
-            Object tool = Reflect.field(session, "tool");
-            for (Object value : tool.getClass().getEnumConstants()) {
-                if ("RECTANGLE".equals(((Enum<?>)value).name())) Reflect.call(screen, new String[]{"selectTool"}, value);
-            }
+            selectTool(screen, session, "RECTANGLE");
             Object canvas = Reflect.field(screen, "canvas");
             double x1 = coordinate(canvas, "screenX", 12);
             double y1 = coordinate(canvas, "screenY", 6);
@@ -66,6 +66,51 @@ public final class EditorActions {
         return shape.contains(15.0, 8.0);
     }
 
+    private static void selectTool(Object screen, Object session, String name) throws Exception {
+        for (Object value : Reflect.field(session, "tool").getClass().getEnumConstants()) {
+            if (name.equals(((Enum<?>)value).name())) {
+                Reflect.call(screen, new String[]{"selectTool"}, value);
+                return;
+            }
+        }
+        throw new IllegalStateException("编辑器缺少绘图工具 " + name);
+    }
+
+    private static JsonObject dragPen(Object screen, Object session) throws Exception {
+        selectTool(screen, session, "PEN");
+        Object canvas = Reflect.field(screen, "canvas");
+        double startX = coordinate(canvas, "screenX", 12), startY = coordinate(canvas, "screenY", 6);
+        double dragX = coordinate(canvas, "screenX", 15), dragY = coordinate(canvas, "screenY", 8);
+        double releaseX = coordinate(canvas, "screenX", 16), releaseY = coordinate(canvas, "screenY", 10);
+        Class<?> eventType = Reflect.type("net.minecraft.client.input.MouseButtonEvent");
+        Constructor<?> event = eventType.getConstructor(double.class, double.class,
+                Reflect.type("net.minecraft.client.input.MouseButtonInfo"));
+        JsonObject result = new JsonObject();
+        mouse(screen, startX, startY, true);
+        Reflect.call(screen, new String[]{"mouseDragged"}, clickRecord(event, dragX, dragY), dragX - startX, dragY - startY);
+        result.add("dragged", penState(session));
+        // 松手坐标独立于上一帧拖动，用于检查释放事件是否采样最后的指针位置。
+        mouse(screen, releaseX, releaseY, false);
+        result.add("released", penState(session));
+        return result;
+    }
+
+    private static JsonObject penState(Object session) throws Exception {
+        Object pen = Reflect.field(session, "pen");
+        List<?> anchors = (List<?>)Reflect.get(Reflect.get(pen, "path"), "anchors");
+        JsonObject state = new JsonObject();
+        state.addProperty("dragging", (Boolean)Reflect.get(pen, "dragging"));
+        state.addProperty("anchors", anchors.size());
+        if (!anchors.isEmpty()) {
+            Object handle = Reflect.get(anchors.get(0), "out");
+            JsonArray coordinates = new JsonArray();
+            coordinates.add((Number)Reflect.get(handle, "getX"));
+            coordinates.add((Number)Reflect.get(handle, "getZ"));
+            state.add("handle", coordinates);
+        }
+        return state;
+    }
+
     private static double coordinate(Object canvas, String name, double coordinate) throws Exception {
         return ((Number)Reflect.call(canvas, new String[]{name}, coordinate)).doubleValue();
     }
@@ -85,14 +130,19 @@ public final class EditorActions {
                 for (Constructor<?> constructor : params[0].getConstructors()) {
                     Class<?>[] parts = constructor.getParameterTypes();
                     if (parts.length != 3 || parts[0] != double.class || parts[1] != double.class) continue;
-                    Object button = parts[2].getConstructor(int.class, int.class).newInstance(leftMouseButton(), 0);
-                    Object click = constructor.newInstance(x, y, button);
+                    Object click = clickRecord(constructor, x, y);
                     method.invoke(screen, press ? new Object[]{click, false} : new Object[]{click});
                     return;
                 }
             }
             throw clickRecord;
         }
+    }
+
+    private static Object clickRecord(Constructor<?> constructor, double x, double y) throws Exception {
+        Class<?> buttonType = constructor.getParameterTypes()[2];
+        Object button = buttonType.getConstructor(int.class, int.class).newInstance(leftMouseButton(), 0);
+        return constructor.newInstance(x, y, button);
     }
 
     private static int leftMouseButton() throws ReflectiveOperationException {

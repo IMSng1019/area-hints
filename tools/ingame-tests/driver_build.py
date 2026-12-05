@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from targets import version_tuple
+
 
 SOURCE = Path(__file__).with_name("driver")
 PACKAGE = "areahint.testdriver"
@@ -94,9 +96,25 @@ public final class LoaderEntry {{
     return sources
 
 
-def build_driver(loader, mc, destination, *, classpath, javac="javac"):
+def forge_pack_metadata(client_jar):
+    """从实际启动的客户端读取资源包和数据包的格式。"""
+    with ZipFile(client_jar) as jar:
+        formats = json.loads(jar.read("version.json"))["pack_version"]
+    return json.dumps({"pack": {
+        "description": "Areas Hint In-Game Tests",
+        "min_format": [formats["resource_major"], formats["resource_minor"]],
+        "max_format": [formats["data_major"], formats["data_minor"]],
+    }})
+
+
+def build_driver(loader, mc, destination, *, classpath, javac="javac", client_jar=None):
     """classpath 使用该实例的运行库。构建 JDK 支持 8 及以上，输出字节码兼容 Java 8。"""
     metadata = loader_files(loader, mc)
+    if loader == "forge" and version_tuple(mc) >= (26,):
+        # Forge 26.x 会在加载警告界面关闭事件总线，测试模组也需要有效的资源包描述。
+        if client_jar is None:
+            raise ValueError("Forge 26.x 测试驱动需要客户端 JAR 来确定资源包格式")
+        metadata["pack.mcmeta"] = forge_pack_metadata(client_jar)
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     # Mojang 历代客户端均携带 Gson，显式限用此库可避免跨版本引用 MC 的混淆类名。

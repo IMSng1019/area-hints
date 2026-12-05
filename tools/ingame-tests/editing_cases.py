@@ -1,6 +1,9 @@
 """域名编辑、录点、审批和权限的真实玩家流程。"""
 
+from math import dist
+
 from gameplay_checks import read_document, rectangle
+from targets import version_tuple
 
 
 DIMENSION = "minecraft:overworld"
@@ -271,13 +274,17 @@ def _contains(vertices, x, z):
     return crossings % 2 == 1
 
 
-def _canvas(game):
-    name = "QaCanvas"
+def _open_canvas(game, name):
     game.add(rectangle(name, 2, 2, 12))
     game.cmd("editviz")
     game.wait(lambda: "Edit" in (game.state().get("screen") or ""), "打开真实编辑器")
     game.wait(lambda: game.call("editor-action", action="select", name=name), "编辑器收到含测试域名的最新快照")
     game.ticks(4)
+
+
+def _canvas(game):
+    name = "QaCanvas"
+    _open_canvas(game, name)
     def edit(action):
         return game.call("editor-action", action=action)
     assert edit("contains") is False, "画笔起始区域应在原多边形外"
@@ -290,6 +297,26 @@ def _canvas(game):
         game.wait(lambda: game.state().get("screen") == "VizEditDialog", "显示实际的保存核对页")
     edit("confirm")
     game.assert_area(name, lambda a: _surface_size(a) > 145, "通过编辑器保存扩大后的轮廓")
+    game.close()
+
+
+def _pen(game):
+    _open_canvas(game, "QaPen")
+
+    def edit(action):
+        return game.call("editor-action", action=action)
+
+    gesture = edit("pen-drag")
+    dragged = gesture["dragged"]
+    assert dragged["dragging"] and dragged["anchors"] == 1, "钢笔拖动期间未保持单个锚点的手势"
+    assert dist(dragged["handle"], (15, 8)) < 1e-6, "拖动事件未绘制钢笔方向柄"
+    released = gesture["released"]
+    assert not released["dragging"], "左键松开后钢笔仍处于拖动状态"
+    assert released["anchors"] == 1 and dist(released["handle"], (16, 10)) < 1e-6, "钢笔松开时未采样最后落点"
+    edit("undo")
+    assert edit("pen-state") == {"dragging": False, "anchors": 0}, "撤销没有移除钢笔锚点"
+    edit("redo")
+    assert edit("pen-state") == released, "重做没有恢复锚点与方向柄"
     game.close()
 
 
@@ -374,6 +401,8 @@ def editing_scenarios(target):
          ("adddimensionalitydescription", "replacedimensionalitydescription", "deletedimensionalitydescription")),
         ("commands.approval", "普通玩家申请、管理员审批和临时域名预览", approvals, ("approval",)),
     ]
+    if version_tuple(target.mc) >= (26, 3):
+        groups.append(("gameplay.editor-pen", "钢笔拖动、松手采样与撤销重做", _pen, ()))
     for root in ("easyadd", "addarea"):
         groups.append(("commands." + root, "使用绑定键录点创建域名 " + root, lambda g, r=root: _easyadd(g, r), (root,)))
     for root in ("expandarea", "shrinkarea", "addhint", "deletehint", "dividearea"):

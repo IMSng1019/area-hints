@@ -1,4 +1,5 @@
 """为需要独立服务端行为的用例托管本地回环服务器。"""
+import hashlib
 import shutil
 import socket
 import subprocess
@@ -13,6 +14,10 @@ def loopback_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+
+def offline_player_id(name):
+    return uuid.UUID(bytes=hashlib.md5(f"OfflinePlayer:{name}".encode("utf-8")).digest(), version=3)
 
 
 class LocalServer:
@@ -54,9 +59,10 @@ class LocalServer:
         content = [line for line in content if line.partition("=")[0].strip() not in settings]
         content.extend(f"{key}={value}" for key, value in settings.items())
         properties.write_text("\n".join(content) + "\n", encoding="utf-8")
-        import hashlib
-        player = uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:IngameTester").digest(), version=3)
-        write_json(directory / "ops.json", [{"uuid": str(player), "name": "IngameTester",
+        # 允许两名离线测试玩家通过原版白名单，同时只授予主测试玩家管理权限。
+        allowed = [{"uuid": str(offline_player_id(name)), "name": name} for name in ("IngameTester", "IngameGuest")]
+        write_json(directory / "whitelist.json", allowed)
+        write_json(directory / "ops.json", [{**allowed[0],
                                              "level": 4, "bypassesPlayerLimit": False}])
         self.logfile = directory / "console.log"
         self.log = self.logfile.open("wb")

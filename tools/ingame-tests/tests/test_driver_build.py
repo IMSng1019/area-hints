@@ -11,7 +11,7 @@ import unittest
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from driver_build import build_driver, loader_files
+from driver_build import build_driver, forge_pack_metadata, loader_files
 from launcher import game_java
 from targets import matrix
 
@@ -38,6 +38,17 @@ class DriverBuildTest(unittest.TestCase):
     def test_unknown_loader_is_an_error(self):
         with self.assertRaises(ValueError):
             loader_files('unknown', '1.20.4')
+
+    def test_modern_forge_pack_covers_both_client_formats(self):
+        with tempfile.TemporaryDirectory() as work:
+            jar = Path(work) / "client.jar"
+            with ZipFile(jar, "w") as archive:
+                archive.writestr("version.json", json.dumps({"pack_version": {
+                    "resource_major": 97, "resource_minor": 1, "data_major": 121, "data_minor": 0,
+                }}))
+            pack = json.loads(forge_pack_metadata(jar))["pack"]
+        self.assertEqual([97, 1], pack["min_format"])
+        self.assertEqual([121, 0], pack["max_format"])
 
     def test_compiled_driver_ipc_on_game_javas(self):
         root = Path(__file__).resolve().parents[3]

@@ -113,6 +113,16 @@ public final class Reflect {
         return call(receiver, names);
     }
 
+    public static Object forgeModList() throws ReflectiveOperationException {
+        Class<?> type = type("net.neoforged.fml.ModList", "net.minecraftforge.fml.ModList");
+        try {
+            return get(type, "get");
+        } catch (NoSuchMethodException staticModList) {
+            // 现代 Forge 通过静态方法读取 ModList。
+            return type;
+        }
+    }
+
     public static String text(Object value) throws ReflectiveOperationException {
         if (value == null) return null;
         if (value instanceof String) return (String) value;

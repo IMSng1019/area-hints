@@ -29,8 +29,9 @@ for names, classes in (
     ("delete addsubtitle replacesubtitle deletesubtitle replacesubtitlecolor recolor rename "
      "replaceareagamemode applyurbanarea sethigh tcp udp dimensionalityname dimensionalitycolor "
      "expandarea shrinkarea dividearea addhint deletehint addsignature deletesignature", (_SELECTION, _CONFIRM)),
+    # 夹具中有可选的域名和维度，收到服务端列表后才能验收该入口。
     ("adddescription replacedescription deletedescription adddimensionalitydescription "
-     "replacedimensionalitydescription deletedimensionalitydescription", (_SELECTION, "MessageScreen")),
+     "replacedimensionalitydescription deletedimensionalitydescription", (_SELECTION,)),
 ):
     MODERN_ROUTES.update(dict.fromkeys(names.split(), classes))
 

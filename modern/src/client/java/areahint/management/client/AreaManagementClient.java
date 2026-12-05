@@ -165,14 +165,11 @@ public final class AreaManagementClient {
 
         @Override
         public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-            // 1.20.2 起 renderBackground 改为 4 参、1 参重载被移除，故按版本分支
-            this.extractBackground(context, mouseX, mouseY, delta);
-            /*this.extractBackground(context);*/
+            super.extractRenderState(context, mouseX, mouseY, delta);
             context.centeredText(this.font, this.title, this.width / 2, 18, 0xFFFFFFFF);
             context.centeredText(this.font,
                 Component.literal(I18nManager.translate("xaero.areahint.loading.prompt", areaName)),
                 this.width / 2, this.height / 2 - 4, 0xFFAAAAAA);
-            super.extractRenderState(context, mouseX, mouseY, delta);
         }
 
         @Override

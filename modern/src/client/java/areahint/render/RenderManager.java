@@ -37,6 +37,7 @@ public class RenderManager {
      * 更新当前的渲染模式
      */
     public void updateRenderMode() {
+        IRender previousRender = currentRender;
         String mode = ClientConfig.getHintRender();
         switch (mode) {
             case "CPU":
@@ -60,6 +61,11 @@ public class RenderManager {
                 currentRender = glRender;
                 AreashintClient.LOGGER.info("未知渲染模式，使用默认OpenGL");
                 break;
+        }
+
+        // 各后端独立绘制 HUD，切换时立即清除离开的后端的标题。
+        if (previousRender != null && previousRender != currentRender) {
+            previousRender.clearTitle();
         }
     }
     

@@ -64,17 +64,15 @@ final class AreaManagementScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        // 1.20.2 起 renderBackground 改为 4 参、1 参重载被移除，故按版本分支
-        //? if >=1.20.2 {
-        this.renderBackground(context, mouseX, mouseY, delta);
-        //?} else {
+        // 1.20.2 起原版渲染流程负责绘制背景。
+        //? if <1.20.2 {
         /*this.renderBackground(context);*/
         //?}
+        super.render(context, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(this.textRenderer, this.title, this.width / 2, 10, 0xFFFFFFFF);
         context.drawCenteredTextWithShadow(this.textRenderer,
             Text.literal(I18nManager.translate("xaero.areahint.management.area", area.name(), area.level())),
             this.width / 2, 28, 0xFFAAAAAA);
-        super.render(context, mouseX, mouseY, delta);
     }
 
     @Override

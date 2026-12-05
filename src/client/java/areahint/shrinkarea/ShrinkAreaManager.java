@@ -105,11 +105,6 @@ public class ShrinkAreaManager {
             return;
         }
         
-        playerName = areahint.util.ProfileCompat.name(player.getGameProfile());
-        
-        // 检查玩家权限（简单检查是否为OP，真实权限由服务端验证）
-        isAdmin = areahint.util.VanillaPermissionCompat.hasPermissionLevel(client.player, 2);
-        
         isActive = true;
         currentState = ShrinkState.SELECTING_AREA;
         
@@ -139,8 +134,6 @@ public class ShrinkAreaManager {
             return List.of();
         }
 
-        playerName = areahint.util.ProfileCompat.name(player.getGameProfile());
-        isAdmin = areahint.util.VanillaPermissionCompat.hasPermissionLevel(client.player, 2);
         isActive = true;
         currentState = ShrinkState.SELECTING_AREA;
 
@@ -181,9 +174,9 @@ public class ShrinkAreaManager {
             cleanedName = cleanedName.substring(1, cleanedName.length() - 1);
         }
 
-        // 从已加载的可用域名列表中查找域名（而不是重新从文件加载）
+        // 直接指定域名时可能尚未打开选择列表，按当前维度和玩家权限查找。
         AreaData area = null;
-        for (AreaData a : availableAreas) {
+        for (AreaData a : getModifiableAreas()) {
             if (a.getName().equals(cleanedName)) {
                 area = a;
                 break;
@@ -196,7 +189,6 @@ public class ShrinkAreaManager {
             return;
         }
 
-        // 选择该域名（权限已在loadAvailableAreas中检查）
         handleAreaSelection(area);
     }
 
@@ -293,26 +285,35 @@ public class ShrinkAreaManager {
         areahint.boundviz.BoundVizManager.getInstance().clearTemporaryVertices();
     }
     
-    // 聊天和图形入口共用本域名签名筛选，管理员可选择当前维度的所有域名。
+    // 聊天和图形入口共用当前玩家的权限筛选，最终保存仍由服务端验证。
+    private List<AreaData> getModifiableAreas() {
+        ClientPlayerEntity player = MinecraftClient.getInstance().player;
+        if (player == null) {
+            return List.of();
+        }
+
+        playerName = areahint.util.ProfileCompat.name(player.getGameProfile());
+        isAdmin = areahint.util.VanillaPermissionCompat.hasPermissionLevel(player, 2);
+        List<AreaData> allAreas = loadAllAreas();
+        if (allAreas == null) {
+            return List.of();
+        }
+        List<AreaData> modifiableAreas = new ArrayList<>();
+        for (AreaData area : allAreas) {
+            // 收缩权限仅检查当前域名的签名。
+            if (area != null && (isAdmin || area.hasSignature(playerName))) {
+                modifiableAreas.add(area);
+            }
+        }
+
+        // 地图入口可补入一个已由服务端确认的 LuckPerms 授权目标。
+        return CommandVisualLaunchContext.ensureTargetIncluded("shrinkarea", modifiableAreas, allAreas);
+    }
+
     private void loadAvailableAreas() {
         try {
-            // 使用 loadAllAreas 方法加载所有域名
-            List<AreaData> allAreas = loadAllAreas();
-
             availableAreas.clear();
-
-            for (AreaData area : allAreas) {
-                // hasSignature 同时检查创建者签名和扩展签名，不从上级域名继承收缩权限。
-                if (isAdmin || area.hasSignature(playerName)) {
-                    availableAreas.add(area);
-                }
-            }
-
-            // LuckPerms 可单独授权地图所选域名，客户端仅补入这一个已由服务端确认的目标。
-            List<AreaData> launchAreas = CommandVisualLaunchContext.ensureTargetIncluded(
-                "shrinkarea", availableAreas, allAreas);
-            availableAreas.clear();
-            availableAreas.addAll(launchAreas);
+            availableAreas.addAll(getModifiableAreas());
 
             if (availableAreas.isEmpty()) {
                 sendMessage(I18nManager.translate("shrinkarea.error.area.shrink_7"), Formatting.RED);

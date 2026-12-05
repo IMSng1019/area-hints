@@ -132,7 +132,8 @@ public class DebugCommand {
         }
 
         boolean isEnabled = DebugManager.isDebugEnabled(player.getUuid());
-        String status = isEnabled ? ServerI18nManager.translateForPlayer(player.getUuid(), "message.message.general_18") : ServerI18nManager.translateForPlayer(player.getUuid(), "message.message.general_19");
+        String statusKey = isEnabled ? "debug.message.general_5" : "debug.message.general_6";
+        String status = ServerI18nManager.translateForPlayer(player.getUuid(), statusKey);
         Formatting color = isEnabled ? Formatting.GREEN : Formatting.RED;
 
         source.sendFeedback(() -> Text.literal(ServerI18nManager.translateForPlayer(player.getUuid(), "command.hint.general"))
@@ -140,4 +141,4 @@ public class DebugCommand {
         
         return 1;
     }
-} 
+}

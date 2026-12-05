@@ -166,17 +166,15 @@ public final class AreaManagementClient {
 
         @Override
         public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-            // 1.20.2 起 renderBackground 改为 4 参、1 参重载被移除，故按版本分支
-            //? if >=1.20.2 {
-            this.renderBackground(context, mouseX, mouseY, delta);
-            //?} else {
+            // 1.20.2 起原版渲染流程负责绘制背景。
+            //? if <1.20.2 {
             /*this.renderBackground(context);*/
             //?}
+            super.render(context, mouseX, mouseY, delta);
             context.drawCenteredTextWithShadow(this.textRenderer, this.title, this.width / 2, 18, 0xFFFFFFFF);
             context.drawCenteredTextWithShadow(this.textRenderer,
                 Text.literal(I18nManager.translate("xaero.areahint.loading.prompt", areaName)),
                 this.width / 2, this.height / 2 - 4, 0xFFAAAAAA);
-            super.render(context, mouseX, mouseY, delta);
         }
 
         @Override

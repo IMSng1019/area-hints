@@ -22,6 +22,8 @@ import xaero.map.graphics.renderer.multitexture.MultiTextureRenderTypeRendererPr
 import java.util.List;
 
 final class AreaWorldMapRenderer extends MapElementRenderer<OverlayArea, AreaWorldMapRenderContext, AreaWorldMapRenderer> {
+    private DrawContext batchDrawContext;
+
     AreaWorldMapRenderer() {
         this(new AreaWorldMapRenderContext());
     }
@@ -37,7 +39,10 @@ final class AreaWorldMapRenderer extends MapElementRenderer<OverlayArea, AreaWor
                              TextRenderer textRenderer, VertexConsumerProvider.Immediate immediate,
                              MultiTextureRenderTypeRendererProvider multiTextureProvider, boolean hoveredPass) {
         immediate.draw();
-        drawContext.draw();
+        batchDrawContext = drawContext;
+        if (drawContext != null) {
+            drawContext.draw();
+        }
         context.mapScale = mapScale > 0.0D ? mapScale : 1.0D;
         context.coordinateScale = XaeroWorldMapBridge.getCurrentCoordinateScale();
     }
@@ -48,8 +53,12 @@ final class AreaWorldMapRenderer extends MapElementRenderer<OverlayArea, AreaWor
                             double mapScale, double optionalScale, TextureManager textureManager,
                             TextRenderer textRenderer, VertexConsumerProvider.Immediate immediate,
                             MultiTextureRenderTypeRendererProvider multiTextureProvider, boolean hoveredPass) {
-        // 目标作用域已在各元素内部结束；此处统一提交文字，保持标签覆盖整批几何并避免批次跨越 Xaero 的目标切换。
-        drawContext.draw();
+        // Xaero 的批次回调可能传入空上下文，使用元素回调提供的上下文提交整批标签。
+        DrawContext batch = batchDrawContext;
+        batchDrawContext = null;
+        if (batch != null) {
+            batch.draw();
+        }
     }
 
     @Override
@@ -72,6 +81,11 @@ final class AreaWorldMapRenderer extends MapElementRenderer<OverlayArea, AreaWor
                                  MultiTextureRenderTypeRendererProvider multiTextureProvider,
                                  int elementIndex, double depth, float boxScale, double partialX, double partialZ,
                                  boolean hoveredPass, float frameDelta) {
+        if (batchDrawContext != drawContext) {
+            // 提交上下文已有内容，再开始直接写入当前绘制目标的域名几何。
+            drawContext.draw();
+            batchDrawContext = drawContext;
+        }
         MatrixStack matrices = drawContext.getMatrices();
         OverlayRenderHelper.beginOverlay();
         matrices.push();

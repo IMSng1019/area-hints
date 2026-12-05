@@ -253,11 +253,8 @@ public class AreasHintConfigScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        // 1.20.2 起 renderBackground 改为 4 参、1 参重载被移除，故按版本分支
-        this.extractBackground(context, mouseX, mouseY, delta);
-        /*this.extractBackground(context);*/
-        context.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
         super.extractRenderState(context, mouseX, mouseY, delta);
+        context.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
     }
 
     private Button cycleButton(Component message, Button.OnPress action) {
@@ -649,6 +646,11 @@ public class AreasHintConfigScreen extends Screen {
             double mouseX = clickEvent.x(), mouseY = clickEvent.y(); int button = clickEvent.button();
         /*public boolean mouseClicked(double mouseX, double mouseY, int button) {
         */
+            // 列表裁剪后的行可能仍有鼠标命中区域，底部按钮应收到列表之外的点击。
+            if (!this.isMouseOver(mouseX, mouseY)) {
+                setFocusedTextField(null);
+                return false;
+            }
             AbstractWidget widget = findConfigWidgetAt(mouseX, mouseY);
             if (widget != null && widget.mouseClicked(clickEvent, doubled)) {
             /*if (widget != null && widget.mouseClicked(mouseX, mouseY, button)) {

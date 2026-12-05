@@ -299,7 +299,7 @@
   "debug.message.general_3": "client debug mode enabled",
   "debug.message.general_4": "client debug mode no workz",
   "debug.message.general_5": "debug mode enabled",
-  "debug.message.general_6": "debug mode enabled",
+  "debug.message.general_6": "debug mode disabled",
   "deletehint.button.delete": "§b[ submit delete ]",
   "deletehint.error.vertex": "§c invalid vertex index",
   "deletehint.error.vertex.cancel.delete": "§c canceld delete vertex",

@@ -260,14 +260,12 @@ public class AreasHintConfigScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        // 1.20.2 起 renderBackground 改为 4 参、1 参重载被移除，故按版本分支
-        //? if >=1.20.2 {
-        this.renderBackground(context, mouseX, mouseY, delta);
-        //?} else {
+        // 1.20.2 起原版渲染流程负责绘制背景。
+        //? if <1.20.2 {
         /*this.renderBackground(context);*/
         //?}
-        context.drawCenteredTextWithShadow(this.textRenderer, this.title, this.width / 2, 12, 0xFFFFFFFF);
         super.render(context, mouseX, mouseY, delta);
+        context.drawCenteredTextWithShadow(this.textRenderer, this.title, this.width / 2, 12, 0xFFFFFFFF);
     }
 
     private ButtonWidget cycleButton(Text message, ButtonWidget.PressAction action) {
@@ -663,6 +661,16 @@ public class AreasHintConfigScreen extends Screen {
         //?} else {
         public boolean mouseClicked(double mouseX, double mouseY, int button) {
         //?}
+            // 列表裁剪后的行可能仍有鼠标命中区域，底部按钮应收到列表之外的点击。
+            //? if >=1.20.3 {
+            int viewportBottom = this.getBottom();
+            //?} else {
+            /*int viewportBottom = this.bottom;*/
+            //?}
+            if (!this.isMouseOver(mouseX, mouseY) || mouseY >= viewportBottom) {
+                setFocusedTextField(null);
+                return false;
+            }
             ClickableWidget widget = findConfigWidgetAt(mouseX, mouseY);
             //? if >=1.21.9 {
             /*if (widget != null && widget.mouseClicked(clickEvent, doubled)) {*/

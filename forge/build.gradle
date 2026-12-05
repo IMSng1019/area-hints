@@ -68,6 +68,8 @@ apply from: rootProject.file('sources.gradle')
 sourceSets.main.resources.setSrcDirs([rootProject.file('src/main/resources'), new File(repo, 'src/main/resources'), new File(repo,'src/client/resources')])
 sourceSets.main.resources.exclude 'fabric.mod.json'
 processResources {
+    // Forge 1.20.6 自带的 Mixin 0.8.5 不识别 JAVA_21，Java 编译目标仍由工具链决定。
+    def mixinCompatibility = mc == '1.20.6' ? 'JAVA_17' : 'JAVA_21'
     def baselineRange = "[${forgeVersion},${major+1})"
     def metadata = [version: version, loader: "[${neighbors ? neighbors[1] : major},${major+1})",
                     forge_range: neighbors ? "${neighbors[2]},${baselineRange}" : baselineRange,
@@ -75,12 +77,13 @@ processResources {
                     packBounds: packFormat >= 69 ? ", \"min_format\": ${packFormat}, \"max_format\": ${packFormat}"
                             : mc == '1.21.8' ? ', "supported_formats": [63, 64]' : '']
     inputs.properties(metadata)
+    inputs.property('mixinCompatibility', mixinCompatibility)
     filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) { expand(metadata) }
     filesMatching('areas-hint.forge-client.mixins.json') {
-        expand(pipeline: packFormat >= 55 ? ', "RenderPipelineInvoker"' : '')
+        expand(pipeline: packFormat >= 55 ? ', "RenderPipelineInvoker"' : '', mixinCompatibility: mixinCompatibility)
     }
     filesMatching(['areas-hint.mixins.json','areas-hint.client.mixins.json']) {
-        filter { String line -> line.trim() == '{' ? line + '\n    "minVersion": "0.8",' : line.replace('JAVA_17','JAVA_21') }
+        filter { String line -> line.trim() == '{' ? line + '\n    "minVersion": "0.8",' : line.replace('JAVA_17', mixinCompatibility) }
     }
 }
 loom.getForge().mixinConfigs('areas-hint.mixins.json', 'areas-hint.client.mixins.json', 'areas-hint.forge-client.mixins.json')

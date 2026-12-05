@@ -85,13 +85,23 @@ public final class EditorActions {
                 for (Constructor<?> constructor : params[0].getConstructors()) {
                     Class<?>[] parts = constructor.getParameterTypes();
                     if (parts.length != 3 || parts[0] != double.class || parts[1] != double.class) continue;
-                    Object button = parts[2].getConstructor(int.class, int.class).newInstance(0, 0);
+                    Object button = parts[2].getConstructor(int.class, int.class).newInstance(leftMouseButton(), 0);
                     Object click = constructor.newInstance(x, y, button);
                     method.invoke(screen, press ? new Object[]{click, false} : new Object[]{click});
                     return;
                 }
             }
             throw clickRecord;
+        }
+    }
+
+    private static int leftMouseButton() throws ReflectiveOperationException {
+        try {
+            // 26.3 起左键编号来自 SDL，旧版客户端仍使用 GLFW 的 0。
+            return ((Number) Reflect.field(Reflect.type("com.mojang.blaze3d.platform.InputConstants"),
+                    "MOUSE_BUTTON_LEFT")).intValue();
+        } catch (ClassNotFoundException | NoSuchFieldException older) {
+            return 0;
         }
     }
 

@@ -63,14 +63,11 @@ final class AreaManagementScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        // 1.20.2 起 renderBackground 改为 4 参、1 参重载被移除，故按版本分支
-        this.extractBackground(context, mouseX, mouseY, delta);
-        /*this.extractBackground(context);*/
+        super.extractRenderState(context, mouseX, mouseY, delta);
         context.centeredText(this.font, this.title, this.width / 2, 10, 0xFFFFFFFF);
         context.centeredText(this.font,
             Component.literal(I18nManager.translate("xaero.areahint.management.area", area.name(), area.level())),
             this.width / 2, 28, 0xFFAAAAAA);
-        super.extractRenderState(context, mouseX, mouseY, delta);
     }
 
     @Override

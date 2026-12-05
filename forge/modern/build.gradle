@@ -140,10 +140,10 @@ processResources {
     inputs.properties(values)
     filesMatching('META-INF/mods.toml') { expand(values) }
     filesMatching('pack.mcmeta') { expand(values) }
+    // Forge 自带的 Mixin 0.8.7 只识别到 JAVA_21，编译仍使用 Java 25。
     filesMatching(['areas-hint.mixins.json','areas-hint.client.mixins.json']) {
-        filter { String line -> line == '{' ? line + '\n    "minVersion": "0.8",' : line }
+        filter { String line -> line == '{' ? line + '\n    "minVersion": "0.8",' : line.replace('JAVA_17', 'JAVA_21') }
     }
-    filesMatching('*.mixins.json') { filter { String line -> line.replace('JAVA_17','JAVA_25') } }
 }
 jar {
     from(new File(repo,'LICENSE'))

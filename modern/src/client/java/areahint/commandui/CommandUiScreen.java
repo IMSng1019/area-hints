@@ -90,9 +90,8 @@ public abstract class CommandUiScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        renderSoftBackground(context, mouseX, mouseY, delta);
-        context.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
         super.extractRenderState(context, mouseX, mouseY, delta);
+        context.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
     }
 
     protected void drawTrimmed(GuiGraphicsExtractor context, Component text, int x, int y, int maxWidth, int color) {
@@ -108,14 +107,13 @@ public abstract class CommandUiScreen extends Screen {
         context.setTooltipForNextFrame(this.font, this.font.split(text, maxWidth), mouseX, mouseY);
     }
 
-    private void renderSoftBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    @Override
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         if (this.minecraft != null && this.minecraft.level != null) {
             // 降低图形面板遮罩的不透明度，保留游戏画面作为背景参照。
             context.fill(0, 0, this.width, this.height, IN_GAME_BACKGROUND);
             return;
         }
-        // 1.20.2 起 renderBackground 改为 4 参、1 参重载被移除，故按版本分支
-        this.extractBackground(context, mouseX, mouseY, delta);
-        /*this.extractBackground(context);*/
+        super.extractBackground(context, mouseX, mouseY, delta);
     }
 }

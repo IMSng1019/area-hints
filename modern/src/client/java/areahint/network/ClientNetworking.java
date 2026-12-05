@@ -4,7 +4,10 @@ import areahint.util.TextEventCompat;
 
 import areahint.Areashint;
 import areahint.AreashintClient;
+import areahint.command.SetHighClientCommand;
+import areahint.command.SetHighVisualController;
 import areahint.config.ClientConfig;
+import areahint.data.AreaData;
 import areahint.data.ConfigData;
 import areahint.file.FileManager;
 import areahint.i18n.I18nManager;
@@ -1131,65 +1134,26 @@ public class ClientNetworking {
             String action = buf.readString();
             
             if ("recolor_list".equals(action)) {
-                // 处理域名列表响应
-                String dimension = buf.readString();
-                int count = buf.readInt();
-                
+                buf.readString(); // 保留协议中的维度字段，聊天列表无需使用。
+                List<AreaData> areas = readRecolorAreas(buf);
+
                 client.execute(() -> {
                     if (client.player != null) {
-                        client.player.sendSystemMessage(net.minecraft.network.chat.Component.nullToEmpty(I18nManager.translate("message.message.area.list")));
-                        
-                        for (int i = 0; i < count; i++) {
-                            try {
-                                String areaName = buf.readString();
-                                String currentColor = buf.readString();
-                                int level = buf.readInt();
-                                String baseName = buf.readString();
-                                String signature = buf.readString();
-                                
-                                client.player.sendSystemMessage(net.minecraft.network.chat.Component.nullToEmpty(
-                                    String.format(I18nManager.translate("message.message.color.level"),
-                                        i + 1, areaName, level, currentColor)
-                                ));
-                            } catch (Exception e) {
-                                AreashintClient.LOGGER.error("读取域名信息时出错", e);
-                            }
-                        }
-                        
                         client.player.sendSystemMessage(net.minecraft.network.chat.Component.nullToEmpty(
-                            I18nManager.translate("message.message.color_2")
-                        ));
+                            I18nManager.translate("message.message.area.list")));
+                        for (int i = 0; i < areas.size(); i++) {
+                            AreaData area = areas.get(i);
+                            client.player.sendSystemMessage(net.minecraft.network.chat.Component.nullToEmpty(String.format(
+                                I18nManager.translate("message.message.color.level"),
+                                i + 1, area.getName(), area.getLevel(), area.getColor())));
+                        }
+                        client.player.sendSystemMessage(net.minecraft.network.chat.Component.nullToEmpty(
+                            I18nManager.translate("message.message.color_2")));
                     }
                 });
-                
             } else if ("recolor_interactive".equals(action)) {
-                // 处理交互式recolor界面
                 String dimension = buf.readString();
-                int count = buf.readInt();
-
-                // 读取域名列表
-                java.util.List<areahint.data.AreaData> areas = new java.util.ArrayList<>();
-                for (int i = 0; i < count; i++) {
-                    try {
-                        String areaName = buf.readString();
-                        String currentColor = buf.readString();
-                        int level = buf.readInt();
-                        String baseName = buf.readString();
-                        String signature = buf.readString();
-
-                        // 创建简化的AreaData对象（只包含必要信息）
-                        areahint.data.AreaData area = new areahint.data.AreaData();
-                        area.setName(areaName);
-                        area.setColor(currentColor);
-                        area.setLevel(level);
-                        area.setBaseName(baseName.isEmpty() ? null : baseName);
-                        area.setSignature(signature.isEmpty() ? null : signature);
-
-                        areas.add(area);
-                    } catch (Exception e) {
-                        AreashintClient.LOGGER.error("读取域名信息时出错", e);
-                    }
-                }
+                List<AreaData> areas = readRecolorAreas(buf);
 
                 client.execute(() -> {
                     if (client.player != null) {
@@ -1215,6 +1179,23 @@ public class ClientNetworking {
         }
     }
     
+    private static List<AreaData> readRecolorAreas(NetworkReader buf) {
+        int count = buf.readInt();
+        List<AreaData> areas = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            AreaData area = new AreaData();
+            area.setName(buf.readString());
+            area.setColor(buf.readString());
+            area.setLevel(buf.readInt());
+            String baseName = buf.readString();
+            String signature = buf.readString();
+            area.setBaseName(baseName.isEmpty() ? null : baseName);
+            area.setSignature(signature.isEmpty() ? null : signature);
+            areas.add(area);
+        }
+        return areas;
+    }
+
     /**
      * 处理rename响应
      * 注意：此方法已被 RenameNetworking 接管，保留此方法仅为兼容性
@@ -1273,100 +1254,76 @@ public class ClientNetworking {
     /**
      * 处理SetHigh域名列表
      */
-    private static void handleSetHighAreaList(Minecraft client,
-                                            NetworkReader buf) {
-        client.execute(() -> {
-            try {
-                // 读取域名列表数据
-                List<String> areaNames = new ArrayList<>();
-                List<areahint.command.SetHighVisualController.AreaEntry> visualEntries = new ArrayList<>();
-                
-                // 读取服务端发送的数据格式
-                String commandType = buf.readString(); // "sethigh_area_list"
-                String dimensionType = buf.readString(); // 维度类型
-                int areaCount = buf.readInt(); // 域名数量
-                
-                AreashintClient.LOGGER.info("接收到SetHigh域名列表: 命令类型={}, 维度={}, 域名数量={}", 
-                    commandType, dimensionType, areaCount);
-                
-                // 读取每个域名的信息
-                for (int i = 0; i < areaCount; i++) {
-                    String areaName = buf.readString();
-                    areaNames.add(areaName);
-                    
-                    boolean hasAltitude = buf.readBoolean();
-                    Double maxHeight = null;
-                    Double minHeight = null;
-                    
-                    if (hasAltitude) {
-                        boolean hasMax = buf.readBoolean();
-                        maxHeight = hasMax ? buf.readDouble() : null;
-                        
-                        boolean hasMin = buf.readBoolean();
-                        minHeight = hasMin ? buf.readDouble() : null;
-                    }
-                    visualEntries.add(new areahint.command.SetHighVisualController.AreaEntry(
-                        areaName, hasAltitude, maxHeight, minHeight));
-                }
-                
-                AreashintClient.LOGGER.info("成功解析域名列表: {}", areaNames);
-                
-                // 图形入口只接管界面流程，普通 /areahint sethigh 继续使用原聊天按钮。
-                if (areahint.command.SetHighVisualController.consumeVisualStartRequest()) {
-                    areahint.command.SetHighVisualController.showAreaSelection(visualEntries);
-                } else {
-                    areahint.command.SetHighClientCommand.handleAreaList(areaNames, dimensionType);
-                }
-                
-            } catch (Exception e) {
-                AreashintClient.LOGGER.error("处理SetHigh域名列表时出错: " + e.getMessage(), e);
+    private static void handleSetHighAreaList(Minecraft client, NetworkReader buf) {
+        try {
+            String commandType = buf.readString();
+            String dimensionType = buf.readString();
+            int areaCount = buf.readInt();
+            AreashintClient.LOGGER.info("接收到SetHigh域名列表: 命令类型={}, 维度={}, 域名数量={}",
+                commandType, dimensionType, areaCount);
+
+            // 旧版 Fabric 在接收回调结束后会释放缓冲区，先完整解码再切换线程。
+            List<String> areaNames = new ArrayList<>();
+            List<SetHighVisualController.AreaEntry> visualEntries = new ArrayList<>();
+            for (int i = 0; i < areaCount; i++) {
+                SetHighVisualController.AreaEntry area = readSetHighArea(buf);
+                areaNames.add(area.name());
+                visualEntries.add(area);
             }
-        });
+            AreashintClient.LOGGER.info("成功解析域名列表: {}", areaNames);
+
+            client.execute(() -> {
+                try {
+                    // 图形入口只接管界面流程，普通 /areahint sethigh 继续使用原聊天按钮。
+                    if (SetHighVisualController.consumeVisualStartRequest()) {
+                        SetHighVisualController.showAreaSelection(visualEntries);
+                    } else {
+                        SetHighClientCommand.handleAreaList(areaNames, dimensionType);
+                    }
+                } catch (Exception e) {
+                    AreashintClient.LOGGER.error("显示SetHigh域名列表时出错", e);
+                }
+            });
+        } catch (Exception e) {
+            AreashintClient.LOGGER.error("解析SetHigh域名列表时出错", e);
+        }
     }
-    
+
     /**
      * 处理SetHigh域名选择
      */
-    private static void handleSetHighAreaSelection(Minecraft client,
-                                                 NetworkReader buf) {
-        client.execute(() -> {
-            try {
-                // 读取指定域名的数据
-                String areaName = buf.readString();
-                
-                // 读取当前高度信息
-                boolean hasAltitude = buf.readBoolean();
-                Double maxHeight = null;
-                Double minHeight = null;
-                
-                if (hasAltitude) {
-                    boolean hasMax = buf.readBoolean();
-                    if (hasMax) {
-                        maxHeight = buf.readDouble();
+    private static void handleSetHighAreaSelection(Minecraft client, NetworkReader buf) {
+        try {
+            SetHighVisualController.AreaEntry area = readSetHighArea(buf);
+            AreashintClient.LOGGER.info("接收到SetHigh域名选择: 域名={}, 有高度限制={}, 最大高度={}, 最小高度={}",
+                area.name(), area.hasAltitude(), area.maxHeight(), area.minHeight());
+
+            client.execute(() -> {
+                try {
+                    if (SetHighVisualController.isVisualFlowActive()) {
+                        SetHighVisualController.showModeSelection(area);
+                    } else {
+                        SetHighClientCommand.handleAreaSelection(
+                            area.name(), area.hasAltitude(), area.maxHeight(), area.minHeight());
                     }
-                    boolean hasMin = buf.readBoolean();
-                    if (hasMin) {
-                        minHeight = buf.readDouble();
-                    }
+                } catch (Exception e) {
+                    AreashintClient.LOGGER.error("显示SetHigh域名选择时出错", e);
                 }
-                
-                AreashintClient.LOGGER.info("接收到SetHigh域名选择: 域名={}, 有高度限制={}, 最大高度={}, 最小高度={}", 
-                    areaName, hasAltitude, maxHeight, minHeight);
-                
-                // 图形流程中收到指定域名数据时直接进入 Screen 模式选择。
-                if (areahint.command.SetHighVisualController.isVisualFlowActive()) {
-                    areahint.command.SetHighVisualController.showModeSelection(
-                        new areahint.command.SetHighVisualController.AreaEntry(areaName, hasAltitude, maxHeight, minHeight));
-                } else {
-                    areahint.command.SetHighClientCommand.handleAreaSelection(areaName, hasAltitude, maxHeight, minHeight);
-                }
-                
-            } catch (Exception e) {
-                AreashintClient.LOGGER.error("处理SetHigh域名选择时出错: " + e.getMessage(), e);
-            }
-        });
+            });
+        } catch (Exception e) {
+            AreashintClient.LOGGER.error("解析SetHigh域名选择时出错", e);
+        }
     }
-    
+
+    private static SetHighVisualController.AreaEntry readSetHighArea(NetworkReader buf) {
+        String name = buf.readString();
+        boolean hasAltitude = buf.readBoolean();
+        // 只有域名带有高度限制时，包中才包含最大和最小高度的存在标记。
+        Double maxHeight = hasAltitude && buf.readBoolean() ? buf.readDouble() : null;
+        Double minHeight = hasAltitude && buf.readBoolean() ? buf.readDouble() : null;
+        return new SetHighVisualController.AreaEntry(name, hasAltitude, maxHeight, minHeight);
+    }
+
     private static void handleTeleportResponse(Minecraft client,
                                                NetworkReader buf) {
         boolean success = buf.readBoolean();
@@ -1377,19 +1334,22 @@ public class ClientNetworking {
     /**
      * 处理SetHigh响应
      */
-    private static void handleSetHighResponse(Minecraft client,
-                                            NetworkReader buf) {
-        client.execute(() -> {
-            try {
-                boolean success = buf.readBoolean();
-                net.minecraft.network.chat.MutableComponent message = TranslatableMessage.read(buf);
-                areahint.command.SetHighClientCommand.handleServerResponse(success, message);
-            } catch (Exception e) {
-                AreashintClient.LOGGER.error("处理SetHigh响应时出错: " + e.getMessage());
-            }
-        });
+    private static void handleSetHighResponse(Minecraft client, NetworkReader buf) {
+        try {
+            boolean success = buf.readBoolean();
+            net.minecraft.network.chat.MutableComponent message = TranslatableMessage.read(buf);
+            client.execute(() -> {
+                try {
+                    SetHighClientCommand.handleServerResponse(success, message);
+                } catch (Exception e) {
+                    AreashintClient.LOGGER.error("显示SetHigh响应时出错", e);
+                }
+            });
+        } catch (Exception e) {
+            AreashintClient.LOGGER.error("解析SetHigh响应时出错", e);
+        }
     }
-    
+
     public static void sendTeleportRequest(String mode, String areaName, String teleportFormat) {
         try {
             NetworkBuf buf = ClientNetworkCompat.get().newBuffer();

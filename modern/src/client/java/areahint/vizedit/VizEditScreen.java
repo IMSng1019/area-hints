@@ -664,11 +664,12 @@ public final class VizEditScreen extends Screen {
         double x = clickEvent.x(), y = clickEvent.y(); int button = clickEvent.button();
     /*@Override public boolean mouseReleased(double x, double y, int button) {
     */
+        boolean leftButton = button == InputConstants.MOUSE_BUTTON_LEFT;
         // 释放事件可能携带尚未收到拖动事件的最终落点，先采样再收尾才能识别最后一次主动越界。
-        if (button == InputConstants.MOUSE_BUTTON_LEFT && draggingBrushWidth && brushWidthSlider.active) brushWidthSlider.dragTo(x);
-        if (button == 0 && Double.isFinite(treeGrabOffset)) dragTreeTo(y);
-        if (button == 0 && drawing && inCanvas(x, y)) updateStroke(x, y);
-        if (button == 0 && session.pen.dragging()) {
+        if (leftButton && draggingBrushWidth && brushWidthSlider.active) brushWidthSlider.dragTo(x);
+        if (leftButton && Double.isFinite(treeGrabOffset)) dragTreeTo(y);
+        if (leftButton && drawing && inCanvas(x, y)) updateStroke(x, y);
+        if (leftButton && session.pen.dragging()) {
             if (canvas.isCurrentDimension()) {
                 samplePointer(x, y);
                 session.pen.release();

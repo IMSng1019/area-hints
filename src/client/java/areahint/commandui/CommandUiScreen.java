@@ -98,9 +98,12 @@ public abstract class CommandUiScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        renderSoftBackground(context, mouseX, mouseY, delta);
-        context.drawCenteredTextWithShadow(this.textRenderer, this.title, this.width / 2, 12, 0xFFFFFFFF);
+        // 1.20.2 起原版渲染流程负责调用背景绘制方法。
+        //? if <1.20.2 {
+        /*this.renderBackground(context);*/
+        //?}
         super.render(context, mouseX, mouseY, delta);
+        context.drawCenteredTextWithShadow(this.textRenderer, this.title, this.width / 2, 12, 0xFFFFFFFF);
     }
 
     protected void drawTrimmed(DrawContext context, Text text, int x, int y, int maxWidth, int color) {
@@ -116,17 +119,21 @@ public abstract class CommandUiScreen extends Screen {
         context.drawOrderedTooltip(this.textRenderer, this.textRenderer.wrapLines(text, maxWidth), mouseX, mouseY);
     }
 
-    private void renderSoftBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    @Override
+    //? if >=1.20.2 {
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    //?} else {
+    /*public void renderBackground(DrawContext context) {*/
+    //?}
         if (this.client != null && this.client.world != null) {
             // 降低图形面板遮罩的不透明度，保留游戏画面作为背景参照。
             context.fill(0, 0, this.width, this.height, IN_GAME_BACKGROUND);
             return;
         }
-        // 1.20.2 起 renderBackground 改为 4 参、1 参重载被移除，故按版本分支
         //? if >=1.20.2 {
-        this.renderBackground(context, mouseX, mouseY, delta);
+        super.renderBackground(context, mouseX, mouseY, delta);
         //?} else {
-        /*this.renderBackground(context);*/
+        /*super.renderBackground(context);*/
         //?}
     }
 }

@@ -110,11 +110,15 @@ final class GameClient {
 
     static void close(Object mc) throws ReflectiveOperationException {
         if (screen(mc) != null) {
-            try {
-                Reflect.call(Reflect.type("areahint.util.ClientScreenCompat"), new String[]{"setScreen"}, mc, null);
-            } catch (ClassNotFoundException legacy) {
-                Reflect.call(mc, new String[]{"setScreen", "openScreen", "displayGuiScreen", "method_1507", "m_91152_", "func_147108_a"}, (Object) null);
-            }
+            setScreen(mc, null);
+        }
+    }
+
+    static void setScreen(Object mc, Object screen) throws ReflectiveOperationException {
+        try {
+            Reflect.call(Reflect.type("areahint.util.ClientScreenCompat"), new String[]{"setScreen"}, mc, screen);
+        } catch (ClassNotFoundException legacy) {
+            Reflect.call(mc, new String[]{"setScreen", "openScreen", "displayGuiScreen", "method_1507", "m_91152_", "func_147108_a"}, screen);
         }
     }
 

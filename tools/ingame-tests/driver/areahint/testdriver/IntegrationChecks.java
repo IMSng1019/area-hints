@@ -182,7 +182,7 @@ public final class IntegrationChecks {
             }
         }
         if (screen == null) throw new IllegalStateException("Configuration factory supplied no screen");
-        Reflect.call(client, new String[]{"setScreen", "openScreen", "displayGuiScreen", "method_1507", "m_91152_", "func_147108_a"}, screen);
+        GameClient.setScreen(client, screen);
         Object displayed = GameClient.screen(client);
         return displayed == null ? "" : displayed.getClass().getName();
     }

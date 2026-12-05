@@ -21,9 +21,11 @@ Use Java 17 and keep package names under `areahint`. Follow the existing feature
 
 ## Testing Guidelines
 
-JUnit 5 is configured in `build.gradle`. Add tests under `src/test/java/areahint/`, mirroring the package under test, and name classes `*Test`. Prioritize unit tests for geometry, color validation, JSON conversion, permissions, and world-folder logic. For gameplay behavior, also verify manually with `runClient` or `runServer`, using `/areahint debug on`, `/areahint boundviz`, and `/areahint reload` where relevant.
+JUnit 5 is configured in `build.gradle`. Add tests under `src/test/java/areahint/`, mirroring the package under test, and name classes `*Test`. Prioritize unit tests for geometry, color validation, JSON conversion, permissions, and world-folder logic. During in-game checks, use `/areahint debug on`, `/areahint boundviz`, and `/areahint reload` where relevant.
 
-按改动范围选择足以验证结果的测试。逻辑改动可用相关单测，版本适配可编译受影响的入口，画面或交互改动可在有代表性的版本上实机核对。需要自动化复现时，按[实机测试说明](tools/ingame-tests/README.md)用 `--case` 运行相关用例并记录结果。日常改动只做必要验证，用户指定测试范围时以该次要求为准。
+日常改动优先用相关单元测试或编译受影响的版本验证。只有用户明确要求，或必须进入游戏才能验证改动时，才启动 Minecraft 实机测试。按改动选择有代表性的版本，用户指定测试范围时以该次要求为准。
+
+本机测试统一使用 `L:\cs`。复用该目录的游戏版本和依赖，测试实例、下载缓存、存档、日志及报告也放在其子目录。按[实机测试说明](tools/ingame-tests/README.md)运行脚本时，可用 `--minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs` 指定这些位置。复现单项问题时用 `--case` 选择相关用例并记录结果。专服模板可通过 `--servers-dir L:\cs\agent-compat\templates` 复用。
 
 ## Commit & Pull Request Guidelines
 

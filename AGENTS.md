@@ -29,6 +29,12 @@ JUnit 5 is configured in `build.gradle`. Add tests under `src/test/java/areahint
 
 Recent commits use concise version-number messages such as `4.3.6`; keep release commits in that style. For feature work, use short imperative summaries that identify the changed area, for example `Add teleport permission checks`. Pull requests should describe behavior changes, list test commands run, mention affected client/server paths, and include screenshots or short recordings for UI, rendering, or in-game command changes.
 
+### Modrinth 发版命名
+
+- 版本号以模组版本为主体。Fabric 直接使用模组版本，Forge 和 NeoForge 分别加 `forge-`、`neoforge-` 前缀。
+- 以 Minecraft `1.20.4` 为构建基线的包省略后缀。其余包加 `-<Minecraft 构建基线>`。一个 JAR 兼容多个 Minecraft 版本时，在 Modrinth 勾选全部兼容版本。
+- 例如 Fabric 1.20.4 用 `4.8.10`，Fabric 1.21.5 用 `4.8.10-1.21.5`，Forge 1.20.4 用 `forge-4.8.10`，NeoForge 26.3 用 `neoforge-4.8.10-26.3`。显示标题沿用 `Area Hints <版本号>`。
+
 ## Agent-Specific Instructions
 
 Do not edit generated build output in `build/`, runtime data in `run/`, or local IDE files unless explicitly requested. Preserve user-facing Chinese terminology around “域名” and area JSON fields unless changing documented behavior.

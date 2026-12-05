@@ -242,7 +242,7 @@ Areas Hint 是一个适用于 **Fabric**、**Forge** 和 **NeoForge** 的区域�
 | 1.14.4 | 23.3.14 | 1.29.17 |
 | 1.16.5 | 26.6.0 | 1.47.0 |
 
-经典 Forge 的 Xaero 世界地图会在缩放到足够大小时显示域名。将鼠标移入多边形，可查看真实名称、联合域名、等级、上级、签名、高度、颜色和已有描述。小地图与世界地图的覆盖层分别读取个人配置里的 `xaeroMinimapOverlayEnabled` 和 `xaeroWorldMapOverlayEnabled`。
+经典 Forge 的 Xaero 小地图和全屏世界地图各自按视野选择名称等级。放大可看到更细的域名名称，缩小可看到上级名称。在世界地图上将鼠标移入多边形，可查看真实名称、联合域名、等级、上级、签名、高度、颜色和已有描述。小地图与世界地图的覆盖层分别读取个人配置里的 `xaeroMinimapOverlayEnabled` 和 `xaeroWorldMapOverlayEnabled`。
 
 在服务器端，Forge 1.14.4 可配合 BlueMap 3.8，Forge 1.16.5 可配合 BlueMap 3.16。域名保存或重载后，BlueMap 自动更新对应维度的立体边界和高度；删除域名时一并移除标记。请同时满足所选 BlueMap 发行版的 Java 要求。[BlueMap 3.8](https://github.com/BlueMap-Minecraft/BlueMap/releases/tag/v3.8) · [BlueMap 3.16](https://github.com/BlueMap-Minecraft/BlueMap/releases/tag/v3.16)
 
@@ -1299,8 +1299,8 @@ areas-hint/
 | LuckPerms | `areahint.command.*` 权限节点；未定义节点时按原版权限等级与域名操作规则回退 |
 | BlueMap | 服务端域名标记与颜色更新 |
 | Mod Menu | 客户端配置界面 |
-| Xaero's Minimap | 小地图上的域名覆盖层 |
-| Xaero's World Map | 世界地图上的域名覆盖层与交互 |
+| Xaero's Minimap | 绘制域名边界与填充。名称根据缩放和文字间距选择等级，每次显示一个层级。0.5 级维度域名的名称始终隐藏 |
+| Xaero's World Map | 按当前视野应用相同的名称分级规则，支持悬停查看和域名交互 |
 | VulkanMod | 实验性 Vulkan 渲染模式 |
 
 Xaero 联动按实际接口检查，不再要求模组版本号完全相同；对应 Minecraft 版本中接口兼容的更新仍可联动。未安装或初始化接口不兼容时，仅关闭对应联动。请使用与 Minecraft 版本和加载器匹配的地图文件。下表为编译基线，已检查的较新版本与验证范围见[联动检查记录](docs/plans/2026-11-16-optional-integration-audit.md)。

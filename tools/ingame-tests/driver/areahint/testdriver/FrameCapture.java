@@ -141,7 +141,59 @@ final class FrameCapture {
             frames[i] = ImageIO.read(file(request.getAsJsonArray("frames").get(i).getAsString()).toFile());
             if (frames[i] == null) throw new IOException("Not a PNG screenshot");
         }
-        return overlayPixels(frames, request.get("minimap").getAsBoolean(), request.get("rgb").getAsInt());
+        int rgb = request.get("rgb").getAsInt();
+        JsonObject result = overlayPixels(frames, request.get("minimap").getAsBoolean(), rgb);
+        if (request.has("glyph")) {
+            result.addProperty("glyphScore", glyphScore(frames, rgb, request.get("glyph").getAsString().charAt(0)));
+        }
+        return result;
+    }
+
+    /** 按当前客户端的原版 ASCII 图集匹配实际开启覆盖层后出现的字形，直线和色块不能充当文字。 */
+    private static double glyphScore(BufferedImage[] frames, int rgb, char letter) throws IOException {
+        BufferedImage font = ImageIO.read(TestDriver.directory().resolve("map-test-ascii.png").toFile());
+        int cell = font.getWidth() / 16;
+        int glyphWidth = 0, glyphHeight = 0, inkCount = 0;
+        boolean[][] glyph = new boolean[cell][cell];
+        for (int y = 0; y < cell; y++) {
+            for (int x = 0; x < cell; x++) {
+                int alpha = font.getRGB(letter % 16 * cell + x, letter / 16 * cell + y) >>> 24;
+                if (alpha <= 127) continue;
+                glyph[y][x] = true;
+                glyphWidth = Math.max(glyphWidth, x + 1);
+                glyphHeight = Math.max(glyphHeight, y + 1);
+                inkCount++;
+            }
+        }
+        if (inkCount == 0 || !glyph[0][0]) throw new IOException("测试字形必须在左上角有墨迹：" + letter);
+        int width = frames[0].getWidth(), height = frames[0].getHeight();
+        boolean[] ink = new boolean[width * height];
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int on = frames[1].getRGB(x, y);
+                ink[y * width + x] = distance(on, rgb) <= 35 && distance(on, frames[3].getRGB(x, y)) <= 8
+                        && distance(on, frames[0].getRGB(x, y)) > 35 && distance(on, frames[2].getRGB(x, y)) > 35;
+            }
+        }
+        double best = 0;
+        for (int scale = 1; scale <= 5; scale++) {
+            for (int y = 0; y + glyphHeight * scale <= height; y++) {
+                for (int x = 0; x + glyphWidth * scale <= width; x++) {
+                    if (!ink[y * width + x]) continue;
+                    int overlap = 0, union = inkCount;
+                    for (int gy = 0; gy < glyphHeight; gy++) {
+                        for (int gx = 0; gx < glyphWidth; gx++) {
+                            if (!ink[(y + gy * scale) * width + x + gx * scale]) continue;
+                            if (glyph[gy][gx]) overlap++;
+                            else union++;
+                        }
+                    }
+                    best = Math.max(best, overlap / (double) union);
+                    if (best == 1) return best;
+                }
+            }
+        }
+        return best;
     }
 
     /** 比较同一视角下的标题稳定帧和淡出后的帧，只统计上方标题区的蓝色字形。 */

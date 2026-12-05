@@ -235,8 +235,9 @@ public final class LegacyClientEvents {
         LegacyPersonal.hud(size.getScaledWidth(),size.getScaledHeight(),partial);
         ClassicXaero.minimap(size.getScaledWidth(), size.getScaledHeight(), size.getScaleFactor(),
                 player.lastTickPosX + (player.posX - player.lastTickPosX) * partial,
+                player.lastTickPosY + (player.posY - player.lastTickPosY) * partial,
                 player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * partial,
-                player.prevRotationYaw + (player.rotationYaw - player.prevRotationYaw) * partial, partial);
+                player.prevRotationYaw + (player.rotationYaw - player.prevRotationYaw) * partial, LegacyPersonal.MAP_TEXT);
         LegacyEditorClient.recordingHud(size.getScaledWidth(),size.getScaledHeight());
     }
 }

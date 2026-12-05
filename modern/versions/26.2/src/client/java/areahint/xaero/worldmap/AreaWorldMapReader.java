@@ -143,6 +143,7 @@ final class AreaWorldMapReader extends ElementReader<OverlayArea, AreaWorldMapRe
     public boolean isOnScreen(OverlayArea area, double cameraX, double cameraZ, int width, int height,
                               double mapScale, double optionalScale, double dimensionScale,
                               AreaWorldMapRenderContext context, float partialTicks) {
+        context.setLabelView(cameraX * dimensionScale, cameraZ * dimensionScale, width, height, mapScale / dimensionScale);
         double minScreenX = (area.minX() / dimensionScale - cameraX) * mapScale + width / 2.0D;
         double maxScreenX = (area.maxX() / dimensionScale - cameraX) * mapScale + width / 2.0D;
         double minScreenZ = (area.minZ() / dimensionScale - cameraZ) * mapScale + height / 2.0D;

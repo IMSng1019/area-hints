@@ -1,6 +1,7 @@
 package areahint.classic.xaero;
 
 import areahint.classic.ClassicEditor;
+import areahint.xaero.MinimapLevels;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -13,12 +14,14 @@ import org.lwjgl.opengl.GL11;
 final class XaeroPolygons {
     private static List<JsonObject> previous;
     private static final List<XaeroPolygons> shapes = new ArrayList<>();
+    private static final List<MinimapLevels.Shape<XaeroPolygons>> labelShapes = new ArrayList<>();
+    private static final MinimapLevels<XaeroPolygons> worldLevels = new MinimapLevels<>();
+    private static final MinimapLevels<XaeroPolygons> minimapLevels = new MinimapLevels<>();
     private final double[] x, z, px, py, crossings;
     private final int rgb;
     private final JsonObject data;
     private final String name, display;
     private final int level;
-    private double centerX, centerZ, extent;
 
     private XaeroPolygons(JsonObject data) {
         this.data = data;
@@ -31,19 +34,11 @@ final class XaeroPolygons {
         px = new double[x.length];
         py = new double[x.length];
         crossings = new double[x.length];
-        double west = Double.POSITIVE_INFINITY, east = Double.NEGATIVE_INFINITY;
-        double north = Double.POSITIVE_INFINITY, south = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < x.length; i++) {
             JsonObject point = vertices.get(i).getAsJsonObject();
             x[i] = point.get("x").getAsDouble();
             z[i] = point.get("z").getAsDouble();
-            centerX += x[i]; centerZ += z[i];
-            west = Math.min(west,x[i]); east = Math.max(east,x[i]);
-            north = Math.min(north,z[i]); south = Math.max(south,z[i]);
         }
-        centerX /= x.length;
-        centerZ /= x.length;
-        extent = Math.max(east-west, south-north);
         String hex = data.has("color") && data.get("color").isJsonPrimitive() ? data.get("color").getAsString() : "";
         rgb = hex.matches("#[0-9a-fA-F]{6}") ? Integer.parseInt(hex.substring(1), 16) : 0x66ccff;
     }
@@ -56,16 +51,10 @@ final class XaeroPolygons {
 
     static void labels(ClassicXaero.Text text, int mx, int my, int w, int h, double camX, double camZ, double scale) {
         if (!(scale > 0)) return;
+        drawNames(worldLevels, text, camX, Double.NaN, camZ, w * 0.5, h * 0.5, 1, 0, scale, w * 0.5, h * 0.5, false);
         XaeroPolygons hovered = null;
         double worldX = camX + (mx - w * 0.5) / scale, worldZ = camZ + (my - h * 0.5) / scale;
         for (XaeroPolygons shape : shapes) {
-            double dx = (shape.centerX - camX) * scale + w * 0.5, dy = (shape.centerZ - camZ) * scale + h * 0.5;
-            if (dx >= 0 && dx < w && dy >= 0 && dy < h) {
-                int nameWidth = text.width(shape.display);
-                if (shape.extent * scale >= Math.max(36, nameWidth + 8)) {
-                    text.draw(shape.display, (int) dx - nameWidth / 2, (int) dy - 4, 0xff000000 | shape.rgb);
-                }
-            }
             if ((hovered == null || shape.level > hovered.level) && shape.inside(worldX,worldZ)) hovered = shape;
         }
         if (hovered != null && mx >= 0 && my >= 0 && mx < w && my < h) hovered.tooltip(text, mx, my, w, h);
@@ -137,16 +126,56 @@ final class XaeroPolygons {
         if (lines.size() < limit && start < value.length()) lines.add(value.substring(start));
     }
 
-    static void draw(double cameraX, double cameraZ, double cx, double cy, double scale,
-                     double angle, double halfW, double halfH, boolean circle) {
-        if (!(scale > 0 && halfW > 0 && halfH > 0) || !Double.isFinite(scale)) return;
+    private static void refreshShapes() {
         List<JsonObject> snapshot = ClassicEditor.CLIENT.areas();
-        if (previous != snapshot) {
-            shapes.clear();
-            for (JsonObject area : snapshot) shapes.add(new XaeroPolygons(area));
-            previous = snapshot;
+        if (previous == snapshot) return;
+        shapes.clear();
+        labelShapes.clear();
+        minimapLevels.reset();
+        worldLevels.reset();
+        for (JsonObject area : snapshot) {
+            XaeroPolygons shape = new XaeroPolygons(area);
+            shapes.add(shape);
+            JsonObject altitude = area.has("altitude") && area.get("altitude").isJsonObject()
+                    ? area.getAsJsonObject("altitude") : null;
+            labelShapes.add(new MinimapLevels.Shape<>(shape, shape.level, shape.x, shape.z,
+                    height(altitude, "min", Double.NEGATIVE_INFINITY), height(altitude, "max", Double.POSITIVE_INFINITY)));
         }
-        double cos = Math.cos(angle) * scale, sin = Math.sin(angle) * scale;
+        previous = snapshot;
+    }
+
+    private static double height(JsonObject altitude, String key, double fallback) {
+        return altitude != null && altitude.has(key) && altitude.get(key).isJsonPrimitive()
+                ? altitude.get(key).getAsDouble() : fallback;
+    }
+
+    static void drawWorld(double cameraX, double cameraZ, double halfW, double halfH, double scale) {
+        if (!(scale > 0 && halfW > 0 && halfH > 0) || !Double.isFinite(scale)) return;
+        refreshShapes();
+        draw(shapes, cameraX, cameraZ, halfW, halfH, scale, 0, halfW, halfH, false);
+    }
+
+    static void drawMinimap(double cameraX, double cameraY, double cameraZ, double cx, double cy, double scale,
+                            double angle, double halfW, double halfH, boolean circle, ClassicXaero.Text text) {
+        if (!(scale > 0 && halfW > 0 && halfH > 0) || !Double.isFinite(scale)) return;
+        refreshShapes();
+        double cos = Math.cos(angle), sin = Math.sin(angle);
+        draw(shapes, cameraX, cameraZ, cx, cy, cos * scale, sin * scale, halfW, halfH, circle);
+        drawNames(minimapLevels, text, cameraX, cameraY, cameraZ, cx, cy, cos, sin, scale, halfW, halfH, circle);
+    }
+
+    private static void drawNames(MinimapLevels<XaeroPolygons> levels, ClassicXaero.Text text,
+                                  double cameraX, double cameraY, double cameraZ, double cx, double cy,
+                                  double cos, double sin, double scale, double halfW, double halfH, boolean circle) {
+        List<MinimapLevels.Label<XaeroPolygons>> labels = levels.labels(labelShapes, cameraX, cameraY, cameraZ,
+                cos, sin, scale, halfW, halfH, circle, shape -> shape.display, text::width, text.height());
+        for (MinimapLevels.Label<XaeroPolygons> label : labels) {
+            text.draw(label.text, (int) Math.round(cx + label.x), (int) Math.round(cy + label.y), 0xff000000 | label.value.rgb);
+        }
+    }
+
+    private static void draw(List<XaeroPolygons> visible, double cameraX, double cameraZ, double cx, double cy,
+                             double cos, double sin, double halfW, double halfH, boolean circle) {
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT | GL11.GL_LINE_BIT);
         try {
             GL11.glDisable(GL11.GL_TEXTURE_2D);
@@ -156,7 +185,7 @@ final class XaeroPolygons {
             GL11.glEnable(GL11.GL_BLEND);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GL11.glLineWidth(1);
-            for (XaeroPolygons shape : shapes) {
+            for (XaeroPolygons shape : visible) {
                 shape.render(cameraX, cameraZ, cx, cy, cos, sin, halfW, halfH, circle);
             }
         } finally {

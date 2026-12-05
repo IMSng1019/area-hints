@@ -89,6 +89,12 @@ def mod_info(path, target=None):
                 for item in legacy if isinstance(legacy, list) else legacy.get("modList", []):
                     if item.get("modid") and supports_mc(item.get("mcversion"), mc):
                         ids.add(item["modid"])
+                # 旧版 Xaero 在 FML 入口的 @Mod.dependencies 中声明依赖，mcmod.info 的列表为空。
+                for mod_id, entry in (("xaerominimap", "xaero/minimap/XaeroMinimapForge.class"),
+                                      ("xaeroworldmap", "xaero/map/WorldMap.class")):
+                    if mod_id in ids and entry in names:
+                        dependencies.update(match.decode("ascii") for match in re.findall(
+                            rb"required-(?:after|before):([a-zA-Z0-9_.-]+)", archive.read(entry)))
     except (OSError, BadZipFile, ValueError, KeyError, TypeError):
         pass
     return ids, dependencies

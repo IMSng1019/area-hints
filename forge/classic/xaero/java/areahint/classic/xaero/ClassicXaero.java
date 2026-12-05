@@ -25,6 +25,7 @@ public final class ClassicXaero {
 
     public interface Text {
         int width(String value);
+        int height();
         String translate(String key);
         void draw(String value, int x, int y, int argb);
     }
@@ -49,8 +50,7 @@ public final class ClassicXaero {
             if (!(screenScale > 0)) return;
             double centerX = number(field(screen, "cameraX")), centerZ = number(field(screen, "cameraZ"));
             double scale = number(field(screen, "scale")) / screenScale;
-            XaeroPolygons.draw(centerX, centerZ, width * 0.5, height * 0.5, scale,
-                    0, width * 0.5, height * 0.5, false);
+            XaeroPolygons.drawWorld(centerX, centerZ, width * 0.5, height * 0.5, scale);
             if (text != null) XaeroPolygons.labels(text, mouseX, mouseY, width, height, centerX, centerZ, scale);
         } catch (ReflectiveOperationException | LinkageError failure) {
             skipWorld = true;
@@ -103,8 +103,8 @@ public final class ClassicXaero {
         return Collections.emptyList();
     }
 
-    public static void minimap(int width, int height, int guiScale, double cameraX, double cameraZ,
-                               float yaw, float partialTicks) {
+    public static void minimap(int width, int height, int guiScale, double cameraX, double cameraY, double cameraZ,
+                               float yaw, Text text) {
         if (skipMini || guiScale < 1 || !ClassicClientSettings.get().isXaeroMinimapOverlayEnabled()
                 || ClassicEditor.CLIENT.areas().isEmpty()) return;
         try {
@@ -163,9 +163,9 @@ public final class ClassicXaero {
                 cx = width * 0.5;
                 cy = height * 0.5;
             }
-            XaeroPolygons.draw(cameraX, cameraZ, cx, cy,
+            XaeroPolygons.drawMinimap(cameraX, cameraY, cameraZ, cx, cy,
                     number(call(processor,"getMinimapZoom")) * scale / 2,
-                    north ? 0 : Math.toRadians(180 - yaw), radius, radius, shape == 1);
+                    north ? 0 : Math.toRadians(180 - yaw), radius, radius, shape == 1, text);
         } catch (ClassNotFoundException absent) {
             skipMini = true;
         } catch (ReflectiveOperationException | LinkageError failure) {

@@ -37,6 +37,9 @@ public final class IntegrationChecks {
         String check = request.get("check").getAsString();
         switch (check) {
             case "overlay": return overlay(request);
+            case "minimap-zoom": return minimapZoom(request);
+            case "minimap-world-width": return minimapWorldWidth(minecraft);
+            case "worldmap-scale": return Reflect.field(GameClient.screen(minecraft), "scale");
             case "compare": return FrameCapture.compare(request);
             case "title-pixels": return FrameCapture.titlePixels(request);
             case "open-map": return openMap();
@@ -77,6 +80,42 @@ public final class IntegrationChecks {
         return true;
     }
 
+    private static double minimapZoom(JsonObject request) throws Exception {
+        Object session = invoke(Reflect.type("xaero.common.XaeroMinimapSession"), "getCurrentSession");
+        Object processor = invoke(session, "getMinimapProcessor");
+        if (request.has("step")) {
+            int step = request.get("step").getAsInt();
+            // 调用 Xaero 缩放键实际使用的入口，让地图和覆盖层一起接收缩放。
+            try {
+                invoke(Reflect.type("xaero.hud.minimap.config.util.MinimapConfigClientUtils"), "changeZoom", step);
+            } catch (ClassNotFoundException | NoSuchMethodException legacy) {
+                invoke(invoke(Reflect.field(processor, "modMain"), "getSettings"), "changeZoom", step);
+            }
+        }
+        return ((Number) invoke(processor, "getTargetZoom")).doubleValue();
+    }
+
+    private static double minimapWorldWidth(Object minecraft) throws Exception {
+        try {
+            Object transform = invoke(Reflect.type("areahint.xaero.minimap.XaeroMinimapBridge"), "captureTransform");
+            return 2 * Math.min(((Number) invoke(transform, "halfViewW")).doubleValue(),
+                    ((Number) invoke(transform, "halfViewH")).doubleValue()) / ((Number) invoke(transform, "zoom")).doubleValue();
+        } catch (ClassNotFoundException classic) {
+            // 经典版直接从 Xaero 绘制后的地图处理器读取画布和当前倍率。
+        }
+        Object session = invoke(Reflect.type("xaero.common.XaeroMinimapSession"), "getCurrentSession");
+        Object processor = invoke(session, "getMinimapProcessor");
+        double zoom = ((Number) invoke(processor, "getMinimapZoom")).doubleValue();
+        try {
+            return ((Number) invoke(processor, "getMinimapSize")).doubleValue() / zoom;
+        } catch (NoSuchMethodException legacy) {
+            JsonObject ask = new JsonObject();
+            ask.addProperty("action", "viewport");
+            double scale = ((JsonObject) GuiActions.inspect(minecraft, ask)).get("guiScale").getAsDouble();
+            return ((Number) invoke(processor, "getMinimapSize", scale)).doubleValue() / zoom;
+        }
+    }
+
     private static JsonObject mapPointer(Object client, JsonObject request) throws Exception {
         Object screen = GameClient.screen(client);
         if (!Reflect.type("xaero.map.gui.GuiMap").isInstance(screen)) throw new IllegalStateException("World map closed");
@@ -112,6 +151,7 @@ public final class IntegrationChecks {
         result.addProperty("blockX", blockX);
         result.addProperty("blockZ", blockZ);
         result.addProperty("hoveredArea", area);
+        if (request.has("click") && !request.get("click").getAsBoolean()) return result;
         if (Math.abs(blockX - targetX) <= 1 && Math.abs(blockZ - targetZ) <= 1 && request.get("area").getAsString().equals(area)) {
             int rightButton;
             try {

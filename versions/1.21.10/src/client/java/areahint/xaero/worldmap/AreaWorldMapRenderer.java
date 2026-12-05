@@ -6,6 +6,7 @@ import areahint.xaero.AreaOverlayColorResolver;
 import areahint.xaero.AreaOverlayFillResolver.FillTriangle;
 import areahint.xaero.AreaOverlayRepository.OverlayArea;
 import areahint.xaero.AreaOverlayRepository.Point;
+import areahint.xaero.MinimapLevels.Label;
 import areahint.xaero.OverlayRenderHelper;
 import areahint.xaero.OverlayRenderer1215;
 import net.minecraft.client.MinecraftClient;
@@ -43,6 +44,7 @@ final class AreaWorldMapRenderer extends ElementRenderer<OverlayArea, AreaWorldM
         labelGraphics = null;
         context.mapScale = renderInfo.scale > 0.0D ? renderInfo.scale : 1.0D;
         context.coordinateScale = XaeroWorldMapBridge.getCurrentCoordinateScale();
+        context.beginLabels();
     }
 
     @Override
@@ -58,7 +60,7 @@ final class AreaWorldMapRenderer extends ElementRenderer<OverlayArea, AreaWorldM
             TextRenderer textRenderer = MinecraftClient.getInstance().textRenderer;
             for (PendingLabel label : pendingLabels) {
                 matrices.peek().getPositionMatrix().set(label.matrix());
-                labelGraphics.drawString(textRenderer, label.text(), label.x(), -4, label.color(), true);
+                labelGraphics.drawString(textRenderer, label.text(), 0, 0, label.color(), true);
             }
             labelGraphics.flush();
         } finally {
@@ -129,7 +131,7 @@ final class AreaWorldMapRenderer extends ElementRenderer<OverlayArea, AreaWorldM
             int color = AreaOverlayColorResolver.resolve(area, System.currentTimeMillis());
             OverlayRenderHelper.drawTriangles(matrix, triangles, color, hovered ? 0.28F : 0.14F, 0.0F);
             OverlayRenderHelper.drawLines(matrix, lines, color, hovered ? 1.0F : 0.82F, 0.01F);
-            queueName(graphics, MinecraftClient.getInstance().textRenderer, area, coordinateScale, color);
+            queueName(graphics, MinecraftClient.getInstance().textRenderer, area, color);
         } finally {
             OverlayRenderHelper.endOverlay();
             matrices.pop();
@@ -152,14 +154,10 @@ final class AreaWorldMapRenderer extends ElementRenderer<OverlayArea, AreaWorldM
         return true;
     }
 
-    private void queueName(MapElementGraphics graphics, TextRenderer textRenderer, OverlayArea area,
-                            double coordinateScale, int color) {
+    private void queueName(MapElementGraphics graphics, TextRenderer textRenderer, OverlayArea area, int color) {
         double mapScale = context.mapScale;
-        double screenWidth = (area.maxX() - area.minX()) / coordinateScale * mapScale;
-        double screenHeight = (area.maxZ() - area.minZ()) / coordinateScale * mapScale;
-        String name = area.displayName();
-        int textWidth = textRenderer.getWidth(name);
-        if (Math.max(screenWidth, screenHeight) < Math.max(36.0D, textWidth + 8.0D)) {
+        Label<OverlayArea> label = context.labelFor(area, textRenderer::getWidth, textRenderer.fontHeight);
+        if (label == null) {
             return;
         }
 
@@ -168,11 +166,12 @@ final class AreaWorldMapRenderer extends ElementRenderer<OverlayArea, AreaWorldM
         try {
             float nameScale = (float) (OverlayRenderHelper.AREA_NAME_SCALE
                 / Math.max(0.0001D, mapScale));
+            matrices.translate(context.labelOffsetX(label), context.labelOffsetZ(label), 0.0D);
             matrices.scale(nameScale, nameScale, 1.0F);
             // Xaero 每个元素退出后会恢复矩阵，因此必须保存变换快照供本批末尾使用。
             labelGraphics = graphics;
             pendingLabels.add(new PendingLabel(new Matrix4f(matrices.peek().getPositionMatrix()),
-                Text.literal(name), -textWidth / 2, 0xFF000000 | color));
+                Text.literal(label.text), 0xFF000000 | color));
         } finally {
             matrices.pop();
         }
@@ -186,6 +185,6 @@ final class AreaWorldMapRenderer extends ElementRenderer<OverlayArea, AreaWorldM
         return (float) ((pointZ - centerZ) / coordinateScale);
     }
 
-    private record PendingLabel(Matrix4f matrix, Text text, int x, int color) {
+    private record PendingLabel(Matrix4f matrix, Text text, int color) {
     }
 }

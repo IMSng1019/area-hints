@@ -3,13 +3,19 @@ package areahint.xaero.minimap;
 import areahint.xaero.AreaOverlayFillResolver;
 import areahint.xaero.AreaOverlayFillResolver.FillPlan;
 import areahint.xaero.AreaOverlayRepository.OverlayArea;
+import areahint.xaero.AreaOverlayRepository.OverlaySnapshot;
+import areahint.xaero.MapLabelSelector;
+import areahint.xaero.MinimapLevels.Label;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.ToIntFunction;
 
 final class AreaMinimapContext {
     final AreaOverlayFillResolver fillResolver = AreaOverlayFillResolver.getInstance();
+    private final MapLabelSelector labelSelector = new MapLabelSelector();
+    List<Label<OverlayArea>> labels = List.of();
     boolean active;
     String dimensionId;
     double renderX;
@@ -19,6 +25,12 @@ final class AreaMinimapContext {
     List<OverlayArea> visibleAreas = List.of();
     FillPlan fillPlan = FillPlan.empty();
     MinimapTransformState transform = MinimapTransformState.EMPTY;
+
+    /** 按小地图当前投影和游戏字体排布名称，边界与填充继续使用全部可见域名。 */
+    void prepareLabels(OverlaySnapshot snapshot, ToIntFunction<String> textWidth, int textHeight) {
+        labels = labelSelector.labels(snapshot, renderX, renderY, renderZ, transform.ps(), transform.pc(),
+            transform.zoom(), transform.halfViewW(), transform.halfViewH(), transform.circle(), textWidth, textHeight);
+    }
 
     // 以下几何缓冲只在渲染线程内使用，每轮收集前清空输出并把计数归零，提交后即可安全复用
     /** 当前域名的填充三角形输出，元素是复用的 6 分量坐标数组。 */

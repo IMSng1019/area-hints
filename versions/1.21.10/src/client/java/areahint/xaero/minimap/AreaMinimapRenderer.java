@@ -47,6 +47,7 @@ final class AreaMinimapRenderer extends MinimapElementRenderer<AreaMinimapElemen
                           MultiTextureRenderTypeRendererProvider multiTextureProvider) {
         immediate.draw();
         context.active = false;
+        context.labels = List.of();
         context.visibleAreas = List.of();
         context.fillPlan = FillPlan.empty();
         MinecraftClient client = MinecraftClient.getInstance();
@@ -87,6 +88,7 @@ final class AreaMinimapRenderer extends MinimapElementRenderer<AreaMinimapElemen
         FillPlan fillPlan = context.fillResolver.resolve(snapshot, client);
         context.visibleAreas = List.copyOf(visible);
         context.fillPlan = fillPlan;
+        context.prepareLabels(snapshot, client.textRenderer::getWidth, client.textRenderer.fontHeight);
         context.active = !visible.isEmpty();
     }
 
@@ -122,6 +124,12 @@ final class AreaMinimapRenderer extends MinimapElementRenderer<AreaMinimapElemen
             } finally {
                 OverlayRenderer1215.endOverlay();
             }
+            var textRenderer = MinecraftClient.getInstance().textRenderer;
+            for (var label : context.labels) {
+                int color = 0xFF000000 | AreaOverlayColorResolver.resolve(label.value, System.currentTimeMillis());
+                graphics.drawString(textRenderer, label.text, label.x, label.y, color, true);
+            }
+            graphics.flush();
         } finally {
             matrices.pop();
         }

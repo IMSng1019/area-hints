@@ -284,6 +284,7 @@ public final class ClientEditor {
         ClassicXaero.world(event.getGui(), window.getScaledWidth(), window.getScaledHeight(), (int) window.getGuiScaleFactor(),
                 event.getMouseX(),event.getMouseY(),new ClassicXaero.Text() {
                     public int width(String value) { return Minecraft.getInstance().fontRenderer.getStringWidth(value); }
+                    public int height() { return Minecraft.getInstance().fontRenderer.FONT_HEIGHT; }
                     public String translate(String key) { return ClientPresentation.label(key); }
                     public void draw(String text,int x,int y,int color) { ClientPlatform.mapText(event,text,x,y,color); }
                 });
@@ -298,9 +299,16 @@ public final class ClientEditor {
         MainWindow window = ClientPlatform.window(mc);
         ClientPresentation.render(mc,event,window,recording);
         double x = mc.player.lastTickPosX + (ClientPlatform.x(mc) - mc.player.lastTickPosX) * t;
+        double y = mc.player.lastTickPosY + (ClientPlatform.y(mc) - mc.player.lastTickPosY) * t;
         double z = mc.player.lastTickPosZ + (ClientPlatform.z(mc) - mc.player.lastTickPosZ) * t;
         float yaw = mc.player.prevRotationYaw + (mc.player.rotationYaw - mc.player.prevRotationYaw) * t;
-        ClassicXaero.minimap(window.getScaledWidth(), window.getScaledHeight(), (int) window.getGuiScaleFactor(), x, z, yaw, t);
+        ClassicXaero.minimap(window.getScaledWidth(), window.getScaledHeight(), (int) window.getGuiScaleFactor(), x, y, z, yaw,
+                new ClassicXaero.Text() {
+                    public int width(String value) { return mc.fontRenderer.getStringWidth(value); }
+                    public int height() { return mc.fontRenderer.FONT_HEIGHT; }
+                    public String translate(String key) { return ClientPresentation.label(key); }
+                    public void draw(String text, int left, int top, int color) { ClientPlatform.hudText(event, text, left, top, 1, color); }
+                });
     }
 
     @SubscribeEvent

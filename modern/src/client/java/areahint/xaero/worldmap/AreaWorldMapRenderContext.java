@@ -2,11 +2,18 @@ package areahint.xaero.worldmap;
 
 import areahint.xaero.AreaOverlayFillResolver;
 import areahint.xaero.AreaOverlayFillResolver.FillPlan;
+import areahint.xaero.AreaOverlayRepository;
 import areahint.xaero.AreaOverlayRepository.OverlayArea;
+import areahint.xaero.MapLabelSelector;
+import areahint.xaero.MinimapLevels.Label;
+import areahint.xaero.OverlayRenderHelper;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.ToIntFunction;
 
 final class AreaWorldMapRenderContext {
     final AreaOverlayFillResolver fillResolver = AreaOverlayFillResolver.getInstance();
@@ -17,6 +24,48 @@ final class AreaWorldMapRenderContext {
     double hoverZ;
     double mapScale = 1.0D;
     double coordinateScale = 1.0D;
+
+    private final MapLabelSelector labelSelector = new MapLabelSelector();
+    private final Map<OverlayArea, Label<OverlayArea>> labels = new IdentityHashMap<>();
+    private double labelCameraX, labelCameraZ, labelZoom;
+    private int viewWidth, viewHeight;
+    private boolean labelsReady;
+
+    // Xaero 的可见性回调提供地图实际使用的视口和跨维度比例。
+    void setLabelView(double cameraX, double cameraZ, int width, int height, double zoom) {
+        labelCameraX = cameraX;
+        labelCameraZ = cameraZ;
+        viewWidth = width;
+        viewHeight = height;
+        labelZoom = zoom;
+    }
+
+    void beginLabels() {
+        labelsReady = false;
+        labels.clear();
+    }
+
+    Label<OverlayArea> labelFor(OverlayArea area, ToIntFunction<String> width, int height) {
+        if (!labelsReady) {
+            // 在字体像素坐标中排版，绘制时换算到域名的局部坐标。
+            double scale = OverlayRenderHelper.AREA_NAME_SCALE;
+            for (Label<OverlayArea> label : labelSelector.labels(AreaOverlayRepository.getInstance().getSnapshot(dimensionId),
+                    labelCameraX, Double.NaN, labelCameraZ, 1, 0, labelZoom / scale,
+                    viewWidth / (2 * scale), viewHeight / (2 * scale), false, width, height)) {
+                labels.put(label.value, label);
+            }
+            labelsReady = true;
+        }
+        return labels.get(area);
+    }
+
+    double labelOffsetX(Label<OverlayArea> label) {
+        return (label.x * OverlayRenderHelper.AREA_NAME_SCALE - (label.value.centerX() - labelCameraX) * labelZoom) / mapScale;
+    }
+
+    double labelOffsetZ(Label<OverlayArea> label) {
+        return (label.y * OverlayRenderHelper.AREA_NAME_SCALE - (label.value.centerZ() - labelCameraZ) * labelZoom) / mapScale;
+    }
 
     // 以下几何缓冲只在渲染线程内使用，每个域名收集前清空输出并归零计数，提交后即可安全复用
     /** 当前域名的填充三角形输出，元素是复用的 6 分量坐标数组。 */

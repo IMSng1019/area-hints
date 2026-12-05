@@ -14,10 +14,10 @@ $testPython = '.\.deps\ingame-test-venv\Scripts\python.exe'
 & $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --list-cases
 ```
 
-平时做完一项适配，先构建该版本并跑整套实机用例。以下示例使用已有启动器目录 `L:\cs`。其他机器可改为含 `versions`、`libraries` 和 `assets` 的游戏根目录，或设置 `INGAME_MINECRAFT_DIR`。
+按改动选择实机用例。例如，验证小地图域名名称随缩放切换，可运行下面的单项测试。示例使用已有启动器目录 `L:\cs`。其他机器可改为含 `versions`、`libraries` 和 `assets` 的游戏根目录，或设置 `INGAME_MINECRAFT_DIR`。
 
 ```powershell
-& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --minecraft-dir L:\cs --build --provision --accept-eula
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --minecraft-dir L:\cs --build --provision --case integration.xaero.minimap-levels
 ```
 
 `--provision` 在测试缓存中安装缺少的游戏、加载器及匹配的联动依赖。已接受 Minecraft EULA 时可用 `--accept-eula` 启动本机测试服，该选项只在本轮服务器副本中写入 `eula=true`。已有测试服模板也可以直接使用自己的 EULA 配置。启动器里的存档、模组目录和登录账户无需改动。

@@ -15,6 +15,7 @@ import org.lwjgl.opengl.GL11;
 final class LegacyPersonal {
     static final areahint.classic.xaero.ClassicXaero.Text MAP_TEXT = new areahint.classic.xaero.ClassicXaero.Text() {
         public int width(String text) { return LegacyClientEvents.font().getStringWidth(text); }
+        public int height() { return LegacyClientEvents.font().FONT_HEIGHT; }
         public String translate(String key) { return tr(key); }
         public void draw(String text,int x,int y,int color) { LegacyClientEvents.font().drawStringWithShadow(text,x,y,color); }
     };

@@ -80,6 +80,7 @@ def classicConfigModel = tasks.register('prepareClassicConfig', Sync) {
         filter { String line -> line.replace(', alternate = {"subtitleSize"}', '') }
     }
     from(new File(repo, 'src/main/java/areahint/util/ColorUtil.java')) { into 'areahint/util' }
+    from(new File(repo, 'src/main/java/areahint/xaero/MinimapLevels.java')) { into 'areahint/xaero' }
     from(new File(repo, 'src/main/java/areahint/vizedit/geometry/BoundaryTerrainCache.java')) {
         into 'areahint/vizedit/geometry'
         // Java 8 沿用主版水陆缓存和取样预算，只展开缓存条目的 record 声明。

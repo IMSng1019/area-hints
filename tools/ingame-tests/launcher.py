@@ -278,6 +278,10 @@ def prepare(target, args, game, requested, release, server_address=None, *, disp
     client_jar = classpath[-1]
     if not client_jar.is_file():
         raise FileNotFoundError(f"缺少客户端文件 {client_jar}")
+    if {"xaerominimap", "xaeroworldmap"} & set(installed):
+        # Forge 的模组类加载器不公开原版资源，直接从实际启动的客户端提取字形。
+        with ZipFile(client_jar) as archive:
+            (game / "ingame-test" / "map-test-ascii.png").write_bytes(archive.read("assets/minecraft/textures/font/ascii.png"))
     if "bluemap" in installed:
         from integrations import prepare_bluemap
         prepare_bluemap(game.parent / "server" if server_address else game, target.mc, client_jar)

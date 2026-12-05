@@ -23,7 +23,7 @@ Use Java 17 and keep package names under `areahint`. Follow the existing feature
 
 JUnit 5 is configured in `build.gradle`. Add tests under `src/test/java/areahint/`, mirroring the package under test, and name classes `*Test`. Prioritize unit tests for geometry, color validation, JSON conversion, permissions, and world-folder logic. For gameplay behavior, also verify manually with `runClient` or `runServer`, using `/areahint debug on`, `/areahint boundviz`, and `/areahint reload` where relevant.
 
-版本适配或游戏行为变更后，由代理按 [实机测试说明](tools/ingame-tests/README.md) 自行构建、启动目标 MC 与加载器，在隔离世界执行完整指令、功能和适用联动用例。用 `--case` 复现单项问题，记录实际覆盖的版本、未运行原因和 `report.json`。用户明确指定测试范围或要求跳过启动游戏时，按该次要求执行。
+按改动范围选择足以验证结果的测试。逻辑改动可用相关单测，版本适配可编译受影响的入口，画面或交互改动可在有代表性的版本上实机核对。需要自动化复现时，按[实机测试说明](tools/ingame-tests/README.md)用 `--case` 运行相关用例并记录结果。日常改动只做必要验证，用户指定测试范围时以该次要求为准。
 
 ## Commit & Pull Request Guidelines
 

@@ -728,8 +728,17 @@ public final class GuiActions {
             Reflect.set(mouse,((Number)Reflect.field(mouse,"dwheel")).intValue()+(int)(120*amount),"dwheel");
             return;
         }
-        try { Reflect.call(screen,SCROLL,x,y,0.0,amount); }
-        catch (NoSuchMethodException oldWidth) { Reflect.call(screen,SCROLL,x,y,amount); }
+        try {
+            Reflect.call(screen,SCROLL,x,y,0.0,amount);
+        } catch (NoSuchMethodException oldWidth) {
+            try {
+                Reflect.call(screen,SCROLL,x,y,amount);
+            } catch (NoSuchMethodException legacyInput) {
+                if (!"xaero.map.gui.GuiMap".equals(screen.getClass().getName())) throw legacyInput;
+                // LWJGL2 的 Xaero 在收到原生滚轮事件后以滚动档数和输入类型 0 调用此入口。
+                Reflect.call(screen, new String[]{"changeZoom"}, amount, 0);
+            }
+        }
     }
 
     private static void type(Object screen,int codepoint,boolean classic) throws Exception {

@@ -125,7 +125,7 @@ LuckPerms, BlueMap, Mod Menu, Xaero's Minimap, Xaero's World Map, and VulkanMod 
 
 Separate Java 8 Forge builds for **1.7.10, 1.8.9, 1.12.2, 1.14.4 and 1.16.5** provide area and dimension titles from the server's world folder. With the mod on both sides, use `/areahint easyadd` to create a domain, `/areahint editviz` to edit its polygon and properties, and `/areahint boundviz` to display boundaries in the world. While recording vertices in the world, tap the binding (X by default) to add the current position and hold it to return to the editor. These builds also display domain overlays on the matching Xaero Minimap and World Map releases.
 
-Xaero's World Map displays domain names when the polygon is large enough on screen. Hover over a domain to see its properties and description. The client settings `xaeroMinimapOverlayEnabled` and `xaeroWorldMapOverlayEnabled` control the two overlays independently.
+On both Xaero maps, zoom in to read local domain names and zoom out to read their parents' names. Each map chooses a label level for its own view. On the world map, hover over a domain to see its properties and description. The client settings `xaeroMinimapOverlayEnabled` and `xaeroWorldMapOverlayEnabled` control the two overlays independently.
 
 BlueMap 3.8 on Forge 1.14.4 and BlueMap 3.16 on Forge 1.16.5 display domain boundaries and altitude ranges. Markers update when a domain changes or the world files are reloaded. Check the Java requirement of the BlueMap release you install. [BlueMap 3.8](https://github.com/BlueMap-Minecraft/BlueMap/releases/tag/v3.8) · [BlueMap 3.16](https://github.com/BlueMap-Minecraft/BlueMap/releases/tag/v3.16)
 
@@ -846,8 +846,8 @@ Shared feature packages cover creation and geometry editing, subtitles, descript
 | LuckPerms | `areahint.command.*` permission nodes, with vanilla and area-rule fallbacks |
 | BlueMap | Server-side area markers and color updates |
 | Mod Menu | Client configuration screen |
-| Xaero's Minimap | Area overlays on the minimap |
-| Xaero's World Map | Area overlays and map interaction |
+| Xaero's Minimap | Draws domain boundaries and fills. Names follow zoom and available space, with one hierarchy level shown at a time. Level 0.5 dimension names stay hidden. |
+| Xaero's World Map | Uses the same name selection for the current map view and supports hovering over and interacting with domains. |
 | VulkanMod | Experimental Vulkan rendering mode |
 
 Xaero integrations check the installed interfaces instead of requiring an exact mod version. Compatible updates for the same Minecraft target can load; an absent mod or an incompatible initialization disables only that integration. Use the Xaero build matching both Minecraft and the mod loader. The table lists the build baselines; newer releases checked for compatibility are recorded in the [integration audit](docs/plans/2026-11-16-optional-integration-audit.md).

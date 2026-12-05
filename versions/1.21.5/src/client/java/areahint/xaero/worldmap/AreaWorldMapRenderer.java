@@ -6,6 +6,7 @@ import areahint.xaero.AreaOverlayColorResolver;
 import areahint.xaero.AreaOverlayFillResolver.FillTriangle;
 import areahint.xaero.AreaOverlayRepository.OverlayArea;
 import areahint.xaero.AreaOverlayRepository.Point;
+import areahint.xaero.MinimapLevels.Label;
 import areahint.xaero.OverlayRenderHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -45,6 +46,7 @@ final class AreaWorldMapRenderer extends MapElementRenderer<OverlayArea, AreaWor
         }
         context.mapScale = mapScale > 0.0D ? mapScale : 1.0D;
         context.coordinateScale = XaeroWorldMapBridge.getCurrentCoordinateScale();
+        context.beginLabels();
     }
 
     @Override
@@ -133,7 +135,7 @@ final class AreaWorldMapRenderer extends MapElementRenderer<OverlayArea, AreaWor
             int color = AreaOverlayColorResolver.resolve(area, System.currentTimeMillis());
             OverlayRenderHelper.drawTriangles(matrix, triangles, color, hovered ? 0.28F : 0.14F, 0.0F);
             OverlayRenderHelper.drawLines(matrix, lines, color, hovered ? 1.0F : 0.82F, 0.01F);
-            renderName(drawContext, textRenderer, area, coordinateScale, color);
+            renderName(drawContext, textRenderer, area, color);
         } finally {
             OverlayRenderHelper.endOverlay();
             matrices.pop();
@@ -156,14 +158,10 @@ final class AreaWorldMapRenderer extends MapElementRenderer<OverlayArea, AreaWor
         return true;
     }
 
-    private void renderName(DrawContext drawContext, TextRenderer textRenderer, OverlayArea area,
-                            double coordinateScale, int color) {
+    private void renderName(DrawContext drawContext, TextRenderer textRenderer, OverlayArea area, int color) {
         double mapScale = context.mapScale;
-        double screenWidth = (area.maxX() - area.minX()) / coordinateScale * mapScale;
-        double screenHeight = (area.maxZ() - area.minZ()) / coordinateScale * mapScale;
-        String name = area.displayName();
-        int textWidth = textRenderer.getWidth(name);
-        if (Math.max(screenWidth, screenHeight) < Math.max(36.0D, textWidth + 8.0D)) {
+        Label<OverlayArea> label = context.labelFor(area, textRenderer::getWidth, textRenderer.fontHeight);
+        if (label == null) {
             return;
         }
 
@@ -172,8 +170,9 @@ final class AreaWorldMapRenderer extends MapElementRenderer<OverlayArea, AreaWor
         try {
             float nameScale = (float) (OverlayRenderHelper.AREA_NAME_SCALE
                 / Math.max(0.0001D, mapScale));
+            matrices.translate(context.labelOffsetX(label), context.labelOffsetZ(label), 0.0D);
             matrices.scale(nameScale, nameScale, 1.0F);
-            drawContext.drawTextWithShadow(textRenderer, Text.literal(name), -textWidth / 2, -4, 0xFF000000 | color);
+            drawContext.drawTextWithShadow(textRenderer, Text.literal(label.text), 0, 0, 0xFF000000 | color);
         } finally {
             matrices.pop();
         }

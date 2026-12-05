@@ -40,7 +40,7 @@ def _classic(target):
 def exclusions(target):
     reasons = {}
     if target.mc in {"1.18", "1.18.1"} or (target.loader == "fabric" and target.mc == "1.21.2"):
-        for name in ("minimap", "worldmap", "interaction"):
+        for name in ("minimap", "minimap-levels", "worldmap", "worldmap-levels", "interaction"):
             reasons["integration.xaero." + name] = "该游戏版本使用独立坐标网格，没有可用的 Xaero 覆盖层接口"
     if _classic(target):
         reasons["integration.config-menu"] = "经典 Forge 使用模组自己的设置面板"
@@ -95,13 +95,7 @@ def _open_map(ctx):
     ctx.wait(lambda: ctx.state().get("screenClass") == "xaero.map.gui.GuiMap", "Xaero 应打开世界地图")
 
 
-def _xaero_pixels(ctx, minimap):
-    ctx.call("close")
-    # 玩家所在域名的填充会被挖空，观察整块主城须站在边界外面。
-    _teleport(ctx, -3.5, 16.5)
-    if not minimap:
-        _open_map(ctx)
-    original = _inspect(ctx, "overlay", minimap=minimap)
+def _overlay_frames(ctx, minimap):
     kind = "minimap" if minimap else "worldmap"
     def capture_cycle():
         captures = []
@@ -116,9 +110,19 @@ def _xaero_pixels(ctx, minimap):
                 return None
             captures.append(frame)
         return captures
+    return ctx.wait(capture_cycle, "等待连续四张可对照的 Xaero 地图画面")
 
+
+def _xaero_pixels(ctx, minimap):
+    ctx.call("close")
+    # 玩家所在域名的填充会被挖空，观察整块主城须站在边界外面。
+    _teleport(ctx, -3.5, 16.5)
+    if not minimap:
+        _open_map(ctx)
+    original = _inspect(ctx, "overlay", minimap=minimap)
+    kind = "minimap" if minimap else "worldmap"
     try:
-        captures = ctx.wait(capture_cycle, "等待连续四张可对照的 Xaero 地图画面")
+        captures = _overlay_frames(ctx, minimap)
         result = _inspect(ctx, "compare", minimap=minimap, frames=captures, rgb=0x16B9F2)
         if result["fillPixels"] < 8 or result["edgePixels"] < 2:
             raise AssertionError(f"{kind} 应按 IngameTown 的颜色画出填充和边界，得到 {result}，截图 {captures}")
@@ -126,6 +130,130 @@ def _xaero_pixels(ctx, minimap):
         _inspect(ctx, "overlay", minimap=minimap, enabled=original)
         if not minimap:
             ctx.call("close")
+
+
+def _level_domains(game, origin, widths):
+    from gameplay_checks import rectangle
+    assert any(row.get("displayName") == "IngameOverworld" and row.get("color") == "#FFFFFF"
+               for row in game.dimensions()), "缺少用于识别维度名称的主世界夹具"
+    colors = (0xF03028, 0x26E850, 0x3649FA)
+    parent = None
+    for level, (width, glyph, color) in enumerate(zip(widths, "WKZ", colors), 1):
+        # 三层域名在地图中心相接，各自保留独立可见的填充和两条边。
+        x = origin - width if level == 2 else origin
+        z = origin - width if level == 3 else origin
+        name = f"Zoom{origin}Level{level}"
+        game.add(rectangle(name, x, z, width, level=level, surfacename=glyph,
+                           color=f"#{color:06X}", **{"base-name": parent}))
+        assert game.area(name)["level"] == level
+        parent = name
+    return colors
+
+
+def _map_level_sample(ctx, minimap, colors, expected):
+    frames = _overlay_frames(ctx, minimap)
+    counts = [_inspect(ctx, "compare", minimap=minimap, frames=frames, rgb=color, glyph=glyph)
+              for color, glyph in zip(colors, "WKZ")]
+    levels = [i for i, r in enumerate(counts, 1) if r["glyphScore"] >= .90]
+    assert levels == [expected], f"预期等级 {expected} 的名字，实际 {levels}，字形与区域像素 {counts}，截图 {frames}"
+    assert all(r["fillPixels"] >= 2 and r["edgePixels"] >= 2 for r in counts), \
+        f"缩放后各级域名仍应有填充与轮廓，像素 {counts}，截图 {frames}"
+    # 维度名称 IngameOverworld 的首字母和颜色与三层域名不同，可单独识别。
+    dimension = _inspect(ctx, "compare", minimap=minimap, frames=frames, rgb=0xFFFFFF, glyph="I")
+    assert dimension["glyphScore"] < .90, f"地图显示了维度名称的白色字形，截图 {frames}"
+    return dict(level=expected, frames=frames, pixels=counts, dimensionGlyphScore=dimension["glyphScore"])
+
+
+def _xaero_levels(ctx):
+    from gameplay_checks import Game
+    game = Game(ctx)
+    game.close()
+    original = _inspect(ctx, "overlay", minimap=True)
+    start_zoom = _inspect(ctx, "minimap-zoom")
+
+    def advance(target):
+        current = _inspect(ctx, "minimap-zoom")
+        for _ in range(12):
+            if current == target:
+                return
+            current = _inspect(ctx, "minimap-zoom", step=1)
+        raise AssertionError(f"Xaero 没有到达目标缩放 {target}")
+
+    try:
+        zooms = {start_zoom}
+        for _ in range(12):
+            zoom = _inspect(ctx, "minimap-zoom", step=1)
+            if zoom in zooms:
+                break
+            zooms.add(zoom)
+        assert len(zooms) >= 3, f"Xaero 实际可用的倍率不足：{zooms}"
+        far, near = min(zooms), max(zooms)
+        middle = min(sorted(zooms - {far, near}), key=lambda zoom: abs(zoom - (near + far) / 2))
+        advance(far)
+        _ticks(ctx, 25)
+        far_width = _inspect(ctx, "minimap-world-width")
+        assert far_width > 8, f"Xaero 最远视野宽度异常：{far_width}"
+        widths = [round(far_width * ratio) for ratio in (.45, .25 * far / middle, .25 * far / near)]
+        colors = _level_domains(game, 1024, widths)
+        _teleport(ctx, 1022.5, 1022.5)
+        samples = []
+        for zoom, expected in zip((far, middle, near, far), (1, 2, 3, 1)):
+            advance(zoom)
+            _ticks(ctx, 25)
+            sample = _map_level_sample(ctx, True, colors, expected)
+            samples.append(dict(sample, zoom=zoom, world_width=_inspect(ctx, "minimap-world-width"), widths=widths))
+        return samples
+    finally:
+        advance(start_zoom)
+        _inspect(ctx, "overlay", minimap=True, enabled=original)
+
+
+def _worldmap_levels(ctx):
+    from gameplay_checks import Game
+    game = Game(ctx)
+    game.close()
+    _teleport(ctx, 4094.5, 4094.5)
+    _open_map(ctx)
+    original = _inspect(ctx, "overlay", minimap=False)
+    view = ctx.call("ui", action="viewport")
+    center = dict(x=view["width"] / 2, y=view["height"] / 2)
+    initial = _inspect(ctx, "worldmap-scale")
+    clicks = 0
+    try:
+        far_width = min(view["framebufferWidth"], view["framebufferHeight"]) / initial
+        widths = [max(4, round(far_width * ratio)) for ratio in (.45, .08, .035)]
+        # 经典 Forge 打开世界地图时会暂停单人服务器，回到 HUD 才能完成域名写入与同步。
+        if _classic(ctx.target):
+            game.close()
+        colors = _level_domains(game, 4096, widths)
+        if _classic(ctx.target):
+            _open_map(ctx)
+        samples = [_map_level_sample(ctx, False, colors, 1)]
+        scale = initial
+        while scale < initial * 7 and clicks < 20:
+            ctx.call("ui", action="scroll", amount=1, **center)
+            clicks += 1
+            _ticks(ctx, 8)
+            scale = _inspect(ctx, "worldmap-scale")
+        assert scale >= initial * 7, f"世界地图未按实际滚轮操作放大：{initial} → {scale}"
+        _ticks(ctx, 12)
+        samples.append(_map_level_sample(ctx, False, colors, 3))
+        hover = {}
+        if not _classic(ctx.target):
+            # 拉近后一级名称已隐藏，玩家仍应能把指针移到该多边形并命中它。
+            hidden = "Zoom4096Level1"
+            def hit_hidden_area():
+                hover.update(_inspect(ctx, "map-pointer", x=4100, z=4100, area=hidden, click=False))
+                return hover.get("hoveredArea") == hidden
+            ctx.wait(hit_hidden_area, "全屏地图应能悬停到已隐藏名称的一级域名")
+        world_widths = [far_width, far_width * initial / scale]
+        return dict(scales=[initial, scale], world_widths=world_widths, widths=widths, samples=samples, hover=hover)
+    finally:
+        for _ in range(clicks):
+            ctx.call("ui", action="scroll", amount=-1, **center)
+            _ticks(ctx, 2)
+        _inspect(ctx, "overlay", minimap=False, enabled=original)
+        ctx.call("close")
 
 
 def _xaero_interaction(ctx):
@@ -326,8 +454,12 @@ def definitions(target):
     return (
         Scenario("integration.xaero.minimap", "Xaero 小地图的域名填充与边界",
                  lambda ctx: _xaero_pixels(ctx, True), ("xaerominimap",)),
+        Scenario("integration.xaero.minimap-levels", "Xaero 小地图缩放时仅切换域名名称的等级",
+                 _xaero_levels, ("xaerominimap",)),
         Scenario("integration.xaero.worldmap", "Xaero 世界地图的域名填充与边界",
                  lambda ctx: _xaero_pixels(ctx, False), ("xaeroworldmap",)),
+        Scenario("integration.xaero.worldmap-levels", "Xaero 世界地图缩放时仅切换域名名称的等级",
+                 _worldmap_levels, ("xaeroworldmap",)),
         Scenario("integration.xaero.interaction", "从 Xaero 世界地图进入域名管理或编辑",
                  _xaero_interaction, ("xaeroworldmap",)),
         Scenario("integration.bluemap", "BlueMap 立体标记的创建、颜色更新和删除", _blue_map,

@@ -19,6 +19,8 @@ public final class ClassicAreasTest {
         Path game = Files.createTempDirectory("areas-hint-classic");
         try {
             if (Arrays.equals(args,new String[]{"--menus"})) { ClassicMenuTest.verify(game); return; }
+            verifyMobSettings(game);
+            verifyMobBoundaries(game);
             verify(game);
             ClassicCommandsTest.verify(game);
             ClassicServerParityTest.verify(game);
@@ -28,6 +30,26 @@ public final class ClassicAreasTest {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toArray(Path[]::new)) Files.delete(path);
             }
         }
+    }
+
+    private static void verifyMobSettings(Path game) throws IOException {
+        Path config = game.resolve("config");
+        Path file = game.resolve("areas-hint/server-config.json");
+        Files.createDirectories(file.getParent());
+        for (String value : Arrays.asList("null", "0", "-2", "2.5", "2147483648", "\"2\"", "true", "-1", "0.5", "2")) {
+            String contents = "{\"custom\":42,\"PreventMobSpawning\":" + value + "}";
+            Files.write(file, contents.getBytes(StandardCharsets.UTF_8));
+            ClassicServerSettings.load(config.toFile(), "survival");
+            String expected = "2".equals(value) || "0.5".equals(value) ? value : "-1";
+            com.google.gson.JsonObject saved = new com.google.gson.JsonParser().parse(
+                    new String(Files.readAllBytes(file), StandardCharsets.UTF_8)).getAsJsonObject();
+            equal(expected, saved.get("PreventMobSpawning").toString());
+            equal(42, saved.get("custom").getAsInt());
+            equal(expected, ClassicServerSettings.toJson().get("PreventMobSpawning").toString());
+        }
+        Files.write(file, "{}".getBytes(StandardCharsets.UTF_8));
+        ClassicServerSettings.load(config.toFile(), "survival");
+        equal(-1, ClassicServerSettings.toJson().get("PreventMobSpawning").getAsInt());
     }
 
     private static void verify(Path game) throws IOException {
@@ -74,6 +96,39 @@ public final class ClassicAreasTest {
         equal("恶堕之域", areas.title(ClassicAreas.dimension(-1), 0, 0, 0));
         equal("蛮荒大陆", ClassicAreas.open(game.resolve("config").toFile(), "另一个世界").title(WORLD, 0, 5, 0));
         ClassicEditorTest.verify(areas, WORLD);
+    }
+
+    private static void verifyMobBoundaries(Path game) throws IOException {
+        ClassicAreas areas = ClassicAreas.open(game.resolve("config").toFile(), "怪物边界");
+        String triangle = "{\"name\":\"坡\",\"level\":1,\"altitude\":{\"min\":5,\"max\":8},"
+                + "\"vertices\":[{\"x\":0,\"z\":0},{\"x\":4,\"z\":0},{\"x\":0,\"z\":4}]}";
+        areas.add(WORLD, triangle);
+        areas.add(WORLD, "{\"name\":\"廊\",\"level\":2,\"base-name\":\"坡\","
+                + "\"vertices\":[{\"x\":12,\"z\":0},{\"x\":12.1,\"z\":0},{\"x\":12.1,\"z\":4},{\"x\":12,\"z\":4}]}");
+        areas.add(WORLD, "{\"name\":\"台\",\"level\":3,\"base-name\":\"廊\","
+                + "\"vertices\":[{\"x\":20,\"z\":0},{\"x\":24,\"z\":0},{\"x\":20,\"z\":4}]}");
+        equal(false, areas.blocksMobSpawn(WORLD, -1, 1, 6, 1));
+        equal(true, areas.blocksMobSpawn(WORLD, 1, 1, 5, 1));
+        equal(true, areas.blocksMobSpawn(WORLD, 1, 3, 8, 1));
+        equal(false, areas.blocksMobSpawn(WORLD, 1, 3, 6, 3));
+        equal(false, areas.blocksMobSpawn(WORLD, 2, 1, 6, 1));
+        equal(true, areas.blocksMobSpawn(WORLD, 2, 12.05, 6, 1));
+        equal(true, areas.blocksMobSpawn(WORLD, 2, 21, 6, 1));
+        equal(false, areas.blocksMobSpawn(WORLD, 3, 12.05, 6, 1));
+        equal(false, areas.blocksMobSpawn("minecraft:the_nether", 2, 1, 6, 1));
+        equal(false, areas.blocksMobSpawn("forge:dimension_17", 2, 1, 6, 1));
+        equal(true, areas.blocksMobSpawn("forge:dimension_17", 0.5, 200, 6, 400));
+        equal(false, areas.blocksMobEntry(WORLD, 0.5, -40, 70, 0, 40, 70, 0));
+        // 同一步位移可越过狭窄域名，斜向且只在高度范围外掠过则放行。
+        equal(true, areas.blocksMobEntry(WORLD, 2, 11, 6, 1, 13, 6, 1));
+        equal(true, areas.blocksMobEntry(WORLD, 2, -40, 6, 1, 40, 6, 1));
+        equal(false, areas.blocksMobEntry(WORLD, 3, 11, 6, 1, 13, 6, 1));
+        equal(true, areas.blocksMobEntry(WORLD, 1, 1, 4, 1, 1, 9, 1));
+        equal(false, areas.blocksMobEntry(WORLD, 1, 0, 0, 1, 10, 10, 1));
+        equal(true, areas.blocksMobEntry(WORLD, 1, 5, 6, 1, 3, 6, 1));
+        equal(false, areas.blocksMobEntry(WORLD, 1, 1, 6, 1, -1, 6, 1));
+        // 离开所在域名的同一步也不能进入另一个达标域名。
+        equal(true, areas.blocksMobEntry(WORLD, 1, 1, 6, 1, 12.05, 6, 1));
     }
 
     private interface Operation { void run() throws IOException; }

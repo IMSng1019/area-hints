@@ -7,7 +7,10 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.command.ICommandSender;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.world.World;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -80,6 +83,42 @@ final class LegacyServer {
         areas = null;
         server = null;
         lastTitles.clear();
+    }
+
+    boolean blocksMobSpawn(World world, Entity mob, double x, double y, double z) {
+        double minLevel = ClassicServerSettings.getPreventMobSpawning();
+        return minLevel >= 0.5 && !world.isRemote && areas != null && mob instanceof EntityLivingBase
+                && mob.isCreatureType(LegacyForge.MONSTERS, false)
+                && areas.blocksMobSpawn(LegacyForge.dimension(world), minLevel, x, y, z);
+    }
+
+    boolean blocksMobJoin(World world, Entity mob) {
+        // 读档先把实体加入所属区块；新生成的实体通过加入世界事件后才会设置此标志。
+        if (mob.addedToChunk || !blocksMobSpawn(world, mob, mob.posX, mob.posY, mob.posZ)) return false;
+        // 旧 FML 会忽略强制生成实体的取消结果，须让这类新怪物也失效。
+        if (mob.forceSpawn) mob.setDead();
+        return true;
+    }
+
+    void finishMobMovement(World world) {
+        double minLevel = ClassicServerSettings.getPreventMobSpawning();
+        if (world.isRemote || minLevel < 1 || areas == null) return;
+        String dimension = LegacyForge.dimension(world);
+        if (!areas.hasMobBoundaries(dimension, minLevel)) return;
+        // 原版在实体更新前记录本刻坐标；在区块跟踪同步前复核其实际位移。
+        for (Object item : world.loadedEntityList) {
+            Entity mob = (Entity) item;
+            if (mob.ticksExisted > 0 && !mob.isDead && mob instanceof EntityLivingBase
+                    && mob.isCreatureType(LegacyForge.MONSTERS, false)
+                    && areas.blocksMobEntry(dimension, minLevel, mob.lastTickPosX, mob.lastTickPosY, mob.lastTickPosZ,
+                            mob.posX, mob.posY, mob.posZ)) {
+                mob.setPosition(mob.lastTickPosX, mob.lastTickPosY, mob.lastTickPosZ);
+                mob.motionX = mob.motionY = mob.motionZ = 0;
+                mob.velocityChanged = true;
+                // 只修正跨区块登记，false 会跳过实体本身的更新。
+                world.updateEntityWithOptionalForce(mob, false);
+            }
+        }
     }
 
     void logout(EntityPlayerMP player) {

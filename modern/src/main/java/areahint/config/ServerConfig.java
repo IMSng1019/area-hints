@@ -32,6 +32,8 @@ public final class ServerConfig {
     private static final Option<Boolean> SUBMIT_APPROVAL = booleanOption("submit_approval", true);
     private static final Option<Boolean> SUBMIT_URBAN_AREA = booleanOption("submit_urban_area", false);
     private static final Option<Boolean> FORCE_USE_AREAHINT = booleanOption("force_use_areahint", false);
+    private static final Option<Number> PREVENT_MOB_SPAWNING = register(new Option<>(
+            "PreventMobSpawning", () -> -1, ServerConfig::isValidMobLevel, JsonElement::getAsNumber, JsonPrimitive::new));
     private static final Option<GameType> DEFAULT_GAMEMODE = register(new Option<>(
             "default_gamemode", ServerConfig::serverDefaultGamemode, ServerConfig::isValidGamemode,
             // 1.21.5 将按名称查找改名为 byId；asString 在各版本均返回相同的配置与协议标识。
@@ -44,7 +46,10 @@ public final class ServerConfig {
     private ServerConfig() { }
 
     public static void load() {
-        Path file = FileManager.getConfigFile("server-config.json");
+        load(FileManager.getConfigFile("server-config.json"));
+    }
+
+    static void load(Path file) {
         JsonObject loaded = new JsonObject();
         boolean changed = false;
         boolean mayWrite = true;
@@ -104,6 +109,23 @@ public final class ServerConfig {
 
     public static boolean isForceUseAreahint() {
         return FORCE_USE_AREAHINT.read(current);
+    }
+
+    public static double getPreventMobSpawning() {
+        return PREVENT_MOB_SPAWNING.read(current).doubleValue();
+    }
+
+    // 维度域名使用 0.5，普通域名使用正整数；按原始数值校验，避免截断小数或溢出。
+    private static boolean isValidMobLevel(JsonElement value) {
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) return false;
+        try {
+            java.math.BigDecimal level = value.getAsBigDecimal();
+            if (level.compareTo(java.math.BigDecimal.valueOf(0.5)) == 0) return true;
+            int integer = level.intValueExact();
+            return integer == -1 || integer >= 1;
+        } catch (ArithmeticException | NumberFormatException invalid) {
+            return false;
+        }
     }
 
     public static GameType getDefaultGamemode() {

@@ -553,7 +553,8 @@ The server reads the global `areas-hint/server-config.json` from its game direct
   "submit_approval": true,
   "submit_urban_area": false,
   "force_use_areahint": false,
-  "default_gamemode": "survival"
+  "default_gamemode": "survival",
+  "PreventMobSpawning": -1
 }
 ```
 
@@ -563,6 +564,7 @@ The server reads the global `areas-hint/server-config.json` from its game direct
 | `submit_urban_area` | `false` | Independently enables urbanization requests and their command / panel entry |
 | `force_use_areahint` | `false` | Checks the client mod during login and enables server-enforced area game modes |
 | `default_gamemode` | The server's default mode | Used outside all areas or when the selected area has no valid game mode |
+| `PreventMobSpawning` | `-1` (off) | Prevents hostile mobs from spawning in or entering areas at the specified numeric level and deeper. For example, `2` protects levels 2, 3, and higher numbers within their altitude limits. Use `0.5` to cover entire dimensions. |
 
 The example uses `survival`, but the initial `default_gamemode` comes from the server's own default mode (`gamemode` in `server.properties` on a dedicated server). Existing valid values are preserved. Missing fields and invalid values are repaired automatically. A damaged JSON file is backed up as `server-config.invalid-*.json.bak` before defaults are generated.
 

@@ -131,6 +131,7 @@ public class ServerNetworking {
             sendAreaDataToClient(player, dimensionName);
         }
 
+        areahint.mob.MobAreaProtection.reloadDimension(dimensionName);
         BlueMapCompat.requestDimensionSync(dimensionName);
     }
     

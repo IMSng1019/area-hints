@@ -214,7 +214,8 @@
   "submit_approval": true,
   "submit_urban_area": false,
   "force_use_areahint": false,
-  "default_gamemode": "survival"
+  "default_gamemode": "survival",
+  "PreventMobSpawning": -1
 }
 ```
 
@@ -225,6 +226,8 @@
 加入未安装域名模组的服务器时，客户端可以用 `/areahint easyadd`、`/areahint add` 或 `/areahint editviz` 创建和编辑个人域名。数据按服务器地址、端口和玩家账号保存到本机，只有本人可见，重进同服后可以继续使用。
 
 `submit_urban_area` 默认 `false`。设为 `true` 后显示 `/areahint applyurbanarea` 和对应可视化入口。私有单人世界中的城市化直接生效。在多人世界，普通玩家的城市化申请需要审批，等级至少为 2 的 OP 可以直接修改。
+
+`PreventMobSpawning` 默认为 `-1`（关闭）。填 `2` 会阻止敌对怪物在二级、三级及以后域名的轮廓和高度范围内生成或从外部进入。填 `1` 保护所有普通域名，填 `0.5` 保护所有维度。启用前已经在域内的怪物可以离开。
 
 `default_gamemode` 的示例值为 `survival`，实际补齐或修复时采用服务器默认游戏模式（专用服务端来自 `server.properties` 的 `gamemode`）。已保存的合法值会继续使用；如需重新采用服务器默认值，可删除此项后重启。
 

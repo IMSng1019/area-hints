@@ -288,10 +288,19 @@ public class AreaData {
      * 预计算AABB边界和中心点缓存
      */
     public void computeCache() {
-        if (secondVertices != null && secondVertices.size() == 4) {
+        computeCache(secondVertices != null && secondVertices.size() == 4 ? secondVertices : null);
+    }
+
+    // 服务端保护索引使用一级顶点的实际边界，兼容二级顶点缺失或过时的域名文件。
+    public void computePolygonCache() {
+        computeCache(vertices);
+    }
+
+    private void computeCache(List<Vertex> boundsVertices) {
+        if (boundsVertices != null && !boundsVertices.isEmpty()) {
             cachedMinX = Double.MAX_VALUE; cachedMaxX = -Double.MAX_VALUE;
             cachedMinZ = Double.MAX_VALUE; cachedMaxZ = -Double.MAX_VALUE;
-            for (Vertex v : secondVertices) {
+            for (Vertex v : boundsVertices) {
                 cachedMinX = Math.min(cachedMinX, v.getX());
                 cachedMaxX = Math.max(cachedMaxX, v.getX());
                 cachedMinZ = Math.min(cachedMinZ, v.getZ());

@@ -44,6 +44,10 @@ def adapt(source, name, server):
             source = source.replace(".withUnderline(true)", ".withFormatting(Formatting.UNDERLINE)")
         source = source.replace("player.changeGameMode(", "player.setGameMode(")
         source = source.replace("(ServerWorld) player.getWorld()", "player.getServerWorld()")
+        if name == "MobProtectionHooks.java":
+            source = source.replace("entity.getWorld()", "entity.getEntityWorld()")
+        if name == "ServerMobSpawnMixin.java":
+            source = source.replace('"spawnNewEntityAndPassengers"', '"shouldCreateNewEntityWithPassenger"')
         source = source.replace("player.getYaw()", "player.yaw").replace("player.getPitch()", "player.pitch")
         # 1.16 的世界从 Y=0 开始，最大建筑高度由维度通过 BlockView 提供。
         source = source.replace("world.getBottomY()", "0").replace("world.getTopY()", "world.getHeight()")

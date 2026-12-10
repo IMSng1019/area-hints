@@ -3,7 +3,11 @@
 	"package": "areahint.mixin",
 	"compatibilityLevel": "JAVA_17",
 	"mixins": [
-		"ExampleMixin"
+		"ExampleMixin",
+		"ServerMobSpawnMixin",
+		"NaturalMobSpawnMixin",
+		"WorldGenMobSpawnMixin",
+		"MobMovementMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

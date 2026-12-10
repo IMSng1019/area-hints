@@ -1,8 +1,11 @@
 package areahint.classic;
 
+import areahint.classic.ClassicPenPath.Vertex;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.util.ArrayList;
+import java.util.List;
 
 /** 兼容旧版 Gson 的只读几何数据，加载时缓存边界和顶点平均中心。 */
 final class ClassicArea {
@@ -12,8 +15,7 @@ final class ClassicArea {
     final String subtitle;
     final String parent;
     final int level;
-    private final double[] xs;
-    private final double[] zs;
+    private final List<Vertex> vertices;
     private final double bottom;
     private final double top;
     private double west = Double.POSITIVE_INFINITY, east = Double.NEGATIVE_INFINITY;
@@ -38,14 +40,12 @@ final class ClassicArea {
 
         JsonArray polygon = data.getAsJsonArray("vertices");
         if (polygon.size() < 3) throw new IllegalArgumentException("vertices");
-        xs = new double[polygon.size()];
-        zs = new double[polygon.size()];
+        vertices = new ArrayList<>(polygon.size());
         for (int i = 0; i < polygon.size(); i++) {
             JsonObject vertex = polygon.get(i).getAsJsonObject();
             double x = number(vertex, "x");
             double z = number(vertex, "z");
-            xs[i] = x;
-            zs[i] = z;
+            vertices.add(new Vertex(x, z));
             centerX += x;
             centerZ += z;
             west = Math.min(west, x);
@@ -102,11 +102,27 @@ final class ClassicArea {
         if (y < bottom || y > top || x < west || x > east || z < north || z > south) return false;
         // 与客户端 RayCasting 相同，水平射线只计算右侧交点，水平边跳过。
         boolean inside = false;
-        for (int i = 0, j = zs.length - 1; i < zs.length; j = i++) {
-            if ((zs[i] > z) != (zs[j] > z)
-                    && x < xs[j] + (z - zs[j]) * (xs[i] - xs[j]) / (zs[i] - zs[j])) inside = !inside;
+        for (int i = 0, j = vertices.size() - 1; i < vertices.size(); j = i++) {
+            Vertex a = vertices.get(j);
+            Vertex b = vertices.get(i);
+            if ((b.z > z) != (a.z > z)
+                    && x < a.x + (z - a.z) * (b.x - a.x) / (b.z - a.z)) inside = !inside;
         }
         return inside;
+    }
+
+    boolean coversSpawn(double x, double y, double z) {
+        return overlapsBounds(x, z, x, z)
+                && PolygonPrism.contains(vertices, bottom, top, x, y, z);
+    }
+
+    boolean intersectsMovement(double fromX, double fromY, double fromZ, double toX, double toY, double toZ) {
+        return overlapsBounds(Math.min(fromX, toX), Math.min(fromZ, toZ), Math.max(fromX, toX), Math.max(fromZ, toZ))
+                && PolygonPrism.intersects(vertices, bottom, top, fromX, fromY, fromZ, toX, toY, toZ);
+    }
+
+    boolean overlapsBounds(double minX, double minZ, double maxX, double maxZ) {
+        return maxX >= west && minX <= east && maxZ >= north && minZ <= south;
     }
 
     double distanceSquared(double x, double z) {

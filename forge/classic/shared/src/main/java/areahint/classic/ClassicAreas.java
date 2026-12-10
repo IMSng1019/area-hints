@@ -17,8 +17,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -398,6 +400,35 @@ public final class ClassicAreas {
         return area == null ? null : ClassicArea.string(current.records.get(area.name), "gamemode");
     }
 
+    public synchronized boolean blocksMobSpawn(String dimension, double minLevel, double x, double y, double z) {
+        if (minLevel == 0.5) return true;
+        Dimension current = dimensions.get(dimension);
+        if (minLevel < 1 || current == null) return false;
+        for (ClassicArea area : current.mobCandidates(x, z, x, z)) {
+            if (area.level >= minLevel && area.coversSpawn(x, y, z)) return true;
+        }
+        return false;
+    }
+
+    public synchronized boolean hasMobBoundaries(String dimension, double minLevel) {
+        Dimension current = dimensions.get(dimension);
+        return minLevel >= 1 && current != null && current.highestLevel >= minLevel;
+    }
+
+    public synchronized boolean blocksMobEntry(String dimension, double minLevel, double fromX, double fromY, double fromZ,
+                                               double toX, double toY, double toZ) {
+        Dimension current = dimensions.get(dimension);
+        if (minLevel < 1 || current == null || (fromX == toX && fromY == toY && fromZ == toZ)) return false;
+        for (ClassicArea area : current.mobCandidates(fromX, fromZ, toX, toZ)) {
+            // 起点所在的域名允许离开，同一步穿入其他达标域名仍须拦截。
+            if (area.level >= minLevel && area.intersectsMovement(fromX, fromY, fromZ, toX, toY, toZ)
+                    && !area.coversSpawn(fromX, fromY, fromZ)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public synchronized String dimensionName(String id) {
         JsonObject info = dimensionInfo.get(id);
         return info == null ? id : ClassicArea.string(info, "displayName");
@@ -541,9 +572,14 @@ public final class ClassicAreas {
     static final class Dimension {
         final Path file;
         final String snapshot;
+        final int highestLevel;
         final List<ClassicArea> roots = new ArrayList<>();
         final Map<String, List<ClassicArea>> children = new HashMap<>();
         final Map<String, ClassicArea> byName = new HashMap<>();
+        // 仅保存近期活动区块的候选，超大域名的占用不随覆盖的区块数膨胀。
+        private final Map<Long, List<ClassicArea>> mobChunks = new LinkedHashMap<Long, List<ClassicArea>>(32, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<Long, List<ClassicArea>> eldest) { return size() > 256; }
+        };
         final Map<String, JsonObject> records = new java.util.LinkedHashMap<>();
         final List<String> names;
 
@@ -551,9 +587,11 @@ public final class ClassicAreas {
             this.file = file;
             this.snapshot = entries.toString();
             LinkedHashSet<String> displayNames = new LinkedHashSet<>();
+            int highest = 0;
             for (JsonElement item : entries) {
                 try {
                     ClassicArea area = new ClassicArea(item.getAsJsonObject());
+                    highest = Math.max(highest, area.level);
                     if (byName.put(area.name, area) != null) throw new IllegalArgumentException("duplicate: " + area.name);
                     records.put(area.name, item.getAsJsonObject());
                     displayNames.add(area.displayName);
@@ -564,6 +602,26 @@ public final class ClassicAreas {
                 }
             }
             names = Collections.unmodifiableList(new ArrayList<>(displayNames));
+            highestLevel = highest;
+        }
+
+        Collection<ClassicArea> mobCandidates(double fromX, double fromZ, double toX, double toZ) {
+            int chunkX = (int) Math.floor(fromX / 16);
+            int chunkZ = (int) Math.floor(fromZ / 16);
+            // 留一格余量覆盖常见跨区块步幅，长距离位移走全体候选以保留完整路径。
+            double minX = chunkX * 16.0 - 1, minZ = chunkZ * 16.0 - 1;
+            double maxX = minX + 18, maxZ = minZ + 18;
+            if (toX < minX || toX > maxX || toZ < minZ || toZ > maxZ) return byName.values();
+            long key = ((long) chunkX << 32) | (chunkZ & 0xffffffffL);
+            List<ClassicArea> nearby = mobChunks.get(key);
+            if (nearby == null) {
+                nearby = new ArrayList<>();
+                for (ClassicArea area : byName.values()) {
+                    if (area.overlapsBounds(minX, minZ, maxX, maxZ)) nearby.add(area);
+                }
+                mobChunks.put(key, nearby);
+            }
+            return nearby;
         }
 
         ClassicArea find(double x, double y, double z) {

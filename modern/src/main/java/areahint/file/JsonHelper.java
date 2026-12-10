@@ -100,7 +100,14 @@ public class JsonHelper {
                 
             // 反序列化second-vertices
             if (jsonObject.has("second-vertices")) {
-                    JsonArray secondVerticesArray = jsonObject.getAsJsonArray("second-vertices");
+                JsonArray secondVerticesArray = jsonObject.getAsJsonArray("second-vertices");
+                // 旧格式只在二级顶点中用 y 表示 Z 轴，读取时保留显式 z 的优先级。
+                for (JsonElement element : secondVerticesArray) {
+                    if (element.isJsonObject()) {
+                        JsonObject vertex = element.getAsJsonObject();
+                        if (!vertex.has("z") && vertex.has("y")) vertex.add("z", vertex.get("y"));
+                    }
+                }
                 List<Vertex> secondVertices = context.deserialize(secondVerticesArray, new TypeToken<List<Vertex>>(){}.getType());
                 areaData.setSecondVertices(secondVertices);
             }

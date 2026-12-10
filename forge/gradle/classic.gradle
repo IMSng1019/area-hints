@@ -75,6 +75,12 @@ def classicConfigModel = tasks.register('prepareClassicConfig', Sync) {
         into 'areahint/classic'
         filter(project.classicGeometrySource)
     }
+    // 复用主版的闭合多边形和高度裁剪，五个旧版只适配缓存顶点的类型。
+    from(new File(repo, 'src/main/java/areahint/geometry/PolygonPrism.java')) {
+        into 'areahint/classic'
+        filter { String line -> line.replace('package areahint.geometry;', 'package areahint.classic;')
+                .replace('import areahint.data.AreaData.Vertex;', 'import areahint.classic.ClassicPenPath.Vertex;') }
+    }
     from(new File(repo, 'src/main/java/areahint/data/ConfigData.java')) {
         into 'areahint/data'
         filter { String line -> line.replace(', alternate = {"subtitleSize"}', '') }

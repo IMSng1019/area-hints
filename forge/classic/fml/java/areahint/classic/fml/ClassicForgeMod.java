@@ -12,14 +12,22 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.command.CommandSource;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityClassification;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.ServerPlayerEntity;
 import net.minecraft.network.play.server.STitlePacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.text.StringTextComponent;
 import net.minecraft.util.text.TranslationTextComponent;
+import net.minecraft.world.World;
+import net.minecraft.world.server.ServerWorld;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
+import net.minecraftforge.event.entity.living.LivingSpawnEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.server.FMLServerStartingEvent;
@@ -43,7 +51,7 @@ public final class ClassicForgeMod {
     private static final Logger LOGGER = LogManager.getLogger("areas_hint");
     private static final String DISABLED_TAG = "areas_hint.disabled";
     private final Map<UUID, String> lastTitle = new HashMap<>();
-    private ClassicAreas areas;
+    private static volatile ClassicAreas areas;
     private ClassicAreaLog activity;
     private final EditorChannel editor = new EditorChannel(this);
     private final GameActions game = new GameActions();
@@ -86,6 +94,57 @@ public final class ClassicForgeMod {
 
     @SubscribeEvent
     public void changeDimension(PlayerEvent.PlayerChangedDimensionEvent event) { registerDimension(event); }
+
+    private static boolean blocksMobSpawn(World world, Entity mob, double x, double y, double z) {
+        double minLevel = ClassicServerSettings.getPreventMobSpawning();
+        ClassicAreas current = areas;
+        return minLevel >= 0.5 && current != null && world instanceof ServerWorld && mob instanceof LivingEntity
+                && mob.getClassification(false) == EntityClassification.MONSTER
+                && current.blocksMobSpawn(ClassicPlatform.dimension((ServerWorld) world), minLevel, x, y, z);
+    }
+
+    /** 新区块的结构生物会直接写入原型区块，须在序列化之前检查其实际出生点。 */
+    public static boolean blocksWorldGenSpawn(Entity mob) {
+        return blocksMobSpawn(mob.getEntityWorld(), mob, ClassicPlatform.x(mob), ClassicPlatform.y(mob), ClassicPlatform.z(mob));
+    }
+
+    @SubscribeEvent
+    public void checkSpawn(LivingSpawnEvent.CheckSpawn event) {
+        LivingEntity mob = event.getEntityLiving();
+        if (blocksMobSpawn(mob.getEntityWorld(), mob, event.getX(), event.getY(), event.getZ())) {
+            event.setResult(Event.Result.DENY);
+        }
+    }
+
+    @SubscribeEvent
+    public void joinWorld(EntityJoinWorldEvent event) {
+        Entity mob = event.getEntity();
+        // 区块读档先设置 addedToChunk，新加入世界的实体在事件成功后才进入区块。
+        if (!mob.addedToChunk && blocksMobSpawn(event.getWorld(), mob,
+                ClassicPlatform.x(mob), ClassicPlatform.y(mob), ClassicPlatform.z(mob))) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public void finishWorldTick(TickEvent.WorldTickEvent event) {
+        double minLevel = ClassicServerSettings.getPreventMobSpawning();
+        if (event.phase != TickEvent.Phase.END || minLevel < 1 || areas == null || !(event.world instanceof ServerWorld)) return;
+        ServerWorld world = (ServerWorld) event.world;
+        String dimension = ClassicPlatform.dimension(world);
+        if (!areas.hasMobBoundaries(dimension, minLevel)) return;
+        // 检查怪物这一刻的实际位移，碰撞修正后即使一步越过狭窄域名也会回到原位。
+        world.getEntities().forEach(mob -> {
+            if (mob.ticksExisted > 0 && mob instanceof LivingEntity && mob.isAlive()
+                    && mob.getClassification(false) == EntityClassification.MONSTER
+                    && areas.blocksMobEntry(dimension, minLevel, mob.lastTickPosX, mob.lastTickPosY, mob.lastTickPosZ,
+                            ClassicPlatform.x(mob), ClassicPlatform.y(mob), ClassicPlatform.z(mob))) {
+                mob.setPositionAndUpdate(mob.lastTickPosX, mob.lastTickPosY, mob.lastTickPosZ);
+                mob.setMotion(0, 0, 0);
+                mob.velocityChanged = true;
+            }
+        });
+    }
 
     private void registerDimension(PlayerEvent event) {
         if (areas == null || !(event.getPlayer() instanceof ServerPlayerEntity)) return;

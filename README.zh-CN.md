@@ -829,7 +829,8 @@ LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名
   "submit_approval": true,
   "submit_urban_area": false,
   "force_use_areahint": false,
-  "default_gamemode": "survival"
+  "default_gamemode": "survival",
+  "PreventMobSpawning": -1
 }
 ```
 
@@ -839,6 +840,7 @@ LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名
 | `submit_urban_area` | `false` | 独立启用城市化申请，关闭时隐藏命令和可视化入口 |
 | `force_use_areahint` | `false` | 登录前校验客户端模组，并启用服务端域名游戏模式控制 |
 | `default_gamemode` | 服务器默认模式 | 域名未指定合法模式或玩家离开所有域名时使用 |
+| `PreventMobSpawning` | `-1`（关闭） | 阻止敌对怪物在指定等级及更深层域名内生成或从外部进入。填 `2` 保护二级、三级及以后的域名，按各域名的轮廓和高度生效。填 `0.5` 保护整个维度。 |
 
 示例中的 `survival` 不是固定的补齐值：服务端会从自己的默认模式初始化 `default_gamemode`，专用服务器对应 `server.properties` 的 `gamemode`。已有合法值会保留。缺失字段或非法值会自动补齐 / 修复；损坏的 JSON 会先备份为 `server-config.invalid-*.json.bak`，再生成默认配置。
 

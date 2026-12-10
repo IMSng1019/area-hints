@@ -1,6 +1,7 @@
 package areahint.classic.fml;
 
 import areahint.classic.ClassicAreas;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.ServerPlayerEntity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.event.RegisterCommandsEvent;
@@ -42,9 +43,9 @@ public final class ClassicPlatform {
         return areas.hint(dimension, player.getPosX(), player.getPosY(), player.getPosZ());
     }
 
-    static double x(ServerPlayerEntity p) { return p.getPosX(); }
-    static double y(ServerPlayerEntity p) { return p.getPosY(); }
-    static double z(ServerPlayerEntity p) { return p.getPosZ(); }
+    static double x(Entity entity) { return entity.getPosX(); }
+    static double y(Entity entity) { return entity.getPosY(); }
+    static double z(Entity entity) { return entity.getPosZ(); }
     static java.io.File root(MinecraftServer server) {
         return server.func_240776_a_(net.minecraft.world.storage.FolderName.DOT).normalize().toFile();
     }

@@ -13,6 +13,11 @@ import cpw.mods.fml.common.FMLCommonHandler;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommand;
 import net.minecraft.command.ICommandSender;
+import net.minecraft.entity.EnumCreatureType;
+import net.minecraft.world.World;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
+import net.minecraftforge.event.entity.living.LivingSpawnEvent;
+import cpw.mods.fml.common.eventhandler.Event.Result;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentText;
@@ -23,6 +28,7 @@ import net.minecraft.util.ChatComponentTranslation;
         guiFactory = "areahint.classic.LegacyConfigFactory",
     acceptedMinecraftVersions = "[1.7.10]", acceptableRemoteVersions = "*")
 public final class LegacyForge {
+    static final EnumCreatureType MONSTERS = EnumCreatureType.monster;
     private final LegacyServer state = new LegacyServer(false);
     private File configDir;
 
@@ -79,6 +85,27 @@ public final class LegacyForge {
     @SubscribeEvent
     public void serverTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) ClassicIntegrations.tick();
+    }
+
+    static String dimension(World world) {
+        return ClassicAreas.dimension(world.provider.dimensionId);
+    }
+
+    @SubscribeEvent
+    public void checkSpawn(LivingSpawnEvent.CheckSpawn event) {
+        if (state.blocksMobSpawn(event.world, event.entityLiving, event.x, event.y, event.z)) {
+            event.setResult(Result.DENY);
+        }
+    }
+
+    @SubscribeEvent
+    public void joinWorld(EntityJoinWorldEvent event) {
+        if (state.blocksMobJoin(event.world, event.entity)) event.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public void finishWorldTick(TickEvent.WorldTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) state.finishMobMovement(event.world);
     }
 
     @SubscribeEvent

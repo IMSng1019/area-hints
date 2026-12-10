@@ -197,6 +197,7 @@ public class Areashint implements ModInitializer {
 		// 初始化世界文件夹管理器
 		areahint.world.WorldFolderManager.initializeServerWorld(minecraftServer);
 		areahint.config.ServerConfig.load();
+		areahint.mob.MobAreaProtection.start();
 		areahint.approval.ApprovalManager.initialize(minecraftServer);
 
 		// 世界文件夹就绪后重新加载维度域名（init时世界路径尚未初始化）
@@ -211,6 +212,7 @@ public class Areashint implements ModInitializer {
 	 * @param minecraftServer 服务器实例
 	 */
 	private void onServerStopped(MinecraftServer minecraftServer) {
+		areahint.mob.MobAreaProtection.clear();
 		BlueMapCompat.onServerStopped();
 		areahint.approval.ApprovalManager.reset();
 		server = null;

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Predicate;
 
 // 域名加载时构建只读包围盒树；发布后不修改所含域名，数据变化时由调用方整体重建索引。
 public final class AreaSpatialIndex {
@@ -70,6 +71,30 @@ public final class AreaSpatialIndex {
             // 只保留缓冲容量，不让长寿命检测线程继续引用已经卸载的域名快照。
             candidates.clear();
         }
+    }
+
+    // 点或移动线段的包围盒只访问相交叶片，精确命中后直接结束，无需分配或排序候选列表。
+    public boolean anyInBounds(double minX, double minZ, double maxX, double maxZ, Predicate<AreaData> matches) {
+        if (anyInBounds(root, minX, minZ, maxX, maxZ, matches)) return true;
+        for (Entry entry : fallbackEntries) {
+            if (matches.test(entry.area)) return true;
+        }
+        return false;
+    }
+
+    private boolean anyInBounds(Node node, double minX, double minZ, double maxX, double maxZ,
+                                Predicate<AreaData> matches) {
+        if (node == null || node.maxX < minX || node.minX > maxX || node.maxZ < minZ || node.minZ > maxZ) return false;
+        if (node.left != null) {
+            return anyInBounds(node.left, minX, minZ, maxX, maxZ, matches)
+                    || anyInBounds(node.right, minX, minZ, maxX, maxZ, matches);
+        }
+        for (int i = node.start; i < node.end; i++) {
+            Entry entry = entries[i];
+            if (entry.maxX >= minX && entry.minX <= maxX && entry.maxZ >= minZ && entry.minZ <= maxZ
+                    && matches.test(entry.area)) return true;
+        }
+        return false;
     }
 
     // 按较长方向的边界中心划分平衡子树，每个域名只占一个叶片位置，超大域名不会复制到空间格子中。

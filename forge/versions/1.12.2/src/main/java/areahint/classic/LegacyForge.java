@@ -12,6 +12,11 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
+import net.minecraft.entity.EnumCreatureType;
+import net.minecraft.world.World;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
+import net.minecraftforge.event.entity.living.LivingSpawnEvent;
+import net.minecraftforge.fml.common.eventhandler.Event.Result;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.network.play.server.SPacketTitle;
 import net.minecraft.server.MinecraftServer;
@@ -23,6 +28,7 @@ import net.minecraft.util.text.TextComponentTranslation;
         guiFactory = "areahint.classic.LegacyConfigFactory",
     acceptedMinecraftVersions = "[1.12.2]", acceptableRemoteVersions = "*")
 public final class LegacyForge {
+    static final EnumCreatureType MONSTERS = EnumCreatureType.MONSTER;
     private final LegacyServer state = new LegacyServer();
     private File configDir;
 
@@ -73,6 +79,27 @@ public final class LegacyForge {
     @SubscribeEvent
     public void serverTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) ClassicIntegrations.tick();
+    }
+
+    static String dimension(World world) {
+        return ClassicAreas.dimension(world.provider.getDimension());
+    }
+
+    @SubscribeEvent
+    public void checkSpawn(LivingSpawnEvent.CheckSpawn event) {
+        if (state.blocksMobSpawn(event.getWorld(), event.getEntityLiving(), event.getX(), event.getY(), event.getZ())) {
+            event.setResult(Result.DENY);
+        }
+    }
+
+    @SubscribeEvent
+    public void joinWorld(EntityJoinWorldEvent event) {
+        if (state.blocksMobJoin(event.getWorld(), event.getEntity())) event.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public void finishWorldTick(TickEvent.WorldTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) state.finishMobMovement(event.world);
     }
 
     @SubscribeEvent

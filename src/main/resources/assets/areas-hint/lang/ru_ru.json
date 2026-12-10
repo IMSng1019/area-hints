@@ -1535,6 +1535,7 @@
   "sethigh.prompt.select.hover": "Нажмите для выбора области: ",
   "shrinkarea.server.error.permission": "У вас нет прав на сжатие этой области",
   "shrinkarea.server.error.validation": "Проверка данных области не пройдена",
+  "shrinkarea.error.child_outside": "Уменьшение отменено. У оставшейся области нет общей площади с этой непосредственно подчинённой областью: ",
   "shrinkarea.server.error.save": "Не удалось сохранить область",
   "shrinkarea.server.error.internal": "Внутренняя ошибка при обработке запроса",
   "shrinkarea.server.error.process": "Не удалось обработать запрос",

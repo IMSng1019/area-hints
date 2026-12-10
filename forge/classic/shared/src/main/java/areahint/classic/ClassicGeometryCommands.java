@@ -64,6 +64,11 @@ final class ClassicGeometryCommands {
     static void apply(ClassicCommands.Session s, JsonArray document, JsonObject record) throws IOException {
         JsonArray original = record.getAsJsonArray("vertices");
         if ("dividearea".equals(s.op)) { divide(s,document,record); return; }
+        if ("shrinkarea".equals(s.op)) {
+            ClassicPolygon.validate(s.points);
+            ClassicDocuments.fitShrink(record, original, s.points, document, false);
+            return;
+        }
         JsonArray vertices = new JsonArray();
         if ("deletehint".equals(s.op)) {
             for (int i=0; i<original.size(); i++) if (!s.removed.contains(i)) vertices.add(original.get(i));
@@ -78,7 +83,7 @@ final class ClassicGeometryCommands {
         } else {
             ClassicPolygon.validate(s.points);
             Area shape = ClassicChanges.shape(record), brush = shape(s.points);
-            if ("expandarea".equals(s.op)) shape.add(brush); else shape.subtract(brush);
+            shape.add(brush);
             vertices = ClassicCanvas.contour(shape);
         }
         if (s.points.size()==0 && s.removed.isEmpty() || vertices.equals(original)) throw ClassicChanges.error("no_changes");

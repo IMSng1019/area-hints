@@ -1535,6 +1535,7 @@
   "sethigh.prompt.select.hover": "click select area naem :",
   "shrinkarea.server.error.permission": "u no permishun shrink dis area naem",
   "shrinkarea.server.error.validation": "area naem data validate faild",
+  "shrinkarea.error.child_outside": "Shrinkin’ called off! The land ye kept shares no ground with this child territory: ",
   "shrinkarea.server.error.save": "save area naem faild",
   "shrinkarea.server.error.internal": "processin request inside error kthx",
   "shrinkarea.server.error.process": "processin request faild",

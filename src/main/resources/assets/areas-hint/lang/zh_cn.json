@@ -1535,6 +1535,7 @@
   "sethigh.prompt.select.hover": "点击选择域名: ",
   "shrinkarea.server.error.permission": "您没有权限收缩此域名",
   "shrinkarea.server.error.validation": "域名数据验证失败",
+  "shrinkarea.error.child_outside": "收缩已取消。以下直属下级域名与收缩后保留的范围没有重合面积：",
   "shrinkarea.server.error.save": "保存域名失败",
   "shrinkarea.server.error.internal": "处理请求时发生内部错误",
   "shrinkarea.server.error.process": "处理请求失败",

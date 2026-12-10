@@ -11,6 +11,8 @@ import java.util.*;
 /** 审批单仅保存受影响的记录；玩家提交以后，其他域名仍可独立修改。 */
 final class ClassicDocuments {
     private static final Gson JSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
+    private static final String SHRINK_RETAINED = "shrink-retained-vertices";
+    private static final String SHRINK_CUT = "shrink-cut-vertices";
     private final Path world;
     private final Path requests;
     private final Path personalJournal;
@@ -80,7 +82,7 @@ final class ClassicDocuments {
         request.addProperty("key", key);
         request.add("history", new JsonArray());
         if (related != null) request.add("related",related);
-        if (recorded != null) request.add(ClassicEasyAddBoundary.RECORDED, recorded);
+        if (recorded != null) request.add("shrinkarea".equals(operation) ? SHRINK_CUT : ClassicEasyAddBoundary.RECORDED, recorded);
         if (key == null) {
             request.add("before", before);
             request.add("after", after);
@@ -156,11 +158,44 @@ final class ClassicDocuments {
             }
             if (!ClassicEasyAddBoundary.sameBoundary(fitted, preview)) throw new IOException("approval.error.conflict");
         }
+        if ("shrinkarea".equals(ClassicArea.string(request, "operation"))) {
+            if (old.size() != 1 || !old.keySet().equals(next.keySet())) throw new IOException("approval.error.invalid");
+            fitShrinkRequest(request, current.getAsJsonArray(), true);
+        }
         for (String name : old.keySet()) if (!next.containsKey(name)) live.remove(name);
         live.putAll(next);
         JsonArray merged = new JsonArray();
         for (JsonElement value : live.values()) merged.add(value);
         return merged;
+    }
+
+    static void fitShrink(JsonObject draft, JsonArray original, JsonArray cut, JsonArray areas, boolean reviewed) throws IOException {
+        try {
+            if (cut == null) {
+                ShrinkAreaBoundary.fit(draft, original, areas, reviewed);
+            } else {
+                java.awt.geom.Area retained = VizEditGeometry.fromVertices(ClassicArea.readVertices(original));
+                retained.subtract(VizEditGeometry.fromVertices(ClassicArea.readVertices(cut)));
+                ShrinkAreaBoundary.fit(draft, retained, null, areas, reviewed);
+            }
+        } catch (ShrinkAreaBoundary.DetachedChildException detached) {
+            throw new IOException(ClassicLanguage.server(ShrinkAreaBoundary.CHILD_OUTSIDE) + detached.childName(), detached);
+        } catch (VizEditGeometry.GeometryException invalid) {
+            throw new IOException(invalid.errorKey(), invalid);
+        }
+    }
+
+    private static void fitShrinkRequest(JsonObject request, JsonArray current, boolean reviewed) throws IOException {
+        JsonObject draft = request.getAsJsonArray("after").get(0).getAsJsonObject();
+        if (request.has(SHRINK_CUT)) {
+            JsonObject original = request.getAsJsonArray("before").get(0).getAsJsonObject();
+            fitShrink(draft, original.getAsJsonArray("vertices"), request.getAsJsonArray(SHRINK_CUT), current, reviewed);
+        } else {
+            // 老申请和手工编辑的草稿直接以顶点为基线。
+            JsonArray retained = request.has(SHRINK_RETAINED) ? request.getAsJsonArray(SHRINK_RETAINED) : draft.getAsJsonArray("vertices");
+            fitShrink(draft, retained, null, current, reviewed);
+            request.add(SHRINK_RETAINED, retained);
+        }
     }
 
     void saveDraft(JsonObject request,int revision) throws IOException {
@@ -174,6 +209,12 @@ final class ClassicDocuments {
             draft.add("vertices", ClassicEasyAddBoundary.fit(draft, recorded, read(target(request)).getAsJsonArray()));
             draft.add("second-vertices", new ClassicArea(draft).bounds());
             request.add(ClassicEasyAddBoundary.RECORDED, recorded);
+        }
+        if ("shrinkarea".equals(ClassicArea.string(request, "operation"))) {
+            // 加点或删点后的草稿成为新的候选轮廓。
+            request.remove(SHRINK_CUT);
+            request.remove(SHRINK_RETAINED);
+            fitShrinkRequest(request, read(target(request)).getAsJsonArray(), false);
         }
         request.addProperty("revision",revision+1);
         write(path,request);
@@ -271,7 +312,9 @@ final class ClassicDocuments {
         String operation = ClassicArea.string(request,"operation"), dim = ClassicArea.string(request,"dimension");
         Path file = target(request);
         // 先复核原始值，无法重放的申请仍可用 edit 按最新域名重新准备。
-        merge(request,read(file));
+        JsonElement current = read(file);
+        if ("shrinkarea".equals(operation)) fitShrinkRequest(request, current.getAsJsonArray(), false);
+        merge(request, current);
         String node = operation;
         if ("replacesubtitle".equals(node)) node="addsubtitle";
         if (node.startsWith("replace") && node.endsWith("description")) node="add"+node.substring(7);

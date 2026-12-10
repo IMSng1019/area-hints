@@ -5,6 +5,7 @@ import areahint.config.ServerConfig;
 import areahint.data.AreaData;
 import areahint.data.DimensionalNameData;
 import areahint.easyadd.EasyAddSubmission;
+import areahint.shrinkarea.ShrinkAreaBoundary;
 import areahint.vizedit.geometry.VizEditGeometry;
 import areahint.file.FileManager;
 import areahint.file.JsonHelper;
@@ -116,6 +117,20 @@ public final class ApprovalManager {
         ApprovalRequest request = create(player, operation, areahint.util.ServerPlayerCompat.world(player).dimension().identifier().toString());
         request.changes.add(change("areas", file, removed, added));
         request.previewAreas = toAreas(added.isEmpty() ? removed : added);
+        saveNew(request);
+        return true;
+    }
+
+    public static boolean submitShrinkIfRequired(ServerPlayer player, String dimension, Path file,
+                                                 JsonObject before, JsonObject after, JsonArray retained) throws IOException {
+        if (!requiresApproval(player, "shrinkarea")) return false;
+        ApprovalRequest request = create(player, "shrinkarea", dimension);
+        JsonArray previous = canonicalAreas(singleton(before));
+        JsonArray proposed = canonicalAreas(singleton(after));
+        if (previous.equals(proposed)) return false;
+        request.changes.add(change("areas", file, previous, proposed));
+        request.previewAreas = toAreas(proposed);
+        request.shrinkRetainedVertices = JsonHelper.readVertices(retained);
         saveNew(request);
         return true;
     }
@@ -337,7 +352,7 @@ public final class ApprovalManager {
     public static void saveDraft(ServerPlayer player, JsonObject action) throws IOException, ApprovalException {
         ApprovalRequest request = editable(player, string(action, "id"), integer(action, "revision"));
         applyDraft(player, request, action.get("areas"));
-        refreshEasyAddDraft(request);
+        refreshBoundaryDraft(request);
         update(request);
         ApprovalNetworking.sendResult(player, true, "approval.message.saved", "draft", request.id);
         ApprovalNetworking.broadcast(request, false);
@@ -405,7 +420,7 @@ public final class ApprovalManager {
         validateResubmitPermission(player, request);
         applyDraft(player, request, action.get("areas"));
         rebase(request);
-        refreshEasyAddDraft(request);
+        refreshBoundaryDraft(request);
         if ("applyurbanarea".equals(request.operation)) {
             // 重提以最新正式记录为基线，再次核验类型变化，已被其他申请城市化的域名不能重复提交。
             for (ApprovalRequest.Change change : request.changes) validateUrbanChange(change);
@@ -478,6 +493,7 @@ public final class ApprovalManager {
                     validateGeometry(updated);
                     validateDraftPermission(player, request, original, updated);
                     if ("easyadd".equals(request.operation)) request.easyAddRecordedVertices = updated.getVertices();
+                    if ("shrinkarea".equals(request.operation)) request.shrinkRetainedVertices = updated.getVertices();
                 } else {
                     updated.setSecondVertices(original.getSecondVertices());
                 }
@@ -680,6 +696,7 @@ public final class ApprovalManager {
                 // 审批只批准原操作允许的属性变化，不能把历史申请中的夹带字段转成模式授权。
                 validateGamemodeChange(request.operation, change);
                 if ("easyadd".equals(request.operation)) fitEasyAddChange(request, change, current, true);
+                if ("shrinkarea".equals(request.operation)) fitShrinkChange(request, change, current, true);
                 validateAreaTypeChange(request.operation, change);
                 JsonArray merged = "applyurbanarea".equals(request.operation)
                     ? mergeUrbanAreas(change, current) : mergeAreas(change, current, request.operation);
@@ -759,11 +776,31 @@ public final class ApprovalManager {
     }
 
     // 保存或重提草稿时展示本轮的实际轮廓；正式批准前必须和已展示的轮廓一致。
-    private static void refreshEasyAddDraft(ApprovalRequest request) throws IOException, ApprovalException {
-        if (!"easyadd".equals(request.operation)) return;
+    private static void refreshBoundaryDraft(ApprovalRequest request) throws IOException, ApprovalException {
         for (ApprovalRequest.Change change : request.changes) {
-            fitEasyAddChange(request, change, readDocument(resolve(change.path)), false);
+            if ("easyadd".equals(request.operation)) fitEasyAddChange(request, change, readDocument(resolve(change.path)), false);
+            if ("shrinkarea".equals(request.operation)) fitShrinkChange(request, change, readDocument(resolve(change.path)), false);
         }
+    }
+
+    static void fitShrinkChange(ApprovalRequest request, ApprovalRequest.Change change, JsonElement current,
+                                boolean requireReviewedShape) throws IOException, ApprovalException {
+        if (request.changes.size() != 1 || !"areas".equals(change.kind) || !current.isJsonArray()
+                || !change.before.isJsonArray() || change.before.getAsJsonArray().size() != 1
+                || !change.after.isJsonArray() || change.after.getAsJsonArray().size() != 1) throw error("invalid");
+        JsonObject original = change.before.getAsJsonArray().get(0).getAsJsonObject();
+        JsonObject proposal = change.after.getAsJsonArray().get(0).getAsJsonObject();
+        if (!original.get("name").equals(proposal.get("name"))) throw error("invalid");
+        // 旧申请的提交轮廓就是当时的收缩结果，首次重算后也保存这份基线。
+        JsonArray retained = request.shrinkRetainedVertices == null ? proposal.getAsJsonArray("vertices")
+            : GSON.toJsonTree(request.shrinkRetainedVertices).getAsJsonArray();
+        try {
+            ShrinkAreaBoundary.fit(proposal, retained, current.getAsJsonArray(), requireReviewedShape);
+        } catch (VizEditGeometry.GeometryException invalid) {
+            throw new ApprovalException(invalid.errorKey());
+        }
+        request.shrinkRetainedVertices = JsonHelper.readVertices(retained);
+        request.previewAreas = toAreas(change.after.getAsJsonArray());
     }
 
     static void fitEasyAddChange(ApprovalRequest request, ApprovalRequest.Change change, JsonElement current,
@@ -801,9 +838,17 @@ public final class ApprovalManager {
             ? before.keySet().iterator().next()
             : "rename".equals(operation) && removedNames.size() == 1
                 ? removedNames.iterator().next() : null;
-        for (JsonElement element : merged) {
-            JsonObject area = element.getAsJsonObject();
+        for (int i = 0; i < merged.size(); i++) {
+            JsonObject area = merged.get(i).getAsJsonObject();
             String name = area.get("name").getAsString();
+            if ("shrinkarea".equals(operation) && after.containsKey(name)) {
+                // 仅把获批的两组顶点写回当前原文，保留历史扩展字段。
+                JsonObject preserved = rawAreas.get(name).deepCopy();
+                preserved.add("vertices", area.get("vertices"));
+                preserved.add("second-vertices", area.get("second-vertices"));
+                merged.set(i, preserved);
+                continue;
+            }
             if (!after.containsKey(name) || !AreaData.RURAL_TYPE.equals(typeValue(area))) continue;
             JsonObject original = rawAreas.get(name);
             if (original == null && inheritedName != null) original = rawAreas.get(inheritedName);

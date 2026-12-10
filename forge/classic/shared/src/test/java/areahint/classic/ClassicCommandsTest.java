@@ -19,6 +19,7 @@ final class ClassicCommandsTest {
         Path config = game.resolve("config");
         ClassicServerSettings.load(config.toFile(),"survival");
         verifySingleplayer(config);
+        verifyShrink(config);
         areas = ClassicAreas.open(config.toFile(),"command-test");
         ClassicEditor editor = new ClassicEditor();
         editor.load(DIM,"[]");
@@ -169,6 +170,77 @@ final class ClassicCommandsTest {
             ClassicServerSettings.load(config.toFile(),"survival");
         }
     }
+    private void verifyShrink(Path config) throws IOException {
+        areas = ClassicAreas.open(config.toFile(), "shrink-children");
+        addRectangle("Town", 1, null, 0, 0, 20, 20);
+        addRectangle("Square", 2, "Town", 6, 3, 12.375, 7);
+        recordShrink(OWNER);
+        cmd(OWNER, "shrinkarea save");
+        String request = idFromReply();
+        JsonObject preview = areas.preview(DIM, request, 0, OWNER, false);
+        check(ClassicChanges.shape(preview).contains(12.374, 5));
+        check(!ClassicChanges.shape(preview).contains(12, 8));
+        check(ClassicChanges.shape(areas.area(DIM, "Town")).contains(19, 8));
+
+        // 新增下级落在另一子域名补回的部分内，但只与原收缩边界共边。
+        addRectangle("Gate", 2, "Town", 10, 4, 11, 6);
+        String before = areas.snapshot(DIM);
+        for (String command : Arrays.asList("approval approve " + request + " 0", "shrinkarea save")) {
+            if (command.startsWith("shrinkarea")) recordShrink(ADMIN);
+            try {
+                cmd(ADMIN, command);
+                throw new AssertionError("应拒绝与 Gate 仅共边的收缩");
+            } catch (IOException expected) {
+                check(expected.getMessage().contains("Gate"));
+            }
+            check(before.equals(areas.snapshot(DIM)));
+        }
+        cmd(ADMIN, "delete select Gate");
+        cmd(ADMIN, "delete confirm");
+        cmd(ADMIN, "approval approve " + request + " 0");
+        check(ClassicChanges.shape(preview).equals(ClassicChanges.shape(areas.area(DIM, "Town"))));
+
+        // 收缩笔画暂时把上级分开，横跨笔画的下级可以把最终轮廓接回一个多边形。
+        addRectangle("Village", 1, null, 30, 0, 50, 20);
+        addRectangle("Bridge", 2, "Village", 34, 8, 46, 12);
+        cmd(OWNER, "shrinkarea select Village");
+        cmd(OWNER, "shrinkarea point 38 -1");
+        cmd(OWNER, "shrinkarea point 42 -1");
+        cmd(OWNER, "shrinkarea point 42 21");
+        cmd(OWNER, "shrinkarea point 38 21");
+        cmd(OWNER, "shrinkarea save");
+        cmd(ADMIN, "approval approve " + idFromReply() + " 0");
+        java.awt.geom.Area village = ClassicChanges.shape(areas.area(DIM, "Village"));
+        check(village.contains(40, 10) && village.contains(49, 4) && !village.contains(40, 4));
+    }
+
+    private void recordShrink(UUID player) throws IOException {
+        cmd(player, "shrinkarea select Town");
+        cmd(player, "shrinkarea point 10 -1");
+        cmd(player, "shrinkarea point 21 -1");
+        cmd(player, "shrinkarea point 21 21");
+        cmd(player, "shrinkarea point 10 21");
+    }
+
+    private void addRectangle(String name, int level, String parent, double x, double z, double right, double top)
+            throws IOException {
+        JsonObject area = new JsonObject();
+        area.addProperty("name", name);
+        area.addProperty("level", level);
+        area.addProperty("base-name", parent);
+        area.addProperty("signature", "Alice");
+        area.addProperty("color", "#008800");
+        JsonArray vertices = new JsonArray();
+        for (double[] pair : new double[][] {{x,z}, {right,z}, {right,top}, {x,top}}) {
+            JsonObject point = new JsonObject();
+            point.addProperty("x", pair[0]);
+            point.addProperty("z", pair[1]);
+            vertices.add(point);
+        }
+        area.add("vertices", vertices);
+        areas.add(DIM, area.toString());
+    }
+
     private String idFromReply() { return replies.get(0).substring("/areahint approval show ".length()); }
     private void cmd(UUID player,String text) throws IOException {
         replies.clear();

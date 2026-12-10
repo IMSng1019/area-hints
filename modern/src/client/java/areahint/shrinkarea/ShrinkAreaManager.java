@@ -436,7 +436,6 @@ public class ShrinkAreaManager {
             }
 
             // 3. 获取当前维度信息
-            Minecraft client = Minecraft.getInstance();
             if (selectedDimensionId == null) {
                 sendMessage(I18nManager.translate("dividearea.error.dimension"), ChatFormatting.RED);
                 return;
@@ -445,7 +444,6 @@ public class ShrinkAreaManager {
             // 4. 发送给服务端
             ShrinkAreaClientNetworking.sendShrunkAreaToServer(shrunkArea, selectedDimensionId);
 
-            sendMessage(I18nManager.translate("shrinkarea.message.area.finish.shrink"), ChatFormatting.GREEN);
 
         } catch (Exception e) {
             sendMessage(I18nManager.translate("shrinkarea.error.area.shrink_3") + e.getMessage(), ChatFormatting.RED);

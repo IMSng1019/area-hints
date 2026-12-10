@@ -2,16 +2,18 @@ package areahint.shrinkarea;
 
 import areahint.data.AreaData;
 import areahint.approval.ApprovalManager;
-import areahint.file.FileManager;
+import areahint.file.JsonHelper;
 import areahint.management.AreaManagementCapabilityService;
 import areahint.network.Channel;
 import areahint.network.NetworkBuf;
 import areahint.network.NetworkCompat;
-import areahint.network.Packets;
+import areahint.vizedit.VizEditChangeService;
+import areahint.vizedit.VizEditServerService;
+import areahint.vizedit.geometry.VizEditGeometry;
 import areahint.network.ServerNetworking;
 import areahint.network.TranslatableMessage;
 import areahint.network.TranslatableMessage.Part;
-import areahint.util.AreaDataConverter;
+import com.google.gson.JsonArray;
 import areahint.util.AreaPermissionUtil;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -59,22 +61,13 @@ public class ShrinkAreaServerNetworking {
                 return;
             }
 
-            // 解析接收到的域名数据
-            JsonObject areaJson = JsonParser.parseString(areaJsonString).getAsJsonObject();
-            AreaData shrunkArea = AreaDataConverter.fromJsonObject(areaJson);
-
-            // 使用客户端指定的目标维度读取已存域名，权限判断只基于服务端已存数据
-            String dimensionType = convertDimensionIdToType(dimension);
-            String fileName = Packets.getFileNameForDimension(dimensionType);
-            if (fileName == null) {
-                sendResponse(player, false, key("shrinkarea.server.error.save"));
-                return;
-            }
-            java.nio.file.Path areaPath = areahint.world.WorldFolderManager.getWorldDimensionFile(fileName);
-            List<AreaData> existingAreas = FileManager.readAreaData(areaPath);
-            AreaData existingArea = AreaPermissionUtil.findByName(existingAreas, shrunkArea.getName());
+            JsonObject payload = JsonParser.parseString(areaJsonString).getAsJsonObject();
+            String name = payload.get("name").getAsString();
+            java.nio.file.Path areaPath = VizEditServerService.file(dimension);
+            JsonArray document = VizEditServerService.readAreas(areaPath);
+            List<AreaData> existingAreas = JsonHelper.fromJson(document);
+            AreaData existingArea = AreaPermissionUtil.findByName(existingAreas, name);
             if (existingArea == null) {
-                System.err.println("未找到要收缩的域名: " + shrunkArea.getName());
                 sendResponse(player, false, key("shrinkarea.server.error.save"));
                 return;
             }
@@ -85,46 +78,29 @@ public class ShrinkAreaServerNetworking {
                 return;
             }
 
-            // 收缩只调整几何范围，主签名及扩展签名始终取服务端原值，防止客户端旧副本清空授权。
-            shrunkArea.setSignature(existingArea.getSignature());
-            shrunkArea.setSignatures(existingArea.getSignatures());
-            // 游戏模式始终继承服务端存档，防止几何编辑丢失该字段或借客户端载荷越权修改。
-            shrunkArea.setGamemode(existingArea.getGamemode());
-            // 收缩范围只能沿用正式域名已有的类型。
-            shrunkArea.setType(existingArea.getExplicitType());
-
-            // 验证域名数据
-            if (!validateAreaData(shrunkArea)) {
+            JsonArray retained = payload.getAsJsonArray("vertices");
+            if (retained == null || retained.size() < 3 || existingArea.getAllSignatures().isEmpty()) {
                 sendResponse(player, false, key("shrinkarea.server.error.validation"));
                 return;
             }
 
-            // 构造独立候选列表供审批使用，保留管理员原有的直接保存流程。
-            if (ApprovalManager.requiresApproval(player)) {
-                List<AreaData> proposed = new java.util.ArrayList<>(existingAreas);
-                proposed.replaceAll(area -> area.getName().equals(shrunkArea.getName()) ? shrunkArea : area);
-                if (ApprovalManager.submitAreasIfRequired(player, "shrinkarea", areaPath, proposed)) {
-                    sendResponse(player, true, key("approval.message.submitted"));
-                    return;
-                }
-            }
-
-            // 保存收缩后的域名
-            if (!saveShrunkArea(shrunkArea, areaPath, existingAreas)) {
-                sendResponse(player, false, key("shrinkarea.server.error.save"));
+            // 只替换正式记录的两组顶点，保留签名、扩展字段和同一维度的其他域名。
+            JsonObject target = VizEditChangeService.index(document).get(name);
+            JsonObject before = target.deepCopy();
+            ShrinkAreaBoundary.fit(target, retained, document, false);
+            if (ApprovalManager.submitShrinkIfRequired(player, dimension, areaPath, before, target, retained)) {
+                sendResponse(player, true, key("approval.message.submitted"));
                 return;
             }
-
-            // 重新分发给所有玩家
-            redistributeAreasToAllPlayers(areahint.util.ServerPlayerCompat.server(player));
+            ApprovalManager.writeDocument(areaPath, document);
+            ServerNetworking.sendAllAreaDataToAll();
 
             // 发送成功响应
-            sendResponse(player, true, key("shrinkarea.success.area.shrink_2"), lit(shrunkArea.getName()));
-
-            // 服务端日志
-            System.out.println("玩家 " + areahint.util.ProfileCompat.name(player.getGameProfile()) +
-                " 成功收缩域名: " + shrunkArea.getName() + " (维度: " + dimension + ")");
-
+            sendResponse(player, true, key("shrinkarea.success.area.shrink_2"), lit(name));
+        } catch (ShrinkAreaBoundary.DetachedChildException failure) {
+            sendResponse(player, false, key(ShrinkAreaBoundary.CHILD_OUTSIDE), lit(failure.childName()));
+        } catch (VizEditGeometry.GeometryException failure) {
+            sendResponse(player, false, key(failure.errorKey()));
         } catch (Exception e) {
             System.err.println("处理收缩域名请求失败: " + e.getMessage());
             e.printStackTrace();
@@ -141,88 +117,6 @@ public class ShrinkAreaServerNetworking {
     private static boolean validatePermission(ServerPlayerEntity player, AreaData existingArea, List<AreaData> existingAreas) {
         return AreaManagementCapabilityService.canPerform(
             player, AreaManagementCapabilityService.SHRINK_AREA, existingArea, existingAreas);
-    }
-
-    /**
-     * 验证域名数据
-     */
-    private static boolean validateAreaData(AreaData area) {
-        // 检查基本字段
-        if (area.getName() == null || area.getName().trim().isEmpty()) {
-            return false;
-        }
-
-        if (area.getVertices() == null || area.getVertices().size() < 3) {
-            return false;
-        }
-
-        if (area.getAllSignatures().isEmpty()) {
-            return false;
-        }
-
-        return true;
-    }
-
-    /**
-     * 保存收缩后的域名
-     */
-    private static boolean saveShrunkArea(AreaData shrunkArea, java.nio.file.Path areaPath, List<AreaData> existingAreas) {
-        try {
-            // 查找并更新现有域名
-            boolean found = false;
-            for (int i = 0; i < existingAreas.size(); i++) {
-                AreaData existingArea = existingAreas.get(i);
-                if (existingArea.getName().equals(shrunkArea.getName())) {
-                    // 更新现有域名
-                    existingAreas.set(i, shrunkArea);
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found) {
-                System.err.println("未找到要收缩的域名: " + shrunkArea.getName());
-                return false;
-            }
-
-            // 保存更新后的域名列表
-            return FileManager.writeAreaData(areaPath, existingAreas);
-
-        } catch (Exception e) {
-            System.err.println("保存收缩域名失败: " + e.getMessage());
-            e.printStackTrace();
-            return false;
-        }
-    }
-
-    /**
-     * 将维度ID转换为Packets期望的维度类型
-     * 参考EasyAdd的实现
-     */
-    private static String convertDimensionIdToType(String dimension) {
-        if (dimension == null) return null;
-        if (dimension.contains("overworld")) {
-            return Packets.DIMENSION_OVERWORLD;
-        } else if (dimension.contains("nether")) {
-            return Packets.DIMENSION_NETHER;
-        } else if (dimension.contains("end")) {
-            return Packets.DIMENSION_END;
-        }
-        return null;
-    }
-
-    /**
-     * 重新分发域名给所有玩家（相当于执行一次reload指令）
-     * 向所有玩家发送所有维度的区域数据
-     */
-    private static void redistributeAreasToAllPlayers(net.minecraft.server.MinecraftServer server) {
-        try {
-            // 使用ServerNetworking的方法发送所有维度的数据（相当于reload）
-            ServerNetworking.sendAllAreaDataToAll();
-        } catch (Exception e) {
-            System.err.println("重新分发域名失败: " + e.getMessage());
-            e.printStackTrace();
-        }
     }
 
     private static void sendResponse(ServerPlayerEntity player, boolean success, Part... parts) {

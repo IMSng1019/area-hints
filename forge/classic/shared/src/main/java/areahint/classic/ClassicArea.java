@@ -4,6 +4,7 @@ import areahint.classic.ClassicPenPath.Vertex;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,6 +22,25 @@ final class ClassicArea {
     private double west = Double.POSITIVE_INFINITY, east = Double.NEGATIVE_INFINITY;
     private double north = Double.POSITIVE_INFINITY, south = Double.NEGATIVE_INFINITY;
     private double centerX, centerZ;
+
+    static List<Vertex> readVertices(JsonArray points) throws IOException {
+        if (points == null) throw ClassicChanges.error("geometry_vertices");
+        List<Vertex> result = new ArrayList<>(points.size());
+        try {
+            for (JsonElement point : points) {
+                if (point.isJsonArray()) {
+                    JsonArray pair = point.getAsJsonArray();
+                    result.add(new Vertex(pair.get(0).getAsDouble(), pair.get(1).getAsDouble()));
+                } else {
+                    JsonObject coord = point.getAsJsonObject();
+                    result.add(new Vertex(coord.get("x").getAsDouble(), coord.get("z").getAsDouble()));
+                }
+            }
+        } catch (RuntimeException invalid) {
+            throw new IOException("vizedit.error.geometry_coordinates", invalid);
+        }
+        return result;
+    }
 
     ClassicArea(JsonObject data) {
         name = string(data, "name");

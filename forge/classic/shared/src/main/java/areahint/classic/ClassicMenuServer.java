@@ -113,7 +113,8 @@ public final class ClassicMenuServer {
             }
         } catch (IOException | RuntimeException e) {
             String key = e.getMessage();
-            answer.addProperty("error",key!=null && key.matches("[a-z][a-z0-9_.]+") ? key : "vizedit.error.invalid");
+            if (e.getCause() instanceof ShrinkAreaBoundary.DetachedChildException) answer.addProperty("error", key);
+            else answer.addProperty("error",key!=null && key.matches("[a-z][a-z0-9_.]+") ? key : "vizedit.error.invalid");
         }
         return answer.toString();
     }

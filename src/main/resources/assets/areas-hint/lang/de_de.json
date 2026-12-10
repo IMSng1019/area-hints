@@ -1535,6 +1535,7 @@
   "sethigh.prompt.select.hover": "Klicken, um Gebietsname auszuwählen: ",
   "shrinkarea.server.error.permission": "Sie haben keine Berechtigung, dieses Gebiet zu verkleinern",
   "shrinkarea.server.error.validation": "Gebietsname-Datenvalidierung fehlgeschlagen",
+  "shrinkarea.error.child_outside": "Verkleinerung abgebrochen. Die verbleibende Fläche überschneidet sich nicht mit diesem direkt untergeordneten Gebiet: ",
   "shrinkarea.server.error.save": "Speichern des Gebietsnamens fehlgeschlagen",
   "shrinkarea.server.error.internal": "Interner Fehler bei der Verarbeitung der Anfrage",
   "shrinkarea.server.error.process": "Verarbeitung der Anfrage fehlgeschlagen",

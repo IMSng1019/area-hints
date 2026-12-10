@@ -1535,6 +1535,7 @@
   "sethigh.prompt.select.hover": "點擊選擇區域名稱: ",
   "shrinkarea.server.error.permission": "您沒有權限收縮此區域名稱",
   "shrinkarea.server.error.validation": "區域名稱資料驗證失敗",
+  "shrinkarea.error.child_outside": "已取消收縮。下列直屬子區域與收縮後保留的範圍沒有重疊面積：",
   "shrinkarea.server.error.save": "儲存區域名稱失敗",
   "shrinkarea.server.error.internal": "處理請求時發生內部錯誤",
   "shrinkarea.server.error.process": "處理請求失敗",

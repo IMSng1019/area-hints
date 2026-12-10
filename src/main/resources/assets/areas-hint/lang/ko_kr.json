@@ -1535,6 +1535,7 @@
   "sethigh.prompt.select.hover": "클릭하여 영역명 선택: ",
   "shrinkarea.server.error.permission": "이 영역명을 축소할 권한이 없습니다",
   "shrinkarea.server.error.validation": "영역명 데이터 검증 실패",
+  "shrinkarea.error.child_outside": "축소를 취소했습니다. 남은 범위와 겹치는 면적이 없는 직속 하위 영역: ",
   "shrinkarea.server.error.save": "영역명 저장 실패",
   "shrinkarea.server.error.internal": "요청 처리 중 내부 오류 발생",
   "shrinkarea.server.error.process": "요청 처리 실패",

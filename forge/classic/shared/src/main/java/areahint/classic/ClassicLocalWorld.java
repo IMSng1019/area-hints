@@ -127,6 +127,7 @@ public final class ClassicLocalWorld {
 
     /** 校验错误沿用编辑器翻译键，磁盘错误统一用存储提示。 */
     public static String error(Exception failure) {
+        if (failure.getCause() instanceof ShrinkAreaBoundary.DetachedChildException) return failure.getMessage();
         String message=failure.getMessage();
         return message!=null && message.matches("[a-z]+\\.[a-z0-9_.]+") ? message : "vizedit.error.storage";
     }

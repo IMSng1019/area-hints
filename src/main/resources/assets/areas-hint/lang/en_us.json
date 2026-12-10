@@ -1535,6 +1535,7 @@
   "sethigh.prompt.select.hover": "Click to select area: ",
   "shrinkarea.server.error.permission": "You do not have permission to shrink this area",
   "shrinkarea.server.error.validation": "Area data validation failed",
+  "shrinkarea.error.child_outside": "Shrink cancelled. The remaining area has no overlap with this direct child area: ",
   "shrinkarea.server.error.save": "Failed to save area",
   "shrinkarea.server.error.internal": "Internal error while processing request",
   "shrinkarea.server.error.process": "Failed to process request",

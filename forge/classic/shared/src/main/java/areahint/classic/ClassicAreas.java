@@ -335,10 +335,12 @@ public final class ClassicAreas {
         return save(path,key,before,after,id,player,operator,operation,dimension,name,null,name,null);
     }
 
-    private String save(Path path, String key, JsonElement before, JsonElement after, UUID id, String player,
+    String save(Path path, String key, JsonElement before, JsonElement after, UUID id, String player,
                         boolean operator, String operation, String dimension, String name, JsonObject related,String subject,
                         JsonArray recorded) throws IOException {
         if (!ClassicDocuments.read(path).equals(before)) throw new IOException("approval.error.conflict");
+        // 下级占满被切除的部分时，贴合可能恰好恢复原边界。
+        if ("shrinkarea".equals(operation) && before.equals(after)) return name;
         validateDocument(path, after);
         boolean urban = "applyurbanarea".equals(operation);
         if (urban && !ClassicServerSettings.isSubmitUrbanArea()) throw new IOException("approval.error.disabled");

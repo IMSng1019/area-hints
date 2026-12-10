@@ -407,7 +407,11 @@ public final class ApprovalClientManager {
 
     private static void handleResult(JsonObject result) {
         boolean success = result.has("success") && result.get("success").getAsBoolean();
-        if (result.has("messageKey")) message(result.get("messageKey").getAsString());
+        if (result.has("messageKey")) {
+            String text = I18nManager.translate(result.get("messageKey").getAsString());
+            if (result.has("detail")) text += result.get("detail").getAsString();
+            showMessage(text);
+        }
         String id = result.has("id") ? result.get("id").getAsString() : null;
         if (id != null && id.isBlank()) id = null;
         String action = result.has("action") ? result.get("action").getAsString() : awaitingAction;
@@ -585,8 +589,12 @@ public final class ApprovalClientManager {
     public static String operationName(String operation) { return I18nManager.translate("approval.type." + operation); }
     public static String statusName(String status) { return I18nManager.translate("approval.ui.status." + status); }
     private static void message(String key, Object... args) {
+        showMessage(I18nManager.translate(key, args));
+    }
+
+    private static void showMessage(String text) {
         Minecraft client = Minecraft.getInstance();
-        if (client.player != null) client.player.sendSystemMessage(Component.literal(I18nManager.translate(key, args)));
+        if (client.player != null) client.player.sendSystemMessage(Component.literal(text));
     }
 
     // 页面字段存于会话中，临时关闭、调整窗口大小或顶点编辑返回后仍保留输入和选中位置。

@@ -84,6 +84,9 @@ public final class ApprovalNetworking {
                 case "resubmit" -> ApprovalManager.resubmit(player, action);
                 default -> sendResult(player, false, "approval.error.invalid", operation, "");
             }
+        } catch (areahint.shrinkarea.ShrinkAreaBoundary.DetachedChildException e) {
+            sendResult(player, false, e.getMessage(), operation, requestId, e.childName());
+            sendSnapshot(player);
         } catch (ApprovalManager.ApprovalException e) {
             sendResult(player, false, e.getMessage(), operation, requestId);
             sendSnapshot(player);
@@ -195,9 +198,14 @@ public final class ApprovalNetworking {
     }
 
     public static void sendResult(ServerPlayer player, boolean success, String messageKey, String action, String id) {
+        sendResult(player, success, messageKey, action, id, null);
+    }
+
+    private static void sendResult(ServerPlayer player, boolean success, String messageKey, String action, String id, String detail) {
         JsonObject result = new JsonObject();
         result.addProperty("success", success);
         result.addProperty("messageKey", messageKey);
+        if (detail != null) result.addProperty("detail", detail);
         result.addProperty("action", action);
         result.addProperty("id", id);
         NetworkBuf buffer = NetworkCompat.get().newBuffer();

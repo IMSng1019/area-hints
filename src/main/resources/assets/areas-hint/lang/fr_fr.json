@@ -1534,6 +1534,7 @@
   "sethigh.prompt.select.hover": "Cliquez pour sélectionner la zone : ",
   "shrinkarea.server.error.permission": "Vous n'avez pas la permission de réduire cette zone",
   "shrinkarea.server.error.validation": "Échec de la validation des données de zone",
+  "shrinkarea.error.child_outside": "Réduction annulée. La surface conservée ne recouvre aucune partie de cette sous-zone directe : ",
   "shrinkarea.server.error.save": "Échec de la sauvegarde de la zone",
   "shrinkarea.server.error.internal": "Erreur interne lors du traitement de la demande",
   "shrinkarea.server.error.process": "Échec du traitement de la demande",

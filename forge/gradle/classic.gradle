@@ -75,6 +75,14 @@ def classicConfigModel = tasks.register('prepareClassicConfig', Sync) {
         into 'areahint/classic'
         filter(project.classicGeometrySource)
     }
+    // 五个经典版本共用收缩贴合规则，只替换顶点类型和旧版 Gson 的读取入口。
+    from(new File(repo, 'src/main/java/areahint/shrinkarea/ShrinkAreaBoundary.java')) {
+        into 'areahint/classic'
+        filter { String line -> line.replace('package areahint.shrinkarea;', 'package areahint.classic;')
+                .replace('import areahint.data.AreaData.Vertex;', 'import areahint.classic.ClassicPenPath.Vertex;')
+                .replace('import areahint.file.JsonHelper;', '').replace('import areahint.vizedit.geometry.VizEditGeometry;', '')
+                .replace('JsonHelper.readVertices(', 'ClassicArea.readVertices(') }
+    }
     // 复用主版的闭合多边形和高度裁剪，五个旧版只适配缓存顶点的类型。
     from(new File(repo, 'src/main/java/areahint/geometry/PolygonPrism.java')) {
         into 'areahint/classic'

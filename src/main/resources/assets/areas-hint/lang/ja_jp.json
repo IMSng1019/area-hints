@@ -1535,6 +1535,7 @@
   "sethigh.prompt.select.hover": "クリックしてエリア名を選択: ",
   "shrinkarea.server.error.permission": "このエリア名を縮小する権限がありません",
   "shrinkarea.server.error.validation": "エリア名データの検証に失敗しました",
+  "shrinkarea.error.child_outside": "縮小を中止しました。縮小後の範囲と面積が重ならない直属の子エリア：",
   "shrinkarea.server.error.save": "エリア名の保存に失敗しました",
   "shrinkarea.server.error.internal": "リクエスト処理中に内部エラーが発生しました",
   "shrinkarea.server.error.process": "リクエストの処理に失敗しました",

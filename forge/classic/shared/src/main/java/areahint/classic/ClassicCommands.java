@@ -468,7 +468,9 @@ public final class ClassicCommands {
                     record.addProperty("type","urban"); break;
                 default: invalid();
             }
-            return areas.save(path,"name",before,after,id,player,operator || "replaceareagamemode".equals(op),op,dim,s.target);
+            JsonArray shrinkCut = "shrinkarea".equals(op) ? s.points : null;
+            return areas.save(path, "name", before, after, id, player, operator || "replaceareagamemode".equals(op),
+                    op, dim, s.target, null, s.target, shrinkCut);
         }
     }
 

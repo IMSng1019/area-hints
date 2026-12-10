@@ -1,5 +1,6 @@
 package areahint.classic;
 
+import areahint.render.AreaTitleVisibility;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -21,6 +22,7 @@ public final class ClassicHud {
     }
 
     private final Map<String,JsonObject> index = new HashMap<>();
+    private final AreaTitleVisibility titleVisibility = new AreaTitleVisibility();
     private List<JsonObject> snapshot;
     private String dimension, name, style, dimensionName, dimensionColor;
     private List<Part> path = Collections.emptyList();
@@ -35,6 +37,7 @@ public final class ClassicHud {
     public long started() { return started; }
 
     public void clear() {
+        titleVisibility.reset();
         title = subtitle = "";
         dimension = null;
         snapshot = null;
@@ -54,7 +57,8 @@ public final class ClassicHud {
     /** 返回真实域名身份是否改变，联合域的重名不会吞掉切换音效。 */
     public boolean update(ClassicEditor editor, String areaName, String fallback, String fallbackColor, long now) {
         String newStyle = ClassicClientSettings.get().getTitleStyle();
-        boolean changed = !Objects.equals(dimension,editor.dimension()) || !Objects.equals(name,areaName);
+        boolean dimensionChanged = !Objects.equals(dimension,editor.dimension());
+        boolean changed = dimensionChanged || !Objects.equals(name,areaName);
         boolean refreshed = snapshot != editor.areas();
         if (refreshed) {
             snapshot = editor.areas();
@@ -69,6 +73,13 @@ public final class ClassicHud {
         name = areaName;
         style = newStyle;
         JsonObject area = index.get(name);
+        boolean hideOnReturn = ClassicClientSettings.get().shouldHideParentTitleOnReturn();
+        if (dimensionChanged) {
+            titleVisibility.reset();
+            // 新维度的首次跳字即使同名也应显示。
+            if (hideOnReturn) started = 0;
+        }
+        boolean visible = titleVisibility.update(areaName, hideOnReturn, editor::getParentAreaName);
         List<Part> next = new ArrayList<>();
         if (area == null) {
             next.add(new Part(fallback == null ? dimension : fallback,fallbackColor));
@@ -89,19 +100,22 @@ public final class ClassicHud {
         }
         String sub = area == null ? null : ClassicArea.string(area,"subtitle");
         String color = area == null ? null : ClassicArea.string(area,"subtitlecolor");
-        present(next,sub,color,now);
+        present(next,sub,color,now,visible);
         if (changed) ClassicClientLog.transition(dimension,fallback,area);
         return changed;
     }
 
     /** 同一协议的早期服务端只发送变化后的提示；缺少快照时仍能显示文本。 */
     public void fromPacket(String text,String color,String sub,String subColor,long now) {
-        present(Collections.singletonList(new Part(text,color)),sub,subColor,now);
+        present(Collections.singletonList(new Part(text,color)),sub,subColor,now,true);
     }
 
-    private void present(List<Part> next,String sub,String color,long now) {
+    private void present(List<Part> next,String sub,String color,long now,boolean visible) {
         String body = sub == null ? "" : sub.replace("/n","\n").replace("\\n","\n").trim();
-        if (!next.equals(path) || !body.equals(subtitle) || !Objects.equals(color,subtitleColor)) {
+        // 即使不播放动画也更新当前域名文本，供调试信息和后续切换使用。
+        if (!visible) {
+            started = 0;
+        } else if (started == 0 || !next.equals(path) || !body.equals(subtitle) || !Objects.equals(color,subtitleColor)) {
             started = now;
             wrapWidth = -1;
         }
@@ -115,7 +129,7 @@ public final class ClassicHud {
 
     public void render(Painter painter,int width,int height,long now,boolean cpu) {
         long elapsed = (now-started)/1_000_000L;
-        if (title.isEmpty() || elapsed < 0 || elapsed >= 3800) return;
+        if (started == 0 || title.isEmpty() || elapsed < 0 || elapsed >= 3800) return;
         // 主版渐入 500ms，停留 3000ms，最后 300ms 向上淡出。
         double fade = Math.max(0, (elapsed-3500)/300.0);
         double cubic = fade*fade*fade;

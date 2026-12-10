@@ -748,6 +748,7 @@
   "screen.areahint.config.frequency": "Fréquence de détection",
   "screen.areahint.config.hint_render": "Mode de rendu",
   "screen.areahint.config.title_style": "Style",
+  "screen.areahint.config.hide_parent_title_on_return": "Masquer le titre de la zone parente au retour",
   "screen.areahint.config.title_size": "Taille",
   "screen.areahint.config.subtitle_size": "Taille du sous-titre",
   "screen.areahint.config.record_key": "Touche d'enregistrement",

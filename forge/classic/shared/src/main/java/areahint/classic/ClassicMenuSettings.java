@@ -11,6 +11,7 @@ final class ClassicMenuSettings {
         FIELDS.put("enabled","enabled"); FIELDS.put("frequency","frequency");
         FIELDS.put("replacesoundevent","sound_event"); FIELDS.put("soundlevel","sound_level");
         FIELDS.put("hintrender","hint_render"); FIELDS.put("titlestyle","title_style");
+        FIELDS.put("hideParentTitleOnReturn","hide_parent_title_on_return");
         FIELDS.put("titlesize","title_size"); FIELDS.put("replacesubtitlesize","subtitle_size");
         FIELDS.put("replacebutton","record_key"); FIELDS.put("language","language");
         FIELDS.put("languageLocked","language_locked"); FIELDS.put("bound","bound_viz");
@@ -80,6 +81,7 @@ final class ClassicMenuSettings {
             case "frequency": return ConfigData.formatFrequency(draft.getFrequency())+" Hz";
             case "soundlevel": return ConfigData.formatSoundLevel(draft.getSoundLevel());
             case "titlestyle": return t("commandui.titlestyle."+draft.getTitleStyle());
+            case "hideParentTitleOnReturn": return on(draft.shouldHideParentTitleOnReturn());
             case "titlesize": return size(draft.getTitleSize());
             case "replacesubtitlesize": return size(draft.getSubtitleSize());
             case "replacesoundevent": return "none".equals(draft.getSoundEvent()) ? t("commandui.common.none") : draft.getSoundEvent()+" ×"+draft.getSoundPitch();
@@ -113,6 +115,7 @@ final class ClassicMenuSettings {
     private void select(String op) {
         switch (op) {
             case "enabled": draft.setEnabled(!draft.isEnabled()); ui.refresh(); return;
+            case "hideParentTitleOnReturn": draft.setHideParentTitleOnReturn(!draft.shouldHideParentTitleOnReturn()); ui.refresh(); return;
             case "bound": draft.setBoundVizEnabled(!draft.isBoundVizEnabled()); ui.refresh(); return;
             case "mini": draft.setXaeroMinimapOverlayEnabled(!draft.isXaeroMinimapOverlayEnabled()); ui.refresh(); return;
             case "worldMap": draft.setXaeroWorldMapOverlayEnabled(!draft.isXaeroWorldMapOverlayEnabled()); ui.refresh(); return;

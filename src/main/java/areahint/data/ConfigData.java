@@ -45,6 +45,9 @@ public class ConfigData {
     
     // 域名标题样式：full、simple、mixed
     private String titleStyle;
+
+    // 返回同一层级链上的上级域名时隐藏跳字，默认关闭。
+    private boolean hideParentTitleOnReturn;
     
     // 模组启用状态：true为开启，false为关闭
     private boolean enabled;
@@ -172,6 +175,7 @@ public class ConfigData {
         copy.setFrequency(this.frequency);
         copy.setHintRender(normalizeRenderMode(this.hintRender));
         copy.setTitleStyle(normalizeStyleMode(this.titleStyle));
+        copy.setHideParentTitleOnReturn(this.hideParentTitleOnReturn);
         copy.setEnabled(this.enabled);
         copy.setRecordKey(this.recordKey);
         copy.setTitleSize(normalizeSize(this.titleSize));
@@ -244,6 +248,14 @@ public class ConfigData {
         if (isValidStyleMode(titleStyle)) {
             this.titleStyle = titleStyle;
         }
+    }
+
+    public boolean shouldHideParentTitleOnReturn() {
+        return hideParentTitleOnReturn;
+    }
+
+    public void setHideParentTitleOnReturn(boolean hideParentTitleOnReturn) {
+        this.hideParentTitleOnReturn = hideParentTitleOnReturn;
     }
     
     /**

@@ -749,6 +749,7 @@
   "screen.areahint.config.frequency": "감지 빈도",
   "screen.areahint.config.hint_render": "렌더링 모드",
   "screen.areahint.config.title_style": "스타일",
+  "screen.areahint.config.hide_parent_title_on_return": "상위 영역으로 돌아갈 때 제목 숨기기",
   "screen.areahint.config.title_size": "크기",
   "screen.areahint.config.subtitle_size": "부제목 크기",
   "screen.areahint.config.record_key": "기록 키",

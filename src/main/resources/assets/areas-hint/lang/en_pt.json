@@ -749,6 +749,7 @@
   "screen.areahint.config.frequency": "detectshun frequensy",
   "screen.areahint.config.hint_render": "render mode",
   "screen.areahint.config.title_style": "style",
+  "screen.areahint.config.hide_parent_title_on_return": "Stow the parent title on return",
   "screen.areahint.config.title_size": "size",
   "screen.areahint.config.subtitle_size": "SUBTITL SIZE",
   "screen.areahint.config.record_key": "record key",

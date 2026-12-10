@@ -7,6 +7,7 @@ import areahint.detection.AreaDetector;
 import areahint.detection.AsyncAreaDetector;
 import areahint.network.ClientNetworking;
 import areahint.render.RenderManager;
+import areahint.render.AreaTitleVisibility;
 import areahint.file.FileManager;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -39,8 +40,9 @@ public class AreashintClient implements ClientModInitializer {
 	// 当前维度标识符
 	private static Identifier currentDimension;
 	
-	// 当前区域名称（用于比较变化）
-	private static String currentAreaName = null;
+	// 可见标题按原有格式化文本去重，返回上级的判断单独使用真实域名。
+	private static String lastTitleText;
+	private static final AreaTitleVisibility titleVisibility = new AreaTitleVisibility();
 	// 玩家回到同一地址也会建立新的连接，文件和编辑草稿随连接切换。
 	private static ClientPacketListener currentConnection;
 	// 维度标识符缓存：同一个 RegistryKey 实例只转换一次，避免每 tick 分配新的 Identifier
@@ -48,7 +50,6 @@ public class AreashintClient implements ClientModInitializer {
 	private static Identifier cachedDimensionIdentifier = null;
 	// 上一次tick时玩家是否为null（用于检测进入世界）
 	private static boolean wasPlayerNull = true;
-	private static boolean hasShownAreaTitle; // 首次检测与已显示维度域名时，currentAreaName 都是 null
 	// 首次维度命名相关
 	private static String pendingFirstNameDimId = null; // 等待命名的维度ID
 	private static int firstNameTimeoutTicks = 0; // 超时计数器
@@ -425,7 +426,7 @@ public class AreashintClient implements ClientModInitializer {
 				areahint.approval.ApprovalClientManager.reset();
 
 				currentDimension = null;
-				currentAreaName = null;
+				lastTitleText = null;
 				currentConnection = null;
 				dimensionNamesConnection = null;
 				dimensionNamesUpdated = false;
@@ -433,7 +434,7 @@ public class AreashintClient implements ClientModInitializer {
 				cachedDimensionKey = null;
 				cachedDimensionIdentifier = null;
 				wasPlayerNull = true;
-				hasShownAreaTitle = false;
+				titleVisibility.reset();
 				pendingFirstNameDimId = null;
 				firstNameTimeoutTicks = 0;
 
@@ -510,8 +511,8 @@ public class AreashintClient implements ClientModInitializer {
 				// 首次检测等待当前世界的正式数据，旧标题和在途结果在此作废。
 				asyncAreaDetector.reset();
 				renderManager.clearAreaTitle();
-				currentAreaName = null;
-				hasShownAreaTitle = false;
+				lastTitleText = null;
+				titleVisibility.reset();
 				clearPendingFirstName();
 			}
 
@@ -549,7 +550,7 @@ public class AreashintClient implements ClientModInitializer {
 				return;
 			}
 
-			if (!hasShownAreaTitle) {
+			if (!titleVisibility.hasDetection()) {
 				// 等当前维度的数据就绪后再读取此刻的玩家坐标；等待期间也不提交异步检测。
 				if (areahint.world.ClientWorldFolderManager.isAreaDataReady(getDimensionFileName(currentDimension))) {
 					detectCurrentArea(player);
@@ -574,11 +575,16 @@ public class AreashintClient implements ClientModInitializer {
 
 	private static void updateAreaTitle(AreaData area, String areaName) {
 		areahint.log.AreaChangeTracker.handlePrecomputedChange(area, currentDimension);
-		if (hasShownAreaTitle && Objects.equals(currentAreaName, areaName)) {
+		boolean wasVisible = titleVisibility.isVisible();
+		if (!titleVisibility.update(area == null ? null : area.getName(),
+				ClientConfig.shouldHideParentTitleOnReturn(), areaDetector::getParentAreaName)) {
+			if (wasVisible) renderManager.clearAreaTitle();
 			return;
 		}
-		currentAreaName = areaName;
-		hasShownAreaTitle = true;
+		if (wasVisible && Objects.equals(lastTitleText, areaName)) {
+			return;
+		}
+		lastTitleText = areaName;
 		if (areaName != null) {
 			renderManager.showAreaTitle(areaName, area.getColor(), getAreaSubtitle(area), getAreaSubtitleColor(area));
 		} else {
@@ -648,8 +654,8 @@ public class AreashintClient implements ClientModInitializer {
 	 * 模组关闭时只停止域名显示和检测，不清理已经接收并保存到本地的服务端文件。
 	 */
 	public static void clearAreaDisplayState() {
-		currentAreaName = null;
-		hasShownAreaTitle = false;
+		lastTitleText = null;
+		titleVisibility.reset();
 		areahint.log.AreaChangeTracker.reset();
 
 		if (asyncAreaDetector != null) {

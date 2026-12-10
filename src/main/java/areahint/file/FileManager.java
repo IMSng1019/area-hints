@@ -128,6 +128,8 @@ public class FileManager {
                     "  // TitleStyle: 域名标题样式\n" +
                     "  // 选项: \"full\" (显示完整路径), \"simple\" (仅显示当前级别), \"mixed\" (混合模式)\n" +
                     "  \"titleStyle\": \"" + defaultConfig.getTitleStyle() + "\",\n\n" +
+                    "  // 返回上级域名或当前维度域名时隐藏跳字\n" +
+                    "  \"hideParentTitleOnReturn\": " + defaultConfig.shouldHideParentTitleOnReturn() + ",\n\n" +
                     "  // Enabled: 模组启用状态\n" +
                     "  // true: 启用模组, false: 禁用模组\n" +
                     "  \"enabled\": " + defaultConfig.isEnabled() + ",\n\n" +
@@ -389,6 +391,7 @@ public class FileManager {
         if (!json.has("frequency")) { config.setFrequency(defaults.getFrequency()); changed = true; }
         if (!json.has("hintRender")) { config.setHintRender(defaults.getHintRender()); changed = true; }
         if (!json.has("titleStyle")) { config.setTitleStyle(defaults.getTitleStyle()); changed = true; }
+        if (!json.has("hideParentTitleOnReturn")) { config.setHideParentTitleOnReturn(defaults.shouldHideParentTitleOnReturn()); changed = true; }
         if (!json.has("enabled")) { config.setEnabled(defaults.isEnabled()); changed = true; }
         if (!json.has("recordKey")) { config.setRecordKey(defaults.getRecordKey()); changed = true; }
         if (!json.has("titleSize")) { config.setTitleSize(defaults.getTitleSize()); changed = true; }
@@ -426,6 +429,8 @@ public class FileManager {
                     "  // TitleStyle: 域名标题样式\n" +
                     "  // 选项: \"full\" (显示完整路径), \"simple\" (仅显示当前级别), \"mixed\" (混合模式)\n" +
                     "  \"titleStyle\": \"" + config.getTitleStyle() + "\",\n\n" +
+                    "  // 返回上级域名或当前维度域名时隐藏跳字\n" +
+                    "  \"hideParentTitleOnReturn\": " + config.shouldHideParentTitleOnReturn() + ",\n\n" +
                     "  // Enabled: 模组启用状态\n" +
                     "  // true: 启用模组, false: 禁用模组\n" +
                     "  \"enabled\": " + config.isEnabled() + ",\n\n" +

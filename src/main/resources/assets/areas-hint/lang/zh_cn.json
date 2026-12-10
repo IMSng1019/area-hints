@@ -749,6 +749,7 @@
   "screen.areahint.config.frequency": "检测频率",
   "screen.areahint.config.hint_render": "提示渲染方式",
   "screen.areahint.config.title_style": "标题样式",
+  "screen.areahint.config.hide_parent_title_on_return": "返回上级域名时隐藏跳字",
   "screen.areahint.config.title_size": "标题大小",
   "screen.areahint.config.subtitle_size": "副字幕大小",
   "screen.areahint.config.record_key": "记录按键",

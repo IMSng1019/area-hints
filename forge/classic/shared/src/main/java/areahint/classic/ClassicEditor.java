@@ -95,6 +95,14 @@ public final class ClassicEditor {
         return area == null ? null : area.name;
     }
 
+    /** 按真实域名回溯当前快照中的直属上级，严格递减的等级可截断错误引用。 */
+    String getParentAreaName(String name) {
+        ClassicArea area = detector == null ? null : detector.byName.get(name);
+        if (area == null || area.level <= 1) return null;
+        ClassicArea parent = detector.byName.get(area.parent);
+        return parent != null && parent.level == area.level - 1 ? parent.name : null;
+    }
+
     public void load(String dimension, String json) {
         JsonArray array = new JsonParser().parse(json).getAsJsonArray();
         List<JsonObject> next = new ArrayList<>();

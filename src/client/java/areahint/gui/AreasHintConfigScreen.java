@@ -112,6 +112,12 @@ public class AreasHintConfigScreen extends Screen {
             draft.setTitleStyle(nextValue(draft.getTitleStyle(), STYLE_MODES));
             button.setMessage(styleText(draft.getTitleStyle()));
         }));
+        ButtonWidget parentTitleToggle = onOffButton(draft.shouldHideParentTitleOnReturn(), button -> {
+            draft.setHideParentTitleOnReturn(!draft.shouldHideParentTitleOnReturn());
+            button.setMessage(onOffText(draft.shouldHideParentTitleOnReturn()));
+        });
+        parentTitleToggle.setWidth(COMPACT_BUTTON_WIDTH);
+        this.list.addButton("screen.areahint.config.hide_parent_title_on_return", parentTitleToggle);
         this.titleSizeButton = cycleButton(sizeText(draft.getTitleSize()), button -> {
             draft.setTitleSize(nextValue(draft.getTitleSize(), SIZE_MODES));
             button.setMessage(sizeText(draft.getTitleSize()));

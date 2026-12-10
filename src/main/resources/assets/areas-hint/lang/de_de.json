@@ -749,6 +749,7 @@
   "screen.areahint.config.frequency": "Erkennungsfrequenz",
   "screen.areahint.config.hint_render": "Render-Modus",
   "screen.areahint.config.title_style": "Stil",
+  "screen.areahint.config.hide_parent_title_on_return": "Titel bei Rückkehr ausblenden",
   "screen.areahint.config.title_size": "Größe",
   "screen.areahint.config.subtitle_size": "Untertitelgröße",
   "screen.areahint.config.record_key": "Aufzeichnungstaste",

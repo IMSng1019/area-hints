@@ -749,6 +749,7 @@
   "screen.areahint.config.frequency": "Частота обнаружения",
   "screen.areahint.config.hint_render": "Режим рендеринга",
   "screen.areahint.config.title_style": "Стиль",
+  "screen.areahint.config.hide_parent_title_on_return": "Скрывать заголовок при возврате",
   "screen.areahint.config.title_size": "Размер",
   "screen.areahint.config.subtitle_size": "Размер субтитра",
   "screen.areahint.config.record_key": "Клавиша записи",

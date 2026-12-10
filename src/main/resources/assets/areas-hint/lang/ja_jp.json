@@ -749,6 +749,7 @@
   "screen.areahint.config.frequency": "検出頻度",
   "screen.areahint.config.hint_render": "描画モード",
   "screen.areahint.config.title_style": "スタイル",
+  "screen.areahint.config.hide_parent_title_on_return": "上位エリアに戻るときはタイトルを隠す",
   "screen.areahint.config.title_size": "サイズ",
   "screen.areahint.config.subtitle_size": "サブタイトルサイズ",
   "screen.areahint.config.record_key": "記録キー",

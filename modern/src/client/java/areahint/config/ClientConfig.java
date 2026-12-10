@@ -155,6 +155,10 @@ public class ClientConfig {
     public static String getTitleStyle() {
         return config.getTitleStyle();
     }
+
+    public static boolean shouldHideParentTitleOnReturn() {
+        return config.shouldHideParentTitleOnReturn();
+    }
     
     /**
      * 设置域名标题样式

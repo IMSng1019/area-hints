@@ -1,5 +1,6 @@
 package areahint.classic;
 
+import areahint.data.ConfigData;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -44,6 +45,56 @@ final class ClassicHudTest {
         if (ClassicClientSettings.scale(true)!=0.8f) throw new AssertionError("最小字号的自动副字幕");
         ClassicClientSettings.apply(new String[]{"titlesize","custom:2.2"});
         if (Math.abs(ClassicClientSettings.scale(true)-1.76f)>.001f) throw new AssertionError("自定义字号的自动副字幕");
+        parentReturnTitles(vertices, root, child);
+    }
+
+    private static void parentReturnTitles(String vertices, String root, String child) throws IOException {
+        ConfigData original = ClassicClientSettings.get().copy();
+        try {
+            ConfigData settings = original.copy();
+            settings.setHideParentTitleOnReturn(true);
+            ClassicClientSettings.save(settings);
+
+            String leaf = "{\"level\":3,\"name\":\"Leaf\",\"base-name\":\"Child\"," + vertices + "}";
+            String other = "{\"level\":1,\"name\":\"Other\",\"surfacename\":\"Street\"," + vertices + "}";
+            String areas = "[" + root + "," + child + "," + leaf + "," + other + "]";
+            ClassicEditor editor = new ClassicEditor();
+            editor.load("minecraft:overworld", areas);
+            ClassicHud hud = new ClassicHud();
+            long now = 1_000_000_000L;
+            expectTitle(hud, editor, null, "Wilderness", now++);
+            expectTitle(hud, editor, "Child", "Street", now++);
+            expectTitle(hud, editor, "Leaf", "Leaf", now++);
+            expectTitle(hud, editor, "Child", "", now++);
+            editor.load("minecraft:overworld", areas);
+            if (hud.update(editor, "Child", "Wilderness", "#ffffff", now++) || hud.started() != 0)
+                throw new AssertionError("重读同一域名时补播了已隐藏的标题");
+            if (!"Street".equals(hud.title())) throw new AssertionError("调试信息应能读取当前域名");
+            expectTitle(hud, editor, "Leaf", "Leaf", now++);
+            expectTitle(hud, editor, "Root", "", now++);
+            expectTitle(hud, editor, "Other", "Street", now++);
+            expectTitle(hud, editor, null, "", now++);
+            expectTitle(hud, editor, "Child", "Street", now++);
+            expectTitle(hud, editor, "Other", "Street", now++);
+            editor.load("minecraft:the_nether", areas);
+            expectTitle(hud, editor, "Other", "Street", now);
+            if (hud.started() != now) throw new AssertionError("跨维度的同名标题应重新播放");
+            editor.load("minecraft:the_end", areas);
+            expectTitle(hud, editor, null, "Wilderness", ++now);
+            hud.clear();
+            expectTitle(hud, editor, "Root", "Root", ++now);
+        } finally {
+            ClassicClientSettings.save(original);
+        }
+    }
+
+    private static void expectTitle(ClassicHud hud, ClassicEditor editor, String area, String expected, long now) {
+        if (!hud.update(editor, area, "Wilderness", "#ffffff", now))
+            throw new AssertionError("域名切换应继续通知日志和音效：" + area);
+        Trace trace = new Trace();
+        hud.render(trace, 640, 360, now + 1_000_000_000L, false);
+        if (expected.isEmpty() != trace.calls.isEmpty() || (!expected.isEmpty() && !expected.equals(hud.title())))
+            throw new AssertionError("进入 " + area + " 时标题应为「" + expected + "」，实际为「" + hud.title() + "」");
     }
 
     private static class Trace implements ClassicHud.Painter {

@@ -409,6 +409,15 @@ public class AreaDetector {
         return result;
     }
     
+    /** 返回检测索引中的直属上级域名，层级错误或断链时停止回溯。 */
+    public String getParentAreaName(String name) {
+        Map<String, AreaData> byName = index.areasByName;
+        AreaData area = byName.get(name);
+        if (area == null || area.getLevel() <= 1) return null;
+        AreaData parent = byName.get(area.getBaseName());
+        return parent != null && parent.getLevel() == area.getLevel() - 1 ? parent.getName() : null;
+    }
+
     /**
      * 构建区域的完整路径
      * @param area 区域

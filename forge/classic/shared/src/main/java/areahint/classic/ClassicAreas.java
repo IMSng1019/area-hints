@@ -22,6 +22,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** 五个旧 Forge 入口共用的世界文件和域名检测；每次开启服务端创建独立实例。 */
 public final class ClassicAreas {
@@ -29,6 +30,8 @@ public final class ClassicAreas {
     private static final String[] DEFAULT_NAMES = {"蛮荒大陆", "恶堕之域", "终末之地"};
     private static final Gson JSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
     private final Path directory;
+    private final BooleanSupplier privateWorld;
+    private boolean lastPrivateWorld;
     final ClassicDocuments documents;
     final Map<UUID, ClassicCommands.Session> commands = new HashMap<>();
     final Map<UUID, JsonObject> revisions = new HashMap<>();
@@ -37,7 +40,28 @@ public final class ClassicAreas {
     private long dataVersion;
 
     /** 维度名称、描述或域名几何变化均触发在线客户端重新读取当前维度。 */
-    public synchronized long dataVersion() { return dataVersion; }
+    public synchronized long dataVersion() {
+        // 局域网在玩家在线时开放，既有客户端也要重新获取生效的审批策略。
+        boolean current = privateWorld.getAsBoolean();
+        if (lastPrivateWorld != current) {
+            lastPrivateWorld = current;
+            dataVersion++;
+        }
+        return dataVersion;
+    }
+
+    public boolean approvalEnabled(boolean urban) {
+        return !privateWorld.getAsBoolean() && (urban ? ClassicServerSettings.isSubmitUrbanArea() : ClassicServerSettings.isSubmitApproval());
+    }
+
+    boolean approvalEnabled(JsonObject request) {
+        return approvalEnabled("applyurbanarea".equals(ClassicArea.string(request,"operation")));
+    }
+
+    void requireActiveReview(JsonObject request) throws IOException {
+        if (!approvalEnabled(request)) throw new IOException("approval.error.disabled");
+    }
+
     // 仅 1.7.10 缺少旁观模式，跨版本存档仍保留原值，应用时使用该世界的原版默认模式。
     private String spectatorFallback;
 
@@ -62,12 +86,18 @@ public final class ClassicAreas {
         }
     }
 
-    private ClassicAreas(Path directory) {
+    private ClassicAreas(Path directory, BooleanSupplier privateWorld, boolean personal) {
         this.directory = directory;
-        this.documents = new ClassicDocuments(directory);
+        this.privateWorld = privateWorld;
+        this.lastPrivateWorld = privateWorld.getAsBoolean();
+        this.documents = new ClassicDocuments(directory,personal);
     }
 
     public static ClassicAreas open(File configDir, String worldName) throws IOException {
+        return open(configDir, worldName, () -> false);
+    }
+
+    public static ClassicAreas open(File configDir, String worldName, BooleanSupplier privateWorld) throws IOException {
         // 沿用 WorldFolderManager 的中文世界名及 Windows 文件名清理规则。
         String name = worldName == null ? "" : worldName.replaceAll("[<>:\"|?*\\\\/\\p{Cntrl}]", "_")
                 .trim().replaceAll("^[.\\s]+|[.\\s]+$", "");
@@ -75,6 +105,15 @@ public final class ClassicAreas {
         if (name.length() > 50) name = name.substring(0, 50);
         Path game = configDir.toPath().toAbsolutePath().normalize().getParent();
         Path directory = game.resolve("areas-hint").resolve("localhost_" + name);
+        return open(directory,privateWorld,false);
+    }
+
+    static ClassicAreas openPersonal(Path directory) throws IOException {
+        return open(directory,() -> true,true);
+    }
+
+    // 个人目录和服务端存档复用几何校验、写入事务及旧字段兼容逻辑。
+    private static ClassicAreas open(Path directory, BooleanSupplier privateWorld, boolean personal) throws IOException {
         Files.createDirectories(directory);
         JsonArray defaults = new JsonArray();
         for (int i = 0; i < PATHS.length; i++) {
@@ -86,7 +125,7 @@ public final class ClassicAreas {
             defaults.add(dimension);
         }
         createDefault(directory.resolve("dimensional_names.json"), JSON.toJson(defaults));
-        ClassicAreas result = new ClassicAreas(directory);
+        ClassicAreas result = new ClassicAreas(directory,privateWorld,personal);
         result.documents.recover();
         result.reload();
         return result;
@@ -262,7 +301,9 @@ public final class ClassicAreas {
         policy.addProperty("color",dimensionColor(dimension));
         policy.addProperty("world",directory.getFileName().toString().substring("localhost_".length()));
         policy.add("dimensions",dimensionRows);
-        policy.add("config",ClassicServerSettings.toJson());
+        JsonObject config = ClassicServerSettings.toJson();
+        config.addProperty("submit_approval",approvalEnabled(false));
+        policy.add("config",config);
         try { policy.add("dimensionDocument",ClassicDocuments.read(descriptionFile(dimension,dimension,true))); }
         catch (IOException e) { ClassicIntegrations.LOG.warning("读取维度介绍失败："+e); }
         return policy;
@@ -279,7 +320,7 @@ public final class ClassicAreas {
         validateDocument(path, after);
         boolean urban = "applyurbanarea".equals(operation);
         if (urban && !ClassicServerSettings.isSubmitUrbanArea()) throw new IOException("approval.error.disabled");
-        if (id != null && !operator && (urban || ClassicServerSettings.isSubmitApproval())) {
+        if (id != null && !operator && approvalEnabled(urban)) {
             JsonObject edit = revisions.get(id);
             boolean revising = edit != null && operation.equals(ClassicArea.string(edit,"operation")) &&
                     dimension.equals(ClassicArea.string(edit,"dimension"));

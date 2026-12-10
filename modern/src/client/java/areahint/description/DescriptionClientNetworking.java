@@ -1,10 +1,10 @@
 package areahint.description;
 
-import areahint.AreashintClient;
 import areahint.i18n.I18nManager;
 import areahint.network.Channel;
 import areahint.network.ClientNetworkCompat;
 import areahint.network.NetworkBuf;
+import areahint.world.ClientWorldFolderManager;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.ChatFormatting;
@@ -74,6 +74,7 @@ public final class DescriptionClientNetworking {
     }
 
     public static void sendQuery(String targetType, String dimensionType, String targetName) {
+        if (!ClientWorldFolderManager.canSendWorldData(Channel.C2S_DESCRIPTION_QUERY)) return;
         NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
         buf.writeString(clean(targetType));
         buf.writeString(clean(dimensionType));
@@ -82,12 +83,13 @@ public final class DescriptionClientNetworking {
     }
 
     public static void sendCurrentAreaQuery() {
-        if (ClientNetworkCompat.get().canSend(Channel.C2S_DESCRIPTION_CURRENT_QUERY)) {
+        if (ClientWorldFolderManager.canSendWorldData(Channel.C2S_DESCRIPTION_CURRENT_QUERY)) {
             ClientNetworkCompat.get().sendToServer(Channel.C2S_DESCRIPTION_CURRENT_QUERY, ClientNetworkCompat.get().newBuffer());
         }
     }
 
     public static void sendListRequest(String operation, String targetType, String dimensionType, String query) {
+        if (!ClientWorldFolderManager.canSendWorldData(Channel.C2S_DESCRIPTION_LIST_REQUEST)) return;
         NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
         buf.writeString(clean(operation));
         buf.writeString(clean(targetType));
@@ -97,6 +99,7 @@ public final class DescriptionClientNetworking {
     }
 
     public static void sendEditQuery(String targetType, String dimensionType, String targetName) {
+        if (!ClientWorldFolderManager.canSendWorldData(Channel.C2S_DESCRIPTION_EDIT_QUERY)) return;
         NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
         buf.writeString(clean(targetType));
         buf.writeString(clean(dimensionType));
@@ -105,6 +108,7 @@ public final class DescriptionClientNetworking {
     }
 
     public static boolean sendWrite(String targetType, String dimensionType, String targetName, String description) {
+        if (!ClientWorldFolderManager.canSendWorldData(Channel.C2S_DESCRIPTION_WRITE)) return false;
         if (description == null || description.length() > DescriptionServerNetworking.MAX_DESCRIPTION_LENGTH) {
             Minecraft client = Minecraft.getInstance();
             if (client.player != null) {
@@ -122,6 +126,7 @@ public final class DescriptionClientNetworking {
     }
 
     public static void sendDelete(String targetType, String dimensionType, String targetName) {
+        if (!ClientWorldFolderManager.canSendWorldData(Channel.C2S_DESCRIPTION_DELETE)) return;
         NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
         buf.writeString(clean(targetType));
         buf.writeString(clean(dimensionType));

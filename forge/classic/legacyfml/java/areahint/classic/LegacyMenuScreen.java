@@ -82,13 +82,20 @@ class LegacyMenuScreen extends GuiScreen implements ClassicMenuFlow.Host, Classi
         }
     }
     @Override public boolean doesGuiPauseGame() { return false; }
+    @Override public boolean personal() { return LegacyPersonal.local(); }
     public void box(int l,int t,int r,int b,int color) { drawRect(l,t,r,b,color); }
     public void text(String value,int x,int y,int color) { LegacyClientEvents.font().drawStringWithShadow(value,x,y,color); }
     public int width(String value) { return LegacyClientEvents.font().getStringWidth(value); }
     public String trim(String value,int w) { return LegacyClientEvents.font().trimStringToWidth(value,w); }
     public String translate(String key) { return LegacyPersonal.tr(key); }
     public boolean request(String body) {
-        return !LegacyPersonal.local() && ClassicEditor.CLIENT.dimension()!=null && LegacyChannel.submit("menu\n"+ClassicEditor.CLIENT.dimension()+"\n"+body);
+        if (LegacyPersonal.local()) {
+            if (!LegacyEditorClient.canEditPersonal()) return false;
+            try { receive(LegacyPersonal.LOCAL.menu(ClassicEditor.CLIENT,body,LegacyClientEvents.player().getGameProfile().getName())); }
+            catch (java.io.IOException invalid) { return false; }
+            return true;
+        }
+        return ClassicEditor.CLIENT.dimension()!=null && LegacyChannel.submit("menu\n"+ClassicEditor.CLIENT.dimension()+"\n"+body);
     }
     public void command(String value) { LegacyClientEvents.command(value); }
     public void close() { mc.displayGuiScreen(parent); }

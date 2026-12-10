@@ -1,72 +1,133 @@
 package areahint.classic;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
+import areahint.world.PersonalWorldFolder;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import java.io.File;
 import java.io.IOException;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.UUID;
+import java.util.function.Consumer;
 
-/** 未安装模组的服务器沿用主版的“地址_TempWorld”只读客户端数据，不触发服务端编辑或写入。 */
+/** 远端没有域名模组时，在当前服务器和账号的个人目录处理域名读写。 */
 public final class ClassicLocalWorld {
-    private String title, color;
     private Path folder;
-    private String filename;
+    private ClassicAreas areas;
+    private String dimension;
+    private UUID owner;
 
-    public void load(ClassicEditor editor, File gameDir, String address, String dim) throws IOException {
-        Path root = gameDir.toPath().resolve("areas-hint");
-        folder = root.resolve(ClassicWorldCache.server(address)+"_TempWorld");
-        filename = ClassicWorldCache.geometry(dim);
-        title = dim;
-        color = null;
-        for (JsonElement entry : read(folder.resolve("dimensional_names.json"))) {
-            JsonObject record = entry.getAsJsonObject();
-            if (dim.equals(ClassicArea.string(record,"dimensionId"))) {
-                String name = ClassicArea.string(record,"displayName");
-                if (name!=null) title=name;
-                color=ClassicArea.string(record,"color");
-                break;
-            }
+    public void reset() {
+        folder = null;
+        areas = null;
+        dimension = null;
+        owner = null;
+    }
+
+    public void load(ClassicEditor editor, File gameDir, String address, UUID player, String dim) throws IOException {
+        reset();
+        Path root = gameDir.toPath().toAbsolutePath().normalize().resolve("areas-hint");
+        Path personal = PersonalWorldFolder.resolve(root,address,player);
+        Path previous = root.resolve(ClassicWorldCache.server(address) + "_TempWorld");
+        PersonalWorldFolder.initialize(personal,previous);
+        withLock(personal,() -> {
+            areas = ClassicAreas.openPersonal(personal);
+            folder = personal;
+            owner = player;
+            dimension = dim;
+            refresh(editor);
+            return null;
+        });
+    }
+
+    private interface FileAction<T> { T run() throws IOException; }
+
+    private static synchronized <T> T withLock(Path directory, FileAction<T> action) throws IOException {
+        // 进程内避免重复锁定；和新版客户端共用文件锁，进程中断后由操作系统释放。
+        try (FileChannel channel=FileChannel.open(directory.resolve(".personal-edit.lock"),StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+             FileLock lock=channel.lock()) {
+            return action.run();
         }
-        editor.load(dim,filename==null ? "[]" : read(folder.resolve(filename+".json")).toString());
     }
 
-    /** 查看描述时才访问对应数据库文件，包括维度描述和联合域名共享的说明。 */
-    public JsonObject book(ClassicEditor model,double x,double y,double z) throws IOException {
-        String name=model.areaNameAt(x,y,z);
-        String label=title;
-        Path directory=folder.resolve("database");
-        if (name!=null) {
-            label=name;
-            for (JsonObject area : model.areas()) if (name.equals(ClassicArea.string(area,"name"))) {
-                String surface=ClassicArea.string(area,"surfacename");
-                if (surface!=null) label=surface;
-                break;
-            }
-            directory=directory.resolve(filename);
+    private void refresh(ClassicEditor editor) {
+        editor.load(dimension,areas.snapshot(dimension));
+        editor.loadDescriptions(areas.descriptionSnapshot(dimension));
+    }
+
+    private void verify(ClassicEditor editor) throws IOException {
+        if (areas == null || !dimension.equals(editor.dimension())) throw new IOException("vizedit.client.invalid_session");
+    }
+
+    private <T> T access(ClassicEditor editor, FileAction<T> action) throws IOException {
+        verify(editor);
+        return withLock(folder,() -> {
+            // 在锁内恢复事务并读取其他客户端的修改，现有编辑草稿仍按其原始内容检查冲突。
+            areas.documents.recover();
+            areas.reload();
+            try {
+                return action.run();
+            } finally { refresh(editor); }
+        });
+    }
+
+    public void save(ClassicEditor editor, String request, String author, boolean createOnly) throws IOException {
+        access(editor,() -> areas.submitEdit(dimension,request,null,author,true,createOnly));
+    }
+
+    public void add(ClassicEditor editor, String json, String author) throws IOException {
+        access(editor,() -> areas.submitAdd(dimension,json,null,author,true));
+    }
+
+    public boolean command(ClassicEditor editor, String[] args, String author, Consumer<String> reply) throws IOException {
+        if (args.length==0 || !ClassicCommands.names().contains(args[0])) return false;
+        access(editor,() -> {
+            ClassicCommands.execute(areas,dimension,owner,author,true,args,reply);
+            return null;
+        });
+        return true;
+    }
+
+    public String menu(ClassicEditor editor, String body, String author) throws IOException {
+        return access(editor,() -> ClassicMenuServer.handle(areas,dimension,owner,author,true,body));
+    }
+
+    public boolean chat(ClassicEditor editor, String message, String author, Consumer<String> reply) throws IOException {
+        verify(editor);
+        String[] args=ClassicCommands.chatInput(areas,dimension,owner,message);
+        if (args==null) return false;
+        if (args.length==0) reply.accept(ClassicClientSettings.translate("command.prompt.altitude_2"));
+        else {
+            command(editor,args,author,reply);
+            if ("sethigh".equals(args[0]) && "custom".equals(args[1])) command(editor,new String[]{"sethigh","confirm"},author,reply);
         }
-        JsonObject book=new JsonObject();
-        book.addProperty("title",label);
-        Path file=directory.resolve(ClassicWorldCache.safe(label)+".json");
-        String description="";
-        if (Files.isRegularFile(file)) try (Reader reader=Files.newBufferedReader(file,StandardCharsets.UTF_8)) {
-            description=ClassicArea.string(new JsonParser().parse(reader).getAsJsonObject(),"description");
-        } catch (RuntimeException invalid) { throw new IOException(file.toString(),invalid); }
-        book.addProperty("text",description==null ? "" : description);
-        return book;
+        return true;
     }
 
-    private static JsonArray read(Path file) throws IOException {
-        if (Files.notExists(file)) return new JsonArray();
-        try (Reader reader = Files.newBufferedReader(file,StandardCharsets.UTF_8)) {
-            return new JsonParser().parse(reader).getAsJsonArray();
-        } catch (RuntimeException invalid) { throw new IOException(file.toString(),invalid); }
+    public boolean record(double x, double z) {
+        if (areas==null || !ClassicCommands.record(areas,dimension,owner,x,z)) return false;
+        ClassicRecording.point(x,z);
+        return true;
     }
 
-    public String title() { return title; }
-    public String color() { return color; }
+    public JsonObject book(ClassicEditor editor, double x, double y, double z) throws IOException {
+        return access(editor,() -> {
+            String name = areas.areaNameAt(dimension,x,y,z);
+            JsonObject book = new JsonObject();
+            book.addProperty("title",areas.bookTitle(dimension,name));
+            String body = areas.description(dimension,name,name == null);
+            book.addProperty("text",body == null ? "" : body);
+            return book;
+        });
+    }
+
+    public String title() { return areas.dimensionName(dimension); }
+    public String color() { return areas.dimensionColor(dimension); }
+
+    /** 校验错误沿用编辑器翻译键，磁盘错误统一用存储提示。 */
+    public static String error(Exception failure) {
+        String message=failure.getMessage();
+        return message!=null && message.matches("[a-z]+\\.[a-z0-9_.]+") ? message : "vizedit.error.storage";
+    }
 }

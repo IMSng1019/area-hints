@@ -78,9 +78,16 @@ public final class CommandMenu extends NativeMenuScreen implements ClassicMenuFl
         return super.charTyped(c,mods);
     }
     @Override public boolean isPauseScreen() { return false; }
+    @Override public boolean personal() { return ClientPresentation.local(); }
     public String translate(String key) { return ClientPresentation.label(key); }
     public boolean request(String body) {
-        return minecraft.player!=null && !ClientPresentation.local() && ClientEditor.EDITOR.dimension()!=null &&
+        if (ClientPresentation.local()) {
+            if (!ClientEditor.canEditPersonal(minecraft)) return false;
+            try { receive(ClientPresentation.LOCAL.menu(ClientEditor.EDITOR,body,minecraft.player.getGameProfile().getName())); }
+            catch (java.io.IOException invalid) { return false; }
+            return true;
+        }
+        return minecraft.player!=null && ClientEditor.EDITOR.dimension()!=null &&
                 EditorChannel.toServer("menu",ClientEditor.EDITOR.dimension(),body);
     }
     public void command(String value) {

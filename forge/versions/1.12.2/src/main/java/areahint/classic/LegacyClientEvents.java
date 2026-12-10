@@ -56,7 +56,10 @@ public final class LegacyClientEvents {
         MinecraftForge.EVENT_BUS.register(listener);
     }
 
-    static Entity player() { return Minecraft.getMinecraft().player; }
+    static net.minecraft.entity.player.EntityPlayer player() { return Minecraft.getMinecraft().player; }
+    static NetworkManager connection(Minecraft mc) {
+        return mc.getConnection()==null ? null : mc.getConnection().getNetworkManager();
+    }
     static FontRenderer font() { return Minecraft.getMinecraft().fontRenderer; }
     static String keyName() { return GameSettings.getKeyDisplayString(RECORD.getKeyCode()); }
 
@@ -152,7 +155,7 @@ public final class LegacyClientEvents {
     public void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
-        NetworkManager connection = mc.getConnection() == null ? null : mc.getConnection().getNetworkManager();
+        NetworkManager connection = connection(mc);
         LegacyEditorClient.tick(connection, player());
         boolean peer=LegacyPeers.connected(connection);
         String host=mc.getCurrentServerData()==null ? null : mc.getCurrentServerData().serverIP;
@@ -189,10 +192,10 @@ public final class LegacyClientEvents {
                 if (++held == 10) LegacyEditorClient.recordingPanel();
             } else if ((tapped || held > 0) && held < 10) LegacyEditorClient.recordHere(player());
         } else if (down && !previous && player() != null && ClassicXaero.isWorldMap(mc.currentScreen)) {
-            mc.player.sendChatMessage("/areahint editviz");
+            command("/areahint editviz");
         } else if (player()!=null && mc.currentScreen==null && !peer) {
-            if (down && ++held==10) mc.displayGuiScreen(new LegacyMenuScreen("settings"));
-            if (!down && (held>0 || tapped) && held<10) LegacyPersonal.localCommand(new String[]{"description"});
+            if (down && ++held==10) mc.displayGuiScreen(new LegacyMenuScreen());
+            if (!down && (held>0 || tapped) && held<10) LegacyPersonal.recordOrDescribe();
         } else if (player() != null && mc.currentScreen == null && peer) {
             if (down && ++held == 10) mc.displayGuiScreen(new LegacyMenuScreen());
             if (!down && (held > 0 || tapped) && held < 10 && LegacyChannel.submit("record:" + ClassicAreas.dimension(player().dimension)))

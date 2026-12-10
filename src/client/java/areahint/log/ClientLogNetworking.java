@@ -4,6 +4,7 @@ import areahint.AreashintClient;
 import areahint.network.Channel;
 import areahint.network.ClientNetworkCompat;
 import areahint.network.NetworkBuf;
+import areahint.world.ClientWorldFolderManager;
 
 /**
  * 客户端日志网络处理
@@ -19,7 +20,7 @@ public class ClientLogNetworking {
      * @param dimensionalName 维度域名名称
      */
     public static void sendEnterAreaMessage(String areaName, int areaLevel, String surfaceName, String dimensionalName) {
-        if (!ClientNetworkCompat.get().canSend(Channel.C2S_AREA_LOG)) {
+        if (!ClientWorldFolderManager.canSendWorldData(Channel.C2S_AREA_LOG)) {
             return;
         }
 
@@ -49,7 +50,7 @@ public class ClientLogNetworking {
      * @param dimensionalName 维度域名名称
      */
     public static void sendLeaveAreaMessage(String areaName, int areaLevel, String surfaceName, String dimensionalName) {
-        if (!ClientNetworkCompat.get().canSend(Channel.C2S_AREA_LOG)) {
+        if (!ClientWorldFolderManager.canSendWorldData(Channel.C2S_AREA_LOG)) {
             return;
         }
 

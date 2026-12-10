@@ -56,7 +56,9 @@ final class ClassicMenuTest {
     private static void walkScreens(Path game,ClassicAreas areas,UUID id) throws java.io.IOException {
         ClassicClientSettings.load(game.toFile());
         final ClassicMenuFlow[] screen=new ClassicMenuFlow[1];
+        final boolean[] personal={false};
         screen[0]=new ClassicMenuFlow(new ClassicMenuFlow.Host() {
+            public boolean personal() { return personal[0]; }
             public String translate(String key) { return key; }
             public boolean request(String body) {
                 screen[0].receive(ClassicMenuServer.handle(areas,DIM,id,"admin",true,body)); return true;
@@ -112,6 +114,14 @@ final class ClassicMenuTest {
         click(ui,"vizedit.ui.color"); ui.page.submit.accept("#445566");
         click(ui,"commandui.button.confirm"); click(ui,"commandui.button.confirm");
         check(areas.area(DIM,"南城 <C>").get("color").getAsString().equals("#445566"));
+        ui.start("help",null);
+        check(ui.page.visible().stream().anyMatch(row->row.label.endsWith("/areahint tcp")));
+        personal[0]=true;
+        ui.start("help",null);
+        check(ui.page.visible().stream().noneMatch(row->row.label.endsWith("/areahint tcp") || row.label.endsWith("/areahint serverlanguage")));
+        check(ui.page.visible().stream().anyMatch(row->row.label.endsWith("/areahint editviz")));
+        ui.start(null,java.util.Collections.singletonList("南城"));
+        check(ui.page.visible().stream().noneMatch(row->"commandui.tcp.title".equals(row.label)));
     }
     private static void click(ClassicMenuFlow ui,String prefix) {
         for (ClassicMenuFlow.Entry row:ui.page.entries) if (row.action!=null && row.label.startsWith(prefix)) {

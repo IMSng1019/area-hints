@@ -13,7 +13,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.network.ServerInfo;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.util.Identifier;
 import net.minecraft.world.dimension.DimensionType;
@@ -46,11 +46,8 @@ public class AreashintClient implements ClientModInitializer {
 	
 	// 当前区域名称（用于比较变化）
 	private static String currentAreaName = null;
-	// 当前服务器地址（用于检测服务器变化）
-	private static String currentServerAddress = null;
-	// 服务器地址按 tick 读取的缓存：同一个 ServerInfo 实例只解析一次，避免每 tick 重复截取字符串
-	private static ServerInfo cachedServerInfo = null;
-	private static String cachedServerInfoAddress = null;
+	// 玩家回到同一地址也会建立新的连接，文件和编辑草稿随连接切换。
+	private static ClientPlayNetworkHandler currentConnection;
 	// 维度标识符缓存：同一个 RegistryKey 实例只转换一次，避免每 tick 分配新的 Identifier
 	private static RegistryKey<?> cachedDimensionKey = null;
 	private static Identifier cachedDimensionIdentifier = null;
@@ -60,6 +57,8 @@ public class AreashintClient implements ClientModInitializer {
 	// 首次维度命名相关
 	private static String pendingFirstNameDimId = null; // 等待命名的维度ID
 	private static int firstNameTimeoutTicks = 0; // 超时计数器
+	private static ClientPlayNetworkHandler dimensionNamesConnection;
+	private static boolean dimensionNamesUpdated;
 	private static final int FIRST_NAME_TIMEOUT = 6000; // 5分钟 = 6000 ticks
 	
 	@Override
@@ -100,7 +99,7 @@ public class AreashintClient implements ClientModInitializer {
 		ClientNetworking.init();
 		// 审批快照与结果使用独立通道，正式世界目录就绪后再拉取并持久化。
 		areahint.approval.ApprovalClientManager.register();
-		// 可视化编辑器只接收服务端授权的会话，网格与地形画布共用同一份草稿。
+		// 个人编辑与服务端会话共用同一套网格和地形画布。
 		areahint.vizedit.VizEditClientManager.initialize();
 		
 		// 初始化维度域名网络处理
@@ -116,6 +115,7 @@ public class AreashintClient implements ClientModInitializer {
 		// 初始化Teleport客户端交互
 		areahint.teleport.TeleportClientManager.init();
 
+		areahint.command.ClientCommands.register();
 		// 初始化EasyAdd功能
 		initEasyAdd();
 		
@@ -395,43 +395,6 @@ public class AreashintClient implements ClientModInitializer {
 		}
 	}
 	
-	/**
-	 * 获取当前服务器地址，用于检测服务器变化
-	 * @param client Minecraft客户端实例
-	 * @return 当前服务器地址
-	 */
-	private static String getCurrentServerAddress(MinecraftClient client) {
-		try {
-			if (client.isIntegratedServerRunning()) {
-				// 单人游戏
-				return "localhost";
-			}
-			
-			// 多人游戏：同一个 ServerInfo 与同一份地址字符串直接复用上次结果
-			ServerInfo serverInfo = client.getCurrentServerEntry();
-			if (serverInfo != null && serverInfo.address != null) {
-				if (serverInfo == cachedServerInfo && serverInfo.address.equals(cachedServerInfoAddress)) {
-					return cachedServerInfoAddress;
-				}
-				// 移除端口号（如果有的话）
-				String address = serverInfo.address;
-				int colonIndex = address.lastIndexOf(':');
-				if (colonIndex > 0) {
-					address = address.substring(0, colonIndex);
-				}
-				cachedServerInfo = serverInfo;
-				cachedServerInfoAddress = address;
-				return address;
-			}
-			
-			// 备用
-			return "unknown";
-			
-		} catch (Exception e) {
-			LOGGER.warn("获取当前服务器地址失败", e);
-			return "unknown";
-		}
-	}
 
 	/**
 	 * 解析当前维度标识符：同一个 RegistryKey 实例重复出现时复用上次结果，避免每 tick 分配新对象。
@@ -474,9 +437,10 @@ public class AreashintClient implements ClientModInitializer {
 
 				currentDimension = null;
 				currentAreaName = null;
-				currentServerAddress = null;
-				cachedServerInfo = null;
-				cachedServerInfoAddress = null;
+				currentConnection = null;
+				dimensionNamesConnection = null;
+				dimensionNamesUpdated = false;
+				areahint.easyadd.EasyAddManager.getInstance().resetState();
 				cachedDimensionKey = null;
 				cachedDimensionIdentifier = null;
 				wasPlayerNull = true;
@@ -519,12 +483,14 @@ public class AreashintClient implements ClientModInitializer {
 				return;
 			}
 			
-			// 检查当前维度和服务器地址，如果改变则重新加载区域数据
+			// 即使地址相同，重连后也要重新选择个人目录或接收服务端数据。
 			Identifier dimension = resolveDimensionIdentifier(client);
-			String serverAddress = getCurrentServerAddress(client);
+			var connection = client.getNetworkHandler();
+			boolean serverChanged = currentConnection != connection;
+			currentConnection = connection;
+			areahint.world.ClientWorldFolderManager.updateConnection();
 			
 			boolean dimensionChanged = currentDimension == null || !currentDimension.equals(dimension);
-			boolean serverChanged = currentServerAddress == null || !currentServerAddress.equals(serverAddress);
 			
 			// 如果刚进入世界、维度变化或服务器变化，则执行检测和显示逻辑
 			if (justEnteredWorld || dimensionChanged || serverChanged) {
@@ -542,17 +508,7 @@ public class AreashintClient implements ClientModInitializer {
 					areahint.log.AreaChangeTracker.reset();
 					areahint.description.DescriptionManager.getInstance().reset();
 
-					// 如果服务器变化了，重置状态并重新初始化客户端世界文件夹
-					if (serverChanged) {
-						LOGGER.info("检测到服务器变化: '{}' -> '{}', 重新初始化世界文件夹", currentServerAddress, serverAddress);
-						currentServerAddress = serverAddress;
-						// 重置ClientWorldFolderManager状态
-						areahint.world.ClientWorldFolderManager.resetState();
-						areahint.world.ClientWorldFolderManager.initializeClientWorld();
-					} else if (currentDimension == null) {
-						// 如果是第一次进入世界，初始化客户端世界文件夹
-						areahint.world.ClientWorldFolderManager.initializeClientWorld();
-					}
+					if (serverChanged) areahint.easyadd.EasyAddManager.getInstance().resetState();
 					
 					String dimensionFileName = getDimensionFileName(dimension);
 					LOGGER.info("检测到维度变化为：{}，加载对应的区域文件：{}", dimension.toString(), dimensionFileName);
@@ -567,19 +523,21 @@ public class AreashintClient implements ClientModInitializer {
 				renderManager.clearAreaTitle();
 				currentAreaName = null;
 				hasShownAreaTitle = false;
-				pendingFirstNameDimId = null; // 重置首次命名状态
-				firstNameTimeoutTicks = 0;
+				clearPendingFirstName();
+			}
 
-				// 检查是否为未命名维度（displayName == dimensionId）
-				{
-					String dimId = dimension.toString();
-					String dimDisplayName = areahint.dimensional.ClientDimensionalNameManager.getDimensionalName(dimId);
-					if (dimDisplayName.equals(dimId)) {
-						pendingFirstNameDimId = dimId;
-						firstNameTimeoutTicks = FIRST_NAME_TIMEOUT;
-						areahint.dimensional.DimensionalNameUI.showFirstNamePrompt(dimId);
-						LOGGER.info("检测到未命名维度: ，已显示命名提示", dimId);
-					}
+			// 首次命名以当前连接收到的维度名单为准，兼容晚于进服首帧的握手。
+			if (dimensionNamesConnection != null && dimensionNamesConnection == connection
+					&& (dimensionNamesUpdated || dimensionChanged || justEnteredWorld || serverChanged)) {
+				dimensionNamesUpdated = false;
+				String dimId = dimension.toString();
+				if (!dimId.equals(areahint.dimensional.ClientDimensionalNameManager.getDimensionalName(dimId))) {
+					clearPendingFirstName();
+				} else if (pendingFirstNameDimId == null) {
+					pendingFirstNameDimId = dimId;
+					firstNameTimeoutTicks = FIRST_NAME_TIMEOUT;
+					areahint.dimensional.DimensionalNameUI.showFirstNamePrompt(dimId);
+					LOGGER.info("已提示为维度 {} 首次命名", dimId);
 				}
 			}
 
@@ -717,9 +675,13 @@ public class AreashintClient implements ClientModInitializer {
 	/**
 	 * 强制重新检测当前区域（在网络同步完成后调用）
 	 */
-	/**
-	 * 清除首次维度命名的pending状态（命名成功后调用）
-	 */
+	// 名单可能在玩家或世界就绪前到达，统一由当前连接的下一帧检查。
+	public static void onServerDimensionalNames(ClientPlayNetworkHandler connection) {
+		dimensionNamesConnection = connection;
+		dimensionNamesUpdated = true;
+	}
+
+	/** 清除已完成或已离开维度的首次命名倒计时。 */
 	public static void clearPendingFirstName() {
 		pendingFirstNameDimId = null;
 		firstNameTimeoutTicks = 0;

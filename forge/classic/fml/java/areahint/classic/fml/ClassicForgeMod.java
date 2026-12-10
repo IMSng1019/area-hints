@@ -278,7 +278,7 @@ public final class ClassicForgeMod {
             String name = ClassicPlatform.worldName(server);
             if (name == null || name.trim().isEmpty() || "world".equals(name)) name = server.getMOTD();
             if (name == null || name.trim().isEmpty()) name = "Server";
-            areas = ClassicAreas.open(FMLPaths.CONFIGDIR.get().toFile(), name);
+            areas = ClassicAreas.open(FMLPaths.CONFIGDIR.get().toFile(), name, () -> !server.isDedicatedServer() && !server.getPublic());
         } else {
             areas.reload();
         }
@@ -308,7 +308,7 @@ public final class ClassicForgeMod {
             String name = areas.submitAdd(dim,json,player == null ? null : player.getUniqueID(),
                     player == null ? source.getName() : player.getGameProfile().getName(),player == null || player.hasPermissionLevel(2));
             broadcast(source.getServer(), dim);
-            boolean submitted = player != null && ClassicServerSettings.isSubmitApproval() && !player.hasPermissionLevel(2);
+            boolean submitted = player != null && areas.approvalEnabled(false) && !player.hasPermissionLevel(2);
             source.sendFeedback(new TranslationTextComponent(submitted ? "approval.message.submitted" : "command.success.area.add")
                     .appendSibling(new StringTextComponent(" " + displayText(name))), false);
             if (!submitted) ClassicIntegrations.changed();
@@ -385,7 +385,7 @@ public final class ClassicForgeMod {
         try {
             String name = areas.submitEdit(dimension,request,player.getUniqueID(),player.getGameProfile().getName(),player.hasPermissionLevel(2),createOnly);
             broadcast(player.getServer(), dimension);
-            boolean submitted = ClassicServerSettings.isSubmitApproval() && !player.hasPermissionLevel(2);
+            boolean submitted = areas.approvalEnabled(false) && !player.hasPermissionLevel(2);
             EditorChannel.toClient(player, submitted ? "submitted" : EditorChannel.SAVED, name);
             if (!submitted) ClassicIntegrations.changed();
         } catch (IOException failure) {

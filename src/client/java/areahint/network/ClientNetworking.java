@@ -163,13 +163,16 @@ public class ClientNetworking {
         }
 
         // 登录阶段的包会先于 GameJoin 的主线程处理到达：此时 client.player 尚未赋值，getNetworkHandler() 仍为 null
-        // 因此连接身份登记必须推迟到主线程执行，否则会被连接校验静默丢弃
+        // 入队时若连接已可用，主线程写盘前再核对一次，避免切服时接收上一服务器的数据。
+        ClientPlayNetworkHandler receivedOn = client.getNetworkHandler();
         client.execute(() -> {
             ClientPlayNetworkHandler handler = client.getNetworkHandler();
             if (handler == null) {
                 AreashintClient.LOGGER.warn("区域数据到达时客户端连接尚未就绪，已丢弃: {}", dimensionName);
                 return;
             }
+            if (receivedOn != null && receivedOn != handler) return;
+            if (!areahint.world.ClientWorldFolderManager.receivedServerData(handler)) return;
             registerAreaDataConnection(handler);
             AREA_DATA_CHUNKS.discard(dimensionName);
             if (!isActiveAreaDataConnection(handler)) {
@@ -192,7 +195,7 @@ public class ClientNetworking {
             String chunk = reader.readString(24_000);
             ClientPlayNetworkHandler receivedOn = client.getNetworkHandler();
             client.execute(() -> {
-                if (receivedOn == null || receivedOn != client.getNetworkHandler()) return;
+                if (!areahint.world.ClientWorldFolderManager.receivedServerData(receivedOn)) return;
                 registerAreaDataConnection(receivedOn);
                 String document = AREA_DATA_CHUNKS.accept(dimension, transfer, index, count, chunk, System.currentTimeMillis());
                 if (document == null || !isActiveAreaDataConnection(receivedOn)) return;
@@ -517,7 +520,7 @@ public class ClientNetworking {
      * 处理EasyAdd命令
      * @param action 命令动作
      */
-    private static void handleEasyAddCommand(String action) {
+    public static void handleEasyAddCommand(String action) {
         try {
             AreashintClient.LOGGER.info("处理EasyAdd命令: " + action);
             areahint.easyadd.EasyAddManager manager = areahint.easyadd.EasyAddManager.getInstance();

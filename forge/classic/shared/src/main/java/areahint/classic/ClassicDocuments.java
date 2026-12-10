@@ -1,5 +1,6 @@
 package areahint.classic;
 
+import areahint.approval.JsonDocumentTransaction;
 import com.google.gson.*;
 import java.io.IOException;
 import java.io.Reader;
@@ -12,10 +13,12 @@ final class ClassicDocuments {
     private static final Gson JSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
     private final Path world;
     private final Path requests;
+    private final Path personalJournal;
 
-    ClassicDocuments(Path world) {
+    ClassicDocuments(Path world, boolean personal) {
         this.world = world;
         this.requests = world.resolve("approval-requests");
+        this.personalJournal = personal ? world.resolve(".personal-edit-transaction") : null;
     }
 
     static JsonElement read(Path path) throws IOException {
@@ -204,9 +207,7 @@ final class ClassicDocuments {
         if (request.get("revision").getAsInt() != revision) throw new IOException("approval.error.stale");
         if (comment.length()>4000) throw new IOException("approval.error.invalid");
         String status = ClassicArea.string(request, "status");
-        boolean urban = "applyurbanarea".equals(ClassicArea.string(request, "operation"));
-        if (!(urban ? ClassicServerSettings.isSubmitUrbanArea() : ClassicServerSettings.isSubmitApproval()))
-            throw new IOException("approval.error.disabled");
+        areas.requireActiveReview(request);
         String next;
         if ("resubmit".equals(action)) {
             if (!player.toString().equals(ClassicArea.string(request,"owner")) || !"returned".equals(status))
@@ -292,6 +293,16 @@ final class ClassicDocuments {
             JsonObject change = entry.getAsJsonObject();
             if (!read(target(change)).equals(change.get("original"))) throw new IOException("approval.error.conflict");
         }
+        // 个人存档和新版共用事务格式，任一版本都可以恢复几何与介绍的一次修改。
+        if (personalJournal!=null) {
+            Map<Path,JsonElement> replacements=new LinkedHashMap<>();
+            for (JsonElement entry : changes) {
+                JsonObject change=entry.getAsJsonObject();
+                replacements.put(target(change),change.get("document"));
+            }
+            JsonDocumentTransaction.execute(personalJournal,world.toString(),world,replacements);
+            return;
+        }
         journal.add("changes",changes);
         if (request!=null) journal.add("request",request);
         Path file=requests.resolve(UUID.randomUUID()+".transaction");
@@ -317,6 +328,9 @@ final class ClassicDocuments {
     }
 
     void recover() throws IOException {
+        if (personalJournal!=null && Files.exists(personalJournal)) {
+            JsonDocumentTransaction.recover(personalJournal,world.toString(),world);
+        }
         if (!Files.isDirectory(requests)) return;
         try (DirectoryStream<Path> files = Files.newDirectoryStream(requests, "*.transaction")) {
             for (Path file : files) finish(file, read(file).getAsJsonObject());

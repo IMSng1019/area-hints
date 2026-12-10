@@ -3,6 +3,9 @@ package areahint.world;
 import areahint.AreashintClient;
 import areahint.file.FileManager;
 import areahint.network.ClientWorldNetworking;
+import areahint.network.Channel;
+import areahint.network.ClientNetworkCompat;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ServerInfo;
 
@@ -24,9 +27,13 @@ public class ClientWorldFolderManager {
     private static String currentWorldName = null;
     private static String currentServerAddress = null;
     private static boolean isInitialized = false;
+    private static ClientPlayNetworkHandler connection;
+    private static boolean personal;
+    private static boolean initializationFailed;
     // 正式目录收到当前维度的完整文件才可判定首个标题，空数组也是有效快照。
     private static final Set<String> syncedAreaFiles = new HashSet<>();
     private static boolean expectsAreaSync;
+    private static long nextWorldInfoRequest;
     private static long worldFolderReadyAt;
     private static final long SYNC_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(30);
 
@@ -36,8 +43,8 @@ public class ClientWorldFolderManager {
 
     public static boolean isAreaDataReady(String fileName) {
         // 无同步通道时沿用本地数据；同步失败时按分片过期时长恢复本地检测。
-        return !expectsAreaSync || (isInitialized && (syncedAreaFiles.contains(fileName)
-            || System.nanoTime() - worldFolderReadyAt >= SYNC_TIMEOUT_NANOS));
+        return isInitialized && (!expectsAreaSync || syncedAreaFiles.contains(fileName)
+            || System.nanoTime() - worldFolderReadyAt >= SYNC_TIMEOUT_NANOS);
     }
     
     /**
@@ -52,35 +59,123 @@ public class ClientWorldFolderManager {
         isInitialized = false;
         syncedAreaFiles.clear();
         expectsAreaSync = false;
+        nextWorldInfoRequest = 0;
+        connection = null;
+        personal = false;
+        initializationFailed = false;
     }
     
-    /**
-     * 初始化客户端世界文件夹
-     * 这个方法应该在客户端连接服务器时调用
-     */
-    public static void initializeClientWorld() {
+    public static boolean isLocalEditing() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        return personal && isInitialized && connection != null && connection == client.getNetworkHandler()
+            && !hasWorldChannel();
+    }
+
+    // 只允许把当前已确认的服务端世界数据交给声明了对应通道的同一连接。
+    public static boolean canSendWorldData(Channel channel) {
+        return expectsAreaSync && isInitialized && connection != null
+            && connection == MinecraftClient.getInstance().getNetworkHandler() && ClientNetworkCompat.get().canSend(channel);
+    }
+
+    // 个人目录初始化失败时仍在本机处理指令，避免把域名或顶点发给原版服务器。
+    public static boolean handlesPersonalCommands() {
+        updateConnection();
+        MinecraftClient client = MinecraftClient.getInstance();
+        return client.getNetworkHandler() != null && !client.isIntegratedServerRunning() && !expectsAreaSync && !hasWorldChannel();
+    }
+
+    // 发起同步和确认服务端支持是两件事，发送失败或响应延迟期间也保留服务端的控制权。
+    private static boolean hasWorldChannel() {
+        return ClientNetworkCompat.get().canSend(Channel.C2S_REQUEST_WORLD_INFO);
+    }
+
+    /** 每个连接只选择一次个人目录；服务器稍后声明通道时立即切回世界同步。 */
+    public static void updateConnection() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        ClientPlayNetworkHandler current = client.getNetworkHandler();
+        if (current == null || client.player == null) return;
+        if (connection != current) beginConnection(current);
+        if (!expectsAreaSync && (client.isIntegratedServerRunning() || hasWorldChannel())) useServerWorld();
+        if (expectsAreaSync) {
+            // 登录初期通道可能晚于首个数据包注册，直到收到世界信息前允许重试。
+            if (!isInitialized && System.currentTimeMillis() >= nextWorldInfoRequest && hasWorldChannel()) {
+                nextWorldInfoRequest = System.currentTimeMillis() + 5000;
+                ClientWorldNetworking.requestWorldInfo();
+            }
+            return;
+        }
+        if (personal || initializationFailed) return;
+        var info = client.getCurrentServerEntry();
+        String address = info == null ? remoteEndpoint(current) : info.address;
+        if (address == null || address.trim().isEmpty()) return;
         try {
-            AreashintClient.LOGGER.info("开始初始化客户端世界文件夹...");
-            
-            // 获取服务器地址
-            String serverAddress = getServerAddress();
-
-            // 临时使用默认世界名称，等待服务端响应
-            String tempWorldName = "TempWorld";
-
-            // 先建立临时目录上下文，再发送请求，避免响应先于本地初始化完成
-            initializeWorldFolderTemporary(serverAddress, tempWorldName);
-
-            // 请求服务端发送世界名称
-            expectsAreaSync = ClientWorldNetworking.requestWorldInfo();
-            
-            AreashintClient.LOGGER.info("客户端世界文件夹临时初始化完成，等待服务端世界信息");
-            
-        } catch (Exception e) {
-            AreashintClient.LOGGER.error("初始化客户端世界文件夹失败", e);
-            // 失败时使用根目录作为备用
-            currentWorldFolder = FileManager.getConfigFolder();
+            Path root = FileManager.getConfigFolder();
+            Path folder = PersonalWorldFolder.resolve(root, address, client.player.getUuid());
+            // 旧临时目录没有端口及账号记录，具体归属由玩家确认后手动导入。
+            areahint.vizedit.LocalVizEdit.recover(folder);
+            createDefaultDimensionalNamesFile(folder.resolve("dimensional_names.json"));
+            areahint.dimensional.ClientDimensionalNameManager.updateFromServer(Files.readString(folder.resolve("dimensional_names.json")));
+            currentWorldFolder = folder;
+            currentWorldName = null;
+            personal = true;
             isInitialized = true;
+            AreashintClient.LOGGER.info("个人域名目录: {}", folder);
+            areahint.approval.ApprovalClientManager.reset();
+            areahint.xaero.AreaOverlayRepository.getInstance().refreshAll();
+            areahint.boundviz.BoundVizManager.getInstance().reload();
+            AreashintClient.forceRedetectCurrentArea();
+        } catch (IOException | RuntimeException failure) {
+            initializationFailed = true;
+            AreashintClient.LOGGER.error("无法打开当前服务器的个人域名目录", failure);
+        }
+    }
+
+    private static String remoteEndpoint(ClientPlayNetworkHandler handler) {
+        if (!(handler.getConnection().getAddress() instanceof java.net.InetSocketAddress address)) return null;
+        String host = address.getHostString();
+        if (host.indexOf(':') >= 0 && !host.startsWith("[")) host = "[" + host + "]";
+        return host + ":" + address.getPort();
+    }
+
+    private static void beginConnection(ClientPlayNetworkHandler current) {
+        resetState();
+        connection = current;
+        // 新连接可先收到服务器快照再进入首个客户端 tick，之前追踪的个人域名须先作废。
+        AreashintClient.clearAreaDisplayState();
+        areahint.dimensional.ClientDimensionalNameManager.resetToDefaults();
+        initializeWorldFolderTemporary(getServerAddress(), "TempWorld");
+    }
+
+    // 有些加载器先分发世界或域名数据，稍后才向客户端公布可发送通道。
+    public static boolean receivedServerData(ClientPlayNetworkHandler current) {
+        if (current == null || current != MinecraftClient.getInstance().getNetworkHandler()) return false;
+        if (connection != current) beginConnection(current);
+        if (!expectsAreaSync) useServerWorld();
+        return true;
+    }
+
+    private static void useServerWorld() {
+        if (personal) {
+            initializeWorldFolderTemporary(getServerAddress(), "TempWorld");
+            AreashintClient.clearAreaDisplayState();
+            areahint.xaero.AreaOverlayRepository.getInstance().clear();
+            areahint.dimensional.ClientDimensionalNameManager.resetToDefaults();
+            areahint.boundviz.BoundVizManager.getInstance().reload();
+        }
+        personal = false;
+        expectsAreaSync = true;
+        isInitialized = false;
+    }
+
+    public static void reloadLocalAreas(String dimensionFileName) {
+        if (!isLocalEditing()) return;
+        String type = dimensionFileName.substring(0, dimensionFileName.length() - ".json".length());
+        AreashintClient.forceRedetectCurrentArea();
+        try {
+            areahint.boundviz.BoundVizManager.getInstance().reload();
+            areahint.xaero.AreaOverlayRepository.getInstance().refreshDimension(type);
+        } catch (RuntimeException failure) {
+            AreashintClient.LOGGER.warn("个人域名已保存，刷新边界或地图失败", failure);
         }
     }
     
@@ -90,6 +185,7 @@ public class ClientWorldFolderManager {
      * @param worldName 从服务端获取的世界名称
      */
     public static void finalizeWorldInitialization(String worldName) {
+        if (!receivedServerData(MinecraftClient.getInstance().getNetworkHandler())) return;
         try {
             AreashintClient.LOGGER.info("finalizeWorldInitialization 被调用，世界名称: '{}'", worldName);
             
@@ -114,7 +210,7 @@ public class ClientWorldFolderManager {
      * @param serverAddress 服务器地址
      * @param tempWorldName 临时世界名称
      */
-    private static void initializeWorldFolderTemporary(String serverAddress, String tempWorldName) throws IOException {
+    private static void initializeWorldFolderTemporary(String serverAddress, String tempWorldName) {
         currentServerAddress = serverAddress;
         currentWorldName = tempWorldName;
         

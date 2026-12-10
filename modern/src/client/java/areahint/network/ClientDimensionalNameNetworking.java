@@ -32,12 +32,17 @@ public class ClientDimensionalNameNetworking {
                                              NetworkReader buf) {
         // 读取JSON数据
         String jsonData = buf.readString();
+        var receivedOn = client.getConnection();
         
         // 确保在主线程中处理
         client.execute(() -> {
             try {
+                var current = client.getConnection();
+                if (receivedOn != null && current != receivedOn) return;
+                if (!areahint.world.ClientWorldFolderManager.receivedServerData(current)) return;
                 // 更新客户端维度域名配置
                 ClientDimensionalNameManager.updateFromServer(jsonData);
+                AreashintClient.onServerDimensionalNames(current);
                 
                 AreashintClient.LOGGER.info("已接收并更新维度域名配置");
                 AreashintClient.LOGGER.debug("维度域名数据: {}", jsonData);
@@ -47,4 +52,4 @@ public class ClientDimensionalNameNetworking {
             }
         });
     }
-} 
+}

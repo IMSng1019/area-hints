@@ -39,6 +39,7 @@ public final class VizEditSession {
     public final DraftHistory<Draft> history = new DraftHistory<>(64, Draft::copy);
     public final boolean canCreate;
     public final boolean readOnly;
+    final LocalVizEdit local;
     public final String approvalId;
     public final boolean canResubmit;
     public final int approvalRevision;
@@ -64,6 +65,15 @@ public final class VizEditSession {
     public VizEditCanvas.Grid grid = new VizEditCanvas.Grid();
 
     public VizEditSession(JsonObject data, Screen parentScreen, boolean readOnly) {
+        this(data, parentScreen, readOnly, null);
+    }
+
+    VizEditSession(LocalVizEdit local, Screen parentScreen) {
+        this(local.snapshot(), parentScreen, false, local);
+    }
+
+    private VizEditSession(JsonObject data, Screen parentScreen, boolean readOnly, LocalVizEdit local) {
+        this.local = local;
         this.id = string(data, "sessionId", "");
         this.dimension = string(data, "dimensionId", "");
         this.dimensionalName = string(data, "dimensionalName", this.dimension);
@@ -204,6 +214,8 @@ public final class VizEditSession {
 
     public boolean allows(String action) {
         if (readOnly || invalid || draft == null || VizEditClientManager.isDraftLocked()) return false;
+        // 个人目录中的全部域名都由本机玩家管理，保存时仍校验几何、层级及并发更改。
+        if (local != null) return true;
         if ("create".equals(operation)) {
             boolean metadata = Set.of("adddescription", "replacedescription", "deletedescription", "addsubtitle", "replacesubtitle", "deletesubtitle", "replacesubtitlecolor").contains(action);
             return canCreate && (!metadata || creationCapabilities.contains(action));

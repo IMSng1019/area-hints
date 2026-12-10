@@ -231,7 +231,7 @@ final class VizEditPropertiesScreen extends Screen {
     private void showHub() { MinecraftClient.getInstance().setScreen(this); }
     private void nested(CommandWizardScreen screen) {
         screen.setReturnToParentOnCancel(true);
-        MinecraftClient.getInstance().setScreen(screen);
+        VizEditClientManager.showPropertyPage(screen);
     }
     private void options(String title, String prompt, List<WizardOptionScreen.OptionSpec> options) {
         nested(new WizardOptionScreen(this, title, prompt, "vizedit.properties.detail", options, null));

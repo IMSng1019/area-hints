@@ -149,6 +149,7 @@ public final class ClassicCommands {
                 if (args.length<3) invalid();
                 int index = args.length>3 ? Integer.parseInt(args[3]) : 0;
                 JsonObject request = areas.documents.visible(args[2],id,operator);
+                areas.requireActiveReview(request);
                 JsonObject original = areas.preview(dim,args[2],index,id,operator);
                 String status = ClassicArea.string(request,"status");
                 require(operator && "pending".equals(status) || id.toString().equals(ClassicArea.string(request,"owner")) && "returned".equals(status));
@@ -248,6 +249,7 @@ public final class ClassicCommands {
             if (args.length < 3) invalid();
             JsonObject request = areas.documents.visible(args[2], id, operator);
             if ("edit".equals(step)) {
+                areas.requireActiveReview(request);
                 if (args.length != 4 || !id.toString().equals(ClassicArea.string(request,"owner"))
                         || !"returned".equals(ClassicArea.string(request,"status"))) throw new IOException("approval.error.denied");
                 if (Integer.parseInt(args[3]) != request.get("revision").getAsInt()) throw new IOException("approval.error.stale");
@@ -259,6 +261,7 @@ public final class ClassicCommands {
                 for (String key : Arrays.asList("applicant","operation","dimension","status","before","after","history"))
                     reply.accept(key + " = " + request.get(key));
                 if (request.has("related")) reply.accept("description = " + request.get("related"));
+                if (!areas.approvalEnabled(request)) return;
                 String suffix = args[2] + " " + request.get("revision").getAsInt() + " [comment]";
                 if (operator && "pending".equals(ClassicArea.string(request,"status")))
                     for (String action : Arrays.asList("approve","return","reject")) prompt(action + " " + suffix);
@@ -395,6 +398,7 @@ public final class ClassicCommands {
 
         void savePreview(Session s) throws IOException {
             JsonObject request = areas.documents.visible(s.approvalId,id,operator);
+            areas.requireActiveReview(request);
             String status = ClassicArea.string(request,"status");
             require(operator && "pending".equals(status) || id.toString().equals(ClassicArea.string(request,"owner")) && "returned".equals(status));
             if (request.get("revision").getAsInt()!=s.approvalRevision) throw new IOException("approval.error.stale");

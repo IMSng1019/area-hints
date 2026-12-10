@@ -20,16 +20,22 @@ final class LegacyPersonal {
         public void draw(String text,int x,int y,int color) { LegacyClientEvents.font().drawStringWithShadow(text,x,y,color); }
     };
     private static final ClassicHud HUD = new ClassicHud();
-    private static final ClassicLocalWorld LOCAL = new ClassicLocalWorld();
+    static final ClassicLocalWorld LOCAL = new ClassicLocalWorld();
     static final ClassicWorldCache CACHE=new ClassicWorldCache();
     private static File game;
     private static boolean enabled, local, debug;
     private static String title = "", fallbackTitle, fallbackColor;
     private static long started, entered;
 
+    static boolean isPrivateServer(net.minecraft.server.MinecraftServer server) {
+        return server instanceof net.minecraft.server.integrated.IntegratedServer
+                && !((net.minecraft.server.integrated.IntegratedServer)server).getPublic();
+    }
+
     static void reset() {
         enabled = local = false;
         CACHE.reset();
+        LOCAL.reset();
         entered=System.nanoTime();
         Minecraft mc=Minecraft.getMinecraft();
         if (mc.gameSettings!=null) ClassicClientSettings.followLanguage(mc.gameSettings.language);
@@ -159,22 +165,21 @@ final class LegacyPersonal {
     }
 
     static void tick(boolean peer, String address, Entity player) {
-        LegacyClientEvents.localCommandBinding(player!=null && !peer);
+        LegacyClientEvents.localCommandBinding(player!=null && !peer && !Minecraft.getMinecraft().isIntegratedServerRunning());
         if (player==null) return;
         String dimension=ClassicAreas.dimension(player.dimension);
         ClassicEditor model=ClassicEditor.CLIENT;
-        if (!peer && !local && System.nanoTime()-entered>500_000_000L) {
-            local=true;
+        if (!peer && !local && address!=null && !Minecraft.getMinecraft().isIntegratedServerRunning() && System.nanoTime()-entered>500_000_000L) {
+            entered=System.nanoTime();
             try {
-                LOCAL.load(model,game,address,dimension);
+                LOCAL.load(model,game,address,player.getUniqueID(),dimension);
+                local=true;
                 fallbackTitle=LOCAL.title(); fallbackColor=LOCAL.color();
             } catch (IOException | RuntimeException invalid) {
                 org.apache.logging.log4j.LogManager.getLogger("areas_hint").warn("读取本地域名失败",invalid);
             }
         } else if (peer && local) {
-            local=false;
-            model.reset();
-            clear();
+            leavePersonal();
         }
         if (!(local || enabled) || !ClassicClientSettings.get().isEnabled() || !dimension.equals(model.dimension())) return;
         long now=System.nanoTime();
@@ -195,11 +200,41 @@ final class LegacyPersonal {
 
     static boolean local() { return local; }
 
+    static void leavePersonal() {
+        local=false;
+        LOCAL.reset();
+        LegacyEditorClient.leavePersonal();
+        clear();
+    }
+
     static boolean localCommand(String[] args) {
-        if (!local) return false;
+        if (!local) {
+            Minecraft mc=Minecraft.getMinecraft();
+            if (LegacyClientEvents.player()==null || mc.getCurrentServerData()==null || mc.isIntegratedServerRunning()
+                    || LegacyPeers.connected(LegacyClientEvents.connection(mc))) return false;
+            // 个人文件仍在加载时，不能把手输的域名或完整 JSON 发给远端。
+            LegacyClientEvents.status("xaero.areahint.loading.title");
+            return true;
+        }
+        if (!LegacyEditorClient.canEditPersonal()) { LegacyClientEvents.status("vizedit.client.invalid_session"); return true; }
         String name=args.length==0 ? "help" : args[0];
+        if (ClassicMenu.requiresServer(name)) { LegacyClientEvents.status("command.message.general_19"); return true; }
         if ("help".equals(name) || "settings".equals(name)) {
-            Minecraft.getMinecraft().displayGuiScreen(new LegacyMenuScreen("settings".equals(name) ? "settings" : "help"));
+            Minecraft.getMinecraft().displayGuiScreen(args.length==0 ? new LegacyMenuScreen() : new LegacyMenuScreen(name));
+        } else if ("easyadd".equals(name) || "addarea".equals(name)) {
+            LegacyEditorClient.easy(Arrays.copyOfRange(args,1,args.length));
+        } else if ("editviz".equals(name) || "vizedit".equals(name)) {
+            ClassicEasyAdd.reset();
+            ClassicRecording.end();
+            ClassicEditor.CLIENT.select(null);
+            LegacyEditorClient.open(!ClassicEditor.CLIENT.areas().isEmpty());
+        } else if ("add".equals(name)) {
+            if (args.length==1) Minecraft.getMinecraft().displayGuiScreen(new LegacyMenuScreen("add"));
+            else try {
+                String json=String.join(" ",Arrays.copyOfRange(args,1,args.length));
+                LOCAL.add(ClassicEditor.CLIENT,json,LegacyClientEvents.player().getGameProfile().getName());
+                LegacyClientEvents.status("vizedit.message.saved");
+            } catch (IOException | RuntimeException invalid) { LegacyClientEvents.status(ClassicLocalWorld.error(invalid)); }
         } else if ("on".equals(name) || "off".equals(name)) {
             setEnabled("on".equals(name));
             LegacyClientEvents.status("on".equals(name) ? "command.button.area" : "command.error.area");
@@ -221,8 +256,16 @@ final class LegacyPersonal {
             JsonArray words=new JsonArray();
             for (String word : args) words.add(new JsonPrimitive(word));
             message("setting",words.toString());
+        } else if (ClassicCommands.names().contains(name)) {
+            // 早期 Forge 无法拦截普通聊天，后续文本在原生表单中输入并保存到本机。
+            Minecraft.getMinecraft().displayGuiScreen(new LegacyMenuScreen(String.join(" ",args)));
         } else return false;
         return true;
+    }
+
+    static void recordOrDescribe() {
+        Entity player=LegacyClientEvents.player();
+        if (local && LegacyEditorClient.canEditPersonal() && !LOCAL.record(player.posX,player.posZ)) localCommand(new String[]{"description"});
     }
 
     private static final ClassicHud.Painter FONT = new ClassicHud.Painter() {

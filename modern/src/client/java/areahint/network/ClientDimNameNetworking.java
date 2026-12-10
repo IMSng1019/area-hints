@@ -1,6 +1,7 @@
 package areahint.network;
 
 import areahint.AreashintClient;
+import areahint.world.ClientWorldFolderManager;
 
 /**
  * 客户端维度域名网络请求
@@ -8,6 +9,7 @@ import areahint.AreashintClient;
 public class ClientDimNameNetworking {
 
     public static void sendDimNameChange(String dimensionId, String newName) {
+        if (!ClientWorldFolderManager.canSendWorldData(Channel.C2S_DIMNAME_REQUEST)) return;
         try {
             NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
             buf.writeString(dimensionId);
@@ -19,6 +21,7 @@ public class ClientDimNameNetworking {
     }
 
     public static void sendDimColorChange(String dimensionId, String newColor) {
+        if (!ClientWorldFolderManager.canSendWorldData(Channel.C2S_DIMCOLOR_REQUEST)) return;
         try {
             NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
             buf.writeString(dimensionId);
@@ -30,6 +33,7 @@ public class ClientDimNameNetworking {
     }
 
     public static void sendFirstDimName(String dimensionId, String newName) {
+        if (!ClientWorldFolderManager.canSendWorldData(Channel.C2S_FIRST_DIMNAME)) return;
         try {
             NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
             buf.writeString(dimensionId);

@@ -36,7 +36,7 @@ public final class LegacyForge {
     @Mod.EventHandler
     public void start(FMLServerStartingEvent event) {
         MinecraftServer server = event.getServer();
-        state.start(configDir, server.getEntityWorld().getWorldInfo().getWorldName(), server.getMOTD(),
+        state.start(server, configDir, server.getEntityWorld().getWorldInfo().getWorldName(), server.getMOTD(),
                 server.getEntityWorld().getSaveHandler().getWorldDirectory(), server.getGameType().getName());
         event.registerServerCommand(new CommandBase() {
             @Override

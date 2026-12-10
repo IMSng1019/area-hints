@@ -2,7 +2,8 @@
 import subprocess
 import time
 
-from gameplay_checks import Game, plain, rectangle
+from command_coverage import is_classic
+from gameplay_checks import Game, plain, read_document, rectangle
 from suite import Scenario
 
 
@@ -90,7 +91,51 @@ def rejection(server_log, guest_log):
     return None
 
 
+def singleplayer_approval(ctx):
+    from approval_cases import _records, _submit
+
+    game = Game(ctx)
+    world_config = game.world / "server-config.json"
+    global_config = game.server_folder / "server-config.json"
+    configured = read_document(global_config)
+    assert configured["submit_approval"] is True and configured["submit_urban_area"] is True
+    game.wait(lambda: (read_document(world_config) or {}).get("submit_approval") is False,
+              "未开放的单人存档收到免审配置")
+    assert read_document(world_config)["submit_urban_area"] is True
+    assert game.call("role", operator=False) is False, "测试房主必须没有管理员权限"
+    game.call("approval-action", action="list")
+    assert not game.state().get("screen"), "单人免审时打开列表应留在游戏中"
+
+    name = "QaPrivateApproval"
+    game.add(rectangle(name, 40, 12, 5, signature=game.player()))
+    before = _records(game)
+    game.step("recolor")
+    game.step("recolor select " + name)
+    game.step("recolor color #51A4B9")
+    game.cmd("recolor confirm")
+    game.assert_area(name, lambda area: area.get("color", "").upper() == "#51A4B9", "单人改色直接写入")
+    game.step('applyurbanarea select "minecraft:overworld" ' + name)
+    game.assert_area(name, lambda area: area.get("type") == "urban", "单人城市化直接写入")
+    assert _records(game) == before
+    assert read_document(global_config) == configured
+
+    game.server("publish")
+    game.wait(lambda: (read_document(world_config) or {}).get("submit_approval") is True,
+              "同一房主无需重连便恢复配置的多人审批")
+    game.call("approval-action", action="list")
+    game.wait(lambda: "ApprovalListScreen" in (game.state().get("screen") or ""), "开放局域网后可打开审批列表")
+    game.close()
+    request = _submit(game, name)
+    assert game.area(name)["color"].upper() == "#51A4B9"
+    assert read_document(global_config) == configured
+    return f"无管理员权限的房主在单人模式直接改色、城市化，开放局域网后审批面板可用，新改色申请 {request['id']} 为待审"
+
+
 def scenarios(target):
-    return (Scenario("gameplay.altitude-log", "高度过滤、维度标题与进出日志", altitude),
-            Scenario("network.sync", "专服域名修改、重载及客户端标题同步", network_sync, dedicated=True),
-            Scenario("network.required-client", "独立测试客户端缺少模组时收到握手拒绝", missing_mod, dedicated=True))
+    checks = (Scenario("gameplay.altitude-log", "高度过滤、维度标题与进出日志", altitude),
+              Scenario("network.sync", "专服域名修改、重载及客户端标题同步", network_sync, dedicated=True),
+              Scenario("network.required-client", "独立测试客户端缺少模组时收到握手拒绝", missing_mod, dedicated=True))
+    if is_classic(target):
+        return checks
+    return (*checks, Scenario("gameplay.singleplayer-approval", "无作弊单人免审与开放局域网后恢复审批",
+                              singleplayer_approval, private_world=True))

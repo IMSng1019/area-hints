@@ -52,6 +52,10 @@ public final class EasyAddVisualController {
         parentScreen = parent;
         startingFromVisualCommand = true;
         visualStartTicksRemaining = VISUAL_START_TIMEOUT_TICKS;
+        if (areahint.world.ClientWorldFolderManager.isLocalEditing()) {
+            EasyAddManager.getInstance().startEasyAdd();
+            return;
+        }
         CommandUiActions.runCommandAndClose(parent, command);
     }
 

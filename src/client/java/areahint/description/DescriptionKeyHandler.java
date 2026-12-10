@@ -2,8 +2,11 @@ package areahint.description;
 
 import areahint.AreashintClient;
 import areahint.data.AreaData;
+import areahint.dimensional.ClientDimensionalNameManager;
 import areahint.detection.AreaDetector;
 import areahint.log.AreaChangeTracker;
+import areahint.network.Packets;
+import areahint.world.ClientWorldFolderManager;
 import areahint.keyhandler.UnifiedKeyHandler;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -138,7 +141,14 @@ public final class DescriptionKeyHandler {
             return;
         }
 
-        String dimensionType = areahint.network.Packets.convertDimensionPathToType(client.world.getRegistryKey().getValue().getPath());
+        ClientWorldFolderManager.updateConnection();
+        var dimension = client.world.getRegistryKey().getValue();
+        if (!ClientWorldFolderManager.isAreaDataReady(AreashintClient.getDimensionFileName(dimension))) {
+            // 索引尚未同步时只发无名称的当前位置查询，个人目录初始化失败时也不会外发数据。
+            DescriptionClientNetworking.sendCurrentAreaQuery();
+            return;
+        }
+        String dimensionType = Packets.convertDimensionPathToType(dimension.getPath());
         AreaData area = AreaChangeTracker.getCurrentAreaData();
         if (area == null) {
             AreaDetector detector = AreashintClient.getAreaDetector();
@@ -146,11 +156,15 @@ public final class DescriptionKeyHandler {
                 area = detector.findAreaRaw(client.player.getX(), client.player.getY(), client.player.getZ());
             }
         }
-        if (area != null && area.getName() != null) {
+        if (ClientWorldFolderManager.isLocalEditing()) {
+            var book = DescriptionFileManager.readCurrentBook(ClientWorldFolderManager.getCurrentWorldFolder().resolve("database"),
+                dimensionType, area, ClientDimensionalNameManager.getDimensionalName(dimension.toString()));
+            BookDescriptionScreenUtil.openDescriptionBook(book.title(), book.author(), book.description());
+        } else if (area != null && area.getName() != null) {
             // 绑定键与独立查询键共用客户端当前域名判断，避免误回退到维度域名描述。
             DescriptionClientNetworking.sendQuery("area", dimensionType, area.getName());
         } else {
-            DescriptionClientNetworking.sendQuery("dimension", dimensionType, client.world.getRegistryKey().getValue().toString());
+            DescriptionClientNetworking.sendQuery("dimension", dimensionType, dimension.toString());
         }
     }
 

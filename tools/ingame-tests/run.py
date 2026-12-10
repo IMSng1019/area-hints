@@ -129,7 +129,11 @@ def planned_profiles(selected, displays, server_template):
         for case in selected:
             if index and not case.visual:
                 continue
-            label = profile_for(case) + ("-server" if server_template or case.dedicated else "")
+            if case.private_world:
+                # 开放局域网后无法在同一次会话中关闭，使用独立存档和进程。
+                label = profile_for(case) + "-private"
+            else:
+                label = profile_for(case) + ("-server" if server_template or case.dedicated else "")
             groups.setdefault(label, []).append(case)
         for label, group in groups.items():
             yield (label if not index else label + "-" + display.key), display, group
@@ -343,13 +347,15 @@ def run_profile(target, args, profile, selected, release, directory, display=DEF
     diagnostics = {"profile": profile, "cases": rows, "directory": str(directory), "display": display_info}
     process = server = ctx = None
     try:
-        use_server = args.server_template or any(case.dedicated for case in selected)
+        private_world = any(case.private_world for case in selected)
+        use_server = not private_world and (args.server_template or any(case.dedicated for case in selected))
         if use_server:
             java = game_java(target.java, args.java)
             template, server_argv = server_template(target, args, java)
         port = loopback_port() if use_server else None
         command, mods, notes, instance = prepare(target, args, game, requested, release,
-                                               f"127.0.0.1:{port}" if port else None, display=display)
+                                               f"127.0.0.1:{port}" if port else None, display=display,
+                                               allow_commands=not private_world)
         diagnostics.update(instance=instance, installed_files=sorted(mods), dependency_errors=notes)
         if use_server:
             server = LocalServer(template, server_argv, directory / "server",

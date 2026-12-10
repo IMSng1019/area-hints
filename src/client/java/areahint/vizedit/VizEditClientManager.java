@@ -3,10 +3,13 @@ package areahint.vizedit;
 import areahint.AreashintClient;
 import areahint.approval.ApprovalClientManager;
 import areahint.approval.ApprovalRequest;
+import areahint.dimensional.ClientDimensionalNameManager;
 import areahint.i18n.I18nManager;
 import areahint.network.Channel;
 import areahint.network.ClientNetworkCompat;
 import areahint.network.NetworkBuf;
+import areahint.util.ProfileCompat;
+import areahint.world.ClientWorldFolderManager;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -14,8 +17,10 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraft.text.Text;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,7 +29,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-// 授权、分片、会话及提交确认共用一个入口，命令和按钮均不能绕过服务端权限。
+// 命令和按钮共用编辑会话，服务端编辑与个人目录编辑各自沿用建立会话时的数据来源。
 public final class VizEditClientManager {
     private static final int MAX_LENGTH = 8_000_000;
     private static final int CHUNK_LENGTH = 8_000;
@@ -32,12 +37,14 @@ public final class VizEditClientManager {
     private static final Map<String, Transfer> TRANSFERS = new HashMap<>();
     private static VizEditSession session;
     private static ClientPlayNetworkHandler connection;
+    private static ClientWorld world;
     private static String worldDimension;
     private static String awaitingId;
     private static String awaitingAction;
     private static long awaitingSince;
     private static boolean busy;
     private static Screen requestedParent;
+    private static Screen propertyPage;
     private static String selectAfterOpen;
     private static boolean createAfterOpen;
     private static Runnable afterSave;
@@ -70,7 +77,9 @@ public final class VizEditClientManager {
             } catch (Exception e) { AreashintClient.LOGGER.warn("读取可视化编辑结果失败", e); }
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> invalidate());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            if (handler == connection) leaveWorld();
+        });
     }
 
     public static VizEditSession session() { return session; }
@@ -80,16 +89,25 @@ public final class VizEditClientManager {
     public static void installMap(MapAccess access) { mapAccess = access; }
 
     public static void open() { open(MinecraftClient.getInstance().currentScreen); }
-    public static void open(Screen parent) {
-        if (session != null && !session.invalid) { show(); return; }
-        if (session != null && session.dirty() && !session.readOnly) {
-            MinecraftClient.getInstance().setScreen(VizEditDialog.unsaved(session, () -> requestOpen(parent, null, null, false)));
+    public static void open(Screen parent) { openForArea(parent, null); }
+
+    // 地图管理入口预选点中的域名；切换编辑对象前先让玩家处理已有草稿。
+    public static void openForArea(Screen parent, String name) {
+        checkContext();
+        if (session != null && !session.invalid && (name == null || busy || isDraftLocked()
+                || session.approvalId == null && !session.readOnly && name.equals(session.target))) {
+            show();
             return;
         }
-        requestOpen(parent, null, null, false);
+        if (session != null && session.dirty() && !session.readOnly) {
+            MinecraftClient.getInstance().setScreen(VizEditDialog.unsaved(session, () -> requestOpen(parent, null, name, false)));
+            return;
+        }
+        requestOpen(parent, null, name, false);
     }
 
     public static void openApproval(ApprovalRequest request, Screen parent) {
+        checkContext();
         if (session != null && session.dirty()) {
             MinecraftClient.getInstance().setScreen(VizEditDialog.unsaved(session, () -> requestOpen(parent, request.id, null, false)));
             return;
@@ -99,23 +117,38 @@ public final class VizEditClientManager {
 
     private static void requestOpen(Screen parent, String approvalId, String selected, boolean create) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (busy || client.world == null || client.player == null) return;
-        if (!ClientNetworkCompat.get().canSend(Channel.C2S_VIZEDIT_ACTION)) { report("vizedit.client.unavailable"); return; }
+        if (busy || client.world == null || client.player == null || client.getNetworkHandler() == null) return;
+        requestedParent = parent;
+        selectAfterOpen = selected;
+        createAfterOpen = create;
+        connection = client.getNetworkHandler();
+        world = client.world;
+        worldDimension = client.world.getRegistryKey().getValue().toString();
+        if (ClientWorldFolderManager.isLocalEditing()) {
+            if (approvalId != null) { report("approval.client.unavailable"); return; }
+            try {
+                LocalVizEdit local = LocalVizEdit.open(ClientWorldFolderManager.getCurrentWorldFolder(), worldDimension,
+                    ClientDimensionalNameManager.getDimensionalName(worldDimension));
+                showOpenedSession(new VizEditSession(local, parent));
+            } catch (VizEditChangeService.EditException error) {
+                report(error.getMessage());
+            } catch (IOException | RuntimeException error) {
+                AreashintClient.LOGGER.warn("读取个人域名编辑会话失败", error);
+                report("command.error.area_4");
+            }
+            return;
+        }
         JsonObject action = new JsonObject();
         action.addProperty("action", "open");
         String id = UUID.randomUUID().toString();
         action.addProperty("requestId", id);
         if (approvalId != null) action.addProperty("approvalId", approvalId);
-        requestedParent = parent;
-        selectAfterOpen = selected;
-        createAfterOpen = create;
-        connection = client.getNetworkHandler();
-        worldDimension = client.world.getRegistryKey().getValue().toString();
         if (send(action)) { clearWaiting(); await(id, "open"); }
     }
 
     // 审批预览使用服务器审批快照，完全不建立写会话，也不改变正式域名数据。
     public static void preview(ApprovalRequest request, Screen parent) {
+        checkContext();
         if (session != null && session.dirty() && !session.readOnly) {
             MinecraftClient.getInstance().setScreen(VizEditDialog.unsaved(session, () -> previewNow(request, parent)));
             return;
@@ -143,6 +176,7 @@ public final class VizEditClientManager {
         data.add("descriptions", descriptions);
         session = new VizEditSession(data, parent, true);
         connection = client.getNetworkHandler();
+        world = client.world;
         worldDimension = request.dimensionId;
         if (!session.areas.isEmpty()) session.select(session.areas.get(0).getName());
         // 删除申请保留原轮廓用于核对，但预览必须以删除色标出，不能伪装成修改后仍存在的域名。
@@ -153,6 +187,8 @@ public final class VizEditClientManager {
     }
 
     private static void receive(String id, int index, int count, String part) {
+        checkContext();
+        if (!"open".equals(awaitingAction)) return;
         if (count < 1 || count > 1024 || index < 0 || index >= count || part.length() > CHUNK_LENGTH) return;
         if (!TRANSFERS.containsKey(id) && TRANSFERS.size() >= 2) return;
         Transfer transfer = TRANSFERS.computeIfAbsent(id, ignored -> new Transfer(count));
@@ -173,19 +209,7 @@ public final class VizEditClientManager {
                     || !Objects.equals(worldDimension, VizEditSession.string(data, "dimensionId", null))) return;
             VizEditSession incoming = new VizEditSession(data, requestedParent, false);
             if (incoming.id.isEmpty()) throw new IllegalArgumentException("sessionId");
-            session = incoming;
-            clearWaiting();
-            if (selectAfterOpen != null) session.select(selectAfterOpen);
-            if (createAfterOpen) {
-                // 上级已在其他会话中消失时提示重新选择，避免意外创建一级域名。
-                if (Objects.equals(selectAfterOpen, session.selectedAreaName())) session.create();
-                else report("vizedit.error.parent");
-            }
-            createAfterOpen = false;
-            selectAfterOpen = null;
-            session.mapMode = mapAvailable();
-            centerInitial();
-            show();
+            showOpenedSession(incoming);
         } catch (Exception e) {
             busy = false;
             report("vizedit.client.invalid_data");
@@ -202,7 +226,28 @@ public final class VizEditClientManager {
         }
     }
 
+    private static void showOpenedSession(VizEditSession incoming) {
+        session = incoming;
+        requestedParent = null;
+        clearWaiting();
+        if (selectAfterOpen != null) {
+            if (!createAfterOpen && session.find(selectAfterOpen) == null) report("vizedit.error.conflict");
+            else session.select(selectAfterOpen);
+        }
+        if (createAfterOpen) {
+            // 上级已在其他会话中消失时提示重新选择，避免意外创建一级域名。
+            if (Objects.equals(selectAfterOpen, session.selectedAreaName())) session.create();
+            else report("vizedit.error.parent");
+        }
+        createAfterOpen = false;
+        selectAfterOpen = null;
+        session.mapMode = mapAvailable();
+        centerInitial();
+        show();
+    }
+
     public static void show() {
+        propertyPage = null;
         if (session == null) return;
         MinecraftClient client = MinecraftClient.getInstance();
         if (session.mapMode && mapAvailable()) {
@@ -231,6 +276,8 @@ public final class VizEditClientManager {
 
     private static void close(Screen parent) {
         session = null;
+        requestedParent = null;
+        propertyPage = null;
         clearWaiting();
         MinecraftClient.getInstance().setScreen(parent);
     }
@@ -265,7 +312,12 @@ public final class VizEditClientManager {
     }
 
     static void submit(JsonObject fields, boolean draftOnly, Runnable continuation) {
+        checkContext();
         if (session == null || session.invalid || session.readOnly || busy) return;
+        if (session.local != null) {
+            saveLocal(fields, continuation);
+            return;
+        }
         JsonObject action = new JsonObject();
         String id = UUID.randomUUID().toString();
         action.addProperty("action", "submit"); action.addProperty("requestId", id);
@@ -280,8 +332,9 @@ public final class VizEditClientManager {
     }
 
     private static void result(JsonObject result) {
+        checkContext();
         String requestId = VizEditSession.string(result, "requestId", null);
-        if (!Objects.equals(awaitingId, requestId)) return;
+        if (awaitingId == null || !awaitingId.equals(requestId)) return;
         String resultSession = VizEditSession.string(result, "sessionId", "");
         if (session != null && !resultSession.isEmpty() && !Objects.equals(session.id, resultSession)) return;
         boolean success = result.has("success") && result.get("success").getAsBoolean();
@@ -296,18 +349,42 @@ public final class VizEditClientManager {
         if (!"submit".equals(awaitingAction) || session == null) { clearWaiting(); return; }
         String outcome = VizEditSession.string(result, "outcome", "");
         if (!List.of("saved", "submitted", "draft", "resubmitted").contains(outcome)) return;
+        finishSave(outcome, afterSave);
+    }
+
+    private static void saveLocal(JsonObject fields, Runnable continuation) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        LocalVizEdit local = session.local;
+        try {
+            local.save(session.operation, session.target, fields, ProfileCompat.name(client.player.getGameProfile()));
+        } catch (VizEditChangeService.EditException error) {
+            if ("vizedit.error.conflict".equals(error.getMessage())) session.invalid = true;
+            report(error.getMessage());
+            return;
+        } catch (IOException | RuntimeException error) {
+            AreashintClient.LOGGER.warn("保存个人域名失败", error);
+            report("vizedit.error.storage");
+            return;
+        }
+        // 落盘成功即完成保存，显示刷新失败时仍能重进世界读取同一份数据。
+        try { ClientWorldFolderManager.reloadLocalAreas(local.fileName()); }
+        catch (RuntimeException error) { AreashintClient.LOGGER.warn("个人域名已保存，刷新显示失败", error); }
+        report("vizedit.message.saved");
+        finishSave("saved", continuation);
+    }
+
+    private static void finishSave(String outcome, Runnable continuation) {
         VizEditSession completed = session;
-        Runnable continuation = afterSave;
         String previousTarget = completed.target;
         String savedName = completed.draft.name.trim();
         completed.originalDraft = completed.draft.copy();
         completed.history.clear();
-        // 只有匹配请求和会话的成功响应才结束草稿，失败或超时仍然可以继续编辑。
+        // 仅在实际保存或服务端确认成功后结束草稿。
         completed.operation = "update";
         clearWaiting();
-        ApprovalClientManager.refresh();
+        if (completed.local == null) ApprovalClientManager.refresh();
         if (continuation != null) {
-            // 切换目标需要新的服务器基线；保存成功的旧会话不可继续提交。
+            // 切换目标需要重读正式数据，保存成功的旧会话不能再次提交。
             completed.invalid = true;
             continuation.run();
             if (session == completed && !"open".equals(awaitingAction)) {
@@ -361,10 +438,21 @@ public final class VizEditClientManager {
         awaitingId = id; awaitingAction = action; awaitingSince = System.currentTimeMillis(); busy = true;
     }
     private static void clearWaiting() { awaitingId = null; awaitingAction = null; busy = false; afterSave = null; submittedAction = null; }
-    private static void tick() {
+    private static void checkContext() {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (connection != null && (client.getNetworkHandler() != connection || client.world == null
-                || !Objects.equals(worldDimension, client.world.getRegistryKey().getValue().toString()))) invalidate();
+        if (connection == null) return;
+        if (client.getNetworkHandler() != connection || client.world == null || client.world != world || client.player == null
+                || !Objects.equals(worldDimension, client.world.getRegistryKey().getValue().toString())
+                || session != null && session.local != null && (!ClientWorldFolderManager.isLocalEditing()
+                    || !session.local.belongsTo(ClientWorldFolderManager.getCurrentWorldFolder()))) leaveWorld();
+    }
+
+    static void showPropertyPage(Screen page) {
+        propertyPage = page;
+        MinecraftClient.getInstance().setScreen(page);
+    }
+    private static void tick() {
+        checkContext();
         long now = System.currentTimeMillis();
         TRANSFERS.values().removeIf(transfer -> now - transfer.createdAt > TIMEOUT);
         if (busy && now - awaitingSince > TIMEOUT) {
@@ -372,9 +460,25 @@ public final class VizEditClientManager {
             report("vizedit.client.timeout");
         }
     }
-    private static void invalidate() {
-        if (session != null) { session.invalid = true; session.status = I18nManager.translate("vizedit.client.invalid_session"); }
-        connection = null; TRANSFERS.clear(); clearWaiting();
+    // 草稿和等待中的操作只属于原世界，离开时一并释放界面引用及未完成的网络分片。
+    private static void leaveWorld() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        Screen current = client.currentScreen;
+        boolean editing = current != null && (current == propertyPage || current instanceof VizEditScreen
+            || current instanceof VizEditPropertiesScreen || current instanceof VizEditDialog);
+        if (session != null) session.invalid = true;
+        session = null;
+        connection = null;
+        world = null;
+        worldDimension = null;
+        requestedParent = null;
+        propertyPage = null;
+        selectAfterOpen = null;
+        createAfterOpen = false;
+        TRANSFERS.clear();
+        clearWaiting();
+        if (editing) client.setScreen(null);
+        if (mapAccess != null) mapAccess.clear();
     }
     public static void report(String key) {
         String text = I18nManager.translate(key);
@@ -387,6 +491,7 @@ public final class VizEditClientManager {
     public interface MapAccess {
         boolean available();
         boolean open(VizEditSession session);
+        void clear();
     }
     private static final class Transfer {
         final String[] parts;

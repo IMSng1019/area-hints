@@ -13,8 +13,7 @@ import areahint.world.WorldFolderManager;
 import com.google.gson.*;
 import net.minecraft.server.level.ServerPlayer;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
+import java.nio.file.Path;
 import java.util.*;
 
 // 会话只存在于服务端主线程，客户端只持有随机令牌，不能自行上传或替换比较基线。
@@ -185,33 +184,12 @@ public final class VizEditServerService {
     }
 
     public static Path descriptionFolder(String dimension) {
-        file(dimension);
-        return WorldFolderManager.getWorldDimensionDatabaseFolder(dimension.substring(dimension.indexOf(':') + 1));
+        return WorldFolderManager.getWorldDimensionDatabaseFolder(VizEditFiles.dimensionType(dimension));
     }
 
     // 会话记录现有描述文件快照，用户改名或更换联合域名后仍可检查目标路径是否被并发占用。
     public static JsonObject readDescriptions(String dimension) throws IOException {
-        JsonObject descriptions = new JsonObject();
-        Path folder = descriptionFolder(dimension);
-        if (Files.notExists(folder)) return descriptions;
-        int size = 0;
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, "*.json")) {
-            for (Path path : files) {
-                if (!Files.isRegularFile(path)) continue;
-                if (Files.size(path) > VizEditNetworking.MAX_MESSAGE_LENGTH * 4L) throw VizEditChangeService.error("size");
-                String raw = Files.readString(path, StandardCharsets.UTF_8);
-                size += raw.length();
-                if (size > VizEditNetworking.MAX_MESSAGE_LENGTH) throw VizEditChangeService.error("size");
-                try {
-                    JsonElement document = JsonParser.parseString(raw);
-                    if (!document.isJsonObject()) throw new JsonParseException("Description must be an object");
-                    descriptions.add(path.getFileName().toString(), document);
-                } catch (JsonParseException exception) {
-                    throw new IOException("域名描述文件 JSON 无效", exception);
-                }
-            }
-        }
-        return descriptions;
+        return VizEditFiles.readDescriptions(descriptionFolder(dimension));
     }
 
     private static void validateDocumentSize(VizEditChangeService.Prepared prepared) {
@@ -222,26 +200,11 @@ public final class VizEditServerService {
     }
 
     public static Path file(String dimension) {
-        // 现有域名存储仅支持三个标准维度，不能把同名自定义维度映射到主世界文件。
-        if (!Set.of("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end").contains(dimension)) {
-            throw VizEditChangeService.error("dimension");
-        }
-        String type = dimension.substring(dimension.indexOf(':') + 1);
-        String name = Packets.getFileNameForDimension(type);
-        if (name == null) throw VizEditChangeService.error("dimension");
-        return WorldFolderManager.getWorldDimensionFile(name);
+        return WorldFolderManager.getWorldDimensionFile(Packets.getFileNameForDimension(VizEditFiles.dimensionType(dimension)));
     }
 
     public static JsonArray readAreas(Path file) throws IOException {
-        if (Files.notExists(file)) return new JsonArray();
-        try {
-            JsonElement document = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
-            if (!document.isJsonArray()) throw VizEditChangeService.error("invalid");
-            VizEditChangeService.index(document.getAsJsonArray());
-            return document.getAsJsonArray();
-        } catch (JsonParseException exception) {
-            throw new IOException("域名文件 JSON 无效", exception);
-        }
+        return VizEditFiles.readAreas(file);
     }
 
     public static List<AreaData> toAreas(JsonArray array) {

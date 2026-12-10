@@ -142,7 +142,7 @@ An explicit grant or denial for `areahint.command.<command>` takes precedence. A
 3. Download the matching Areas Hint JAR from [Modrinth](https://modrinth.com/mod/area-hints) and place it in the instance's `mods` folder.
 4. Start the game or server.
 
-Install the mod on **both the client and the server** for the full experience. In singleplayer, the client and integrated server work together. Servers can require a compatible client installation with `force_use_areahint`.
+Install the mod on **both the client and the server** for shared areas and server administration. If only your client has the mod, `/areahint easyadd`, `/areahint add` and `/areahint editviz` save personal areas on your computer. Only you see them. Rejoining with the same server address, port and account restores them. Servers can require a compatible client installation with `force_use_areahint`.
 
 <a id="quickstart"></a>
 
@@ -151,7 +151,7 @@ Install the mod on **both the client and the server** for the full experience. I
 1. Join a world and run `/areahint easyadd` (or its alias `/areahint addarea`).
 2. Follow the prompts to choose the area name, level, and parent, record polygon vertices, and set altitude and color.
 3. Use the shared action key, **X by default**, to record vertices. While idle, hold it for about **0.5 seconds** to open the command panel.
-4. Save the area. With the default `submit_approval: true`, edits by non-OP players wait for OP approval; OP edits take effect immediately.
+4. Save the area. In a private singleplayer world, authorized edits take effect immediately. Opening the world to LAN activates the host’s multiplayer approval settings. On a modded multiplayer server with `submit_approval: true`, non-OP edits await approval and OP edits take effect immediately.
 5. Enter the saved or approved area to see its title. Use `/areahint boundviz` to show boundaries and `/areahint check` to list combined area names.
 6. Add a subtitle with `/areahint addsubtitle`, or a book description with `/areahint adddescription`.
 7. After manually editing area files or regular configuration, run `/areahint reload`. Changes to the server-wide `server-config.json` require a server restart.
@@ -575,7 +575,7 @@ The example uses `survival`, but the initial `default_gamemode` comes from the s
 
 Approval does not expand the applicant's existing editing permissions. Command nodes do not grant OP approval authority. If the underlying area changes while a request is pending, approval will not silently overwrite the newer data.
 
-Urbanization uses this same workflow whenever `submit_urban_area` is enabled, even if `submit_approval` is disabled. An OP urbanizing an eligible area applies `"type": "urban"` immediately; a non-OP player waits for approval.
+When `submit_urban_area` is enabled, an authorized player in a private singleplayer world can urbanize an eligible area immediately. On modded multiplayer servers and LAN worlds, non-OP urbanization requests require approval even when `submit_approval` is disabled. An OP’s change takes effect immediately.
 
 Preview buttons invoke these branches automatically. The optional area index starts at `0`:
 
@@ -781,6 +781,8 @@ Data is stored under `areas-hint/` in the game directory, not under `config/area
         ├── the_nether/
         └── the_end/
 ```
+
+Personal areas live in `areas-hint/personal/<server ID>/<player UUID>/`. The client log shows the selected folder. If you kept manual area files in an old `<host>_TempWorld` folder that omitted the port, join the intended server once, exit the game, then copy your dimension JSON and `database/` into that account’s personal folder.
 
 A dedicated server stores its global configuration and requests in its own game directory. Request `worldKey` values are derived from the server save path. Client reply files also record the player's UUID to keep replies separate when switching accounts.
 

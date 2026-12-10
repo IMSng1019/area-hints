@@ -34,9 +34,10 @@ final class LegacyEditorClient {
             retryTicks = 0;
             currentDimension = dim;
             connection = current;
-            if (isEditingScreen()) close();
+            if (isEditingScreen() || Minecraft.getMinecraft().currentScreen instanceof LegacyMenuScreen) close();
         }
         if (current == null || player == null) return;
+        if (LegacyPersonal.local() && LegacyPeers.connected(current)) LegacyPersonal.leavePersonal();
         // 维度切换和通道建立各自异步到达，主动补取提前到达而未应用的快照。
         if (MODEL.dimension() == null && LegacyPeers.connected(current) && retryTicks-- <= 0) {
             LegacyChannel.submit("sync:" + dim);
@@ -116,6 +117,16 @@ final class LegacyEditorClient {
         return screen instanceof LegacyEditorScreen || screen instanceof LegacyEasyAddScreen;
     }
 
+    static void leavePersonal() {
+        // 服务器开始提供域名数据时丢弃个人会话，下一次同步将加载服务端数据。
+        MODEL.reset();
+        ClassicEasyAdd.reset();
+        ClassicRecording.end();
+        recording=busy=false;
+        token="";
+        if (isEditingScreen() || Minecraft.getMinecraft().currentScreen instanceof LegacyMenuScreen) close();
+    }
+
     static void recordingPanel() {
         if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD) {
             Minecraft.getMinecraft().displayGuiScreen(new LegacyEasyAddScreen());
@@ -175,10 +186,37 @@ final class LegacyEditorClient {
     }
 
     static void save(String request) {
-        if (busy || token.isEmpty()) return;
+        if (busy) return;
+        if (LegacyPersonal.local()) {
+            net.minecraft.entity.player.EntityPlayer player=LegacyClientEvents.player();
+            if (!canEditPersonal()) {
+                LegacyPersonal.leavePersonal();
+                LegacyClientEvents.status("vizedit.client.invalid_session");
+                return;
+            }
+            try {
+                String author=player.getGameProfile().getName();
+                LegacyPersonal.LOCAL.save(MODEL,request,author,ClassicEasyAdd.step()==ClassicEasyAdd.Step.REVIEW);
+                recording=false;
+                MODEL.select(null);
+                ClassicEasyAdd.reset();
+                close();
+                LegacyClientEvents.status("vizedit.message.saved");
+            } catch (java.io.IOException | RuntimeException invalid) {
+                LegacyClientEvents.status(ClassicLocalWorld.error(invalid));
+            }
+            return;
+        }
+        if (token.isEmpty()) return;
         busy = LegacyChannel.submit(MODEL.dimension() + "\n" + token + "\n" + request);
         submitted = System.nanoTime();
         if (!busy) LegacyClientEvents.status("vizedit.error.size");
+    }
+
+    static boolean canEditPersonal() {
+        Entity player=LegacyClientEvents.player();
+        return player!=null && connection!=null && connection==LegacyClientEvents.connection(Minecraft.getMinecraft())
+                && ClassicAreas.dimension(player.dimension).equals(currentDimension) && !LegacyPeers.connected(connection);
     }
 
     static void render(Entity camera, float partialTicks) {

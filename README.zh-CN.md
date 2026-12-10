@@ -302,7 +302,7 @@ Minecraft 1.20.1 使用 NeoForged 早期的 47.1.106 发行版。域名 JSON、�
    - 使用绑定键记录顶点
    - 高度范围
    - 颜色设置
-4. 保存后进入该区域，查看顶部提示效果；普通玩家在默认开启的 `submit_approval` 配置下需要等待 OP 审批，OP 的修改即时生效
+4. 保存后进入该区域即可查看顶部提示。单人存档中的域名修改自动免审。世界开放到局域网后，房主和访客都按房主的审批配置操作。装有域名模组的多人服务器按服主配置审批。
 5. 可使用 `/areahint addsubtitle` 为域名添加副字幕，或使用 `/areahint adddescription` 添加书本式描述
 6. 可使用 `/areahint check` 查看联合域名列表，用 `/areahint boundviz` 查看边界
 7. 若手动修改了普通配置文件或区域文件，可使用 `/areahint reload` 重新加载；服务端全局 `server-config.json` 的变更需要重启服务端
@@ -438,7 +438,7 @@ Minecraft 1.20.1 使用 NeoForged 早期的 47.1.106 发行版。域名 JSON、�
 |---|---|---|
 | `/areahint applyurbanarea` | 选择服务端当前维度的域名申请城市化；需要开启 `submit_urban_area` | 默认等级 0；普通玩家限当前域名的 `signature` 为本人或 `signatures` 包含本人，OP 等级至少 2 可操作全部符合条件的域名 |
 
-服务端全局 `areas-hint/server-config.json` 中的 `submit_urban_area` 默认 `false`，关闭时隐藏指令与可视化入口。开启后，普通玩家提交申请，OP 审批同意后才会写入 `"type": "urban"`；OP 自己操作则立即写入并重载。即使普通修改审批 `submit_approval` 关闭，城市化仍按此流程审批。
+服务端全局 `areas-hint/server-config.json` 中的 `submit_urban_area` 默认 `false`，关闭时隐藏指令与可视化入口。开启后，私有单人世界中有权限的城市化操作直接生效。在多人服务器和已开放的局域网世界中，普通玩家提交申请，OP 同意后写入 `"type": "urban"`。OP 自己操作即时生效。
 
 LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名主签名或扩展签名的归属检查，也不会授予 OP 审批身份。上级域名的签名不授予城市化权限。城市化申请复用可视化预览、临时顶点编辑、打回修改、历史意见和离线回复，详见 [城市化与审批使用说明](COMMAND_USAGE.md#域名城市化)。
 
@@ -849,7 +849,9 @@ LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名
 3. OP 可填写意见并选择“同意”“不同意”或“打回”。申请详情支持临时边界预览、传送及增删顶点；这些编辑不会提前写入正式文件。
 4. 被打回的申请可继续修改并重新申请，历史意见会保留。离线玩家的回复会在下次连接时同步。
 
-审批不扩大玩家原有权限，命令权限节点也不会授予 OP 审批权。若正式域名在申请期间发生变化，审批不会直接覆盖新数据。仅开启 `submit_urban_area` 时，城市化仍使用这一套审批流程，不受 `submit_approval` 关闭影响。
+审批沿用玩家原有权限。若正式域名在申请期间发生变化，服务端会核对最新数据。多人世界单独启用 `submit_urban_area` 时，城市化仍需按配置审批。
+
+加入未安装域名模组的服务器时，你可以用 `/areahint easyadd`、`/areahint add` 和 `/areahint editviz` 创建或编辑个人域名。数据按服务器地址、端口和玩家账号保存在本机，只有自己可见，重进同服可以继续编辑。
 
 预览按钮会自动调用以下分支，通常无需手动输入；索引从 `0` 开始：
 
@@ -1053,6 +1055,8 @@ LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名
 这样做的好处是：**不同存档、不同服务器之间的域名与维度域名配置互不干扰。**
 
 ### 示例目录结构
+
+个人域名位于 `areas-hint/personal/<服务器标识>/<玩家 UUID>/`，客户端日志会显示当前目录。旧版若有手工维护的 `<地址>_TempWorld` 目录，且目录名省略了端口，请先用对应账号进入目标服务器一次，退出游戏后再把域名 JSON 和 `database/` 复制到该账号的个人目录。
 
 路径相对于客户端或服务端的游戏运行目录，位于 `areas-hint/`，不是 `config/areas-hint/`。以下以客户端目录为例；服务端配置和审批历史保存在服务端自己的全局目录。
 

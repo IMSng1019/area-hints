@@ -7,6 +7,8 @@ import areahint.network.NetworkBuf;
 import areahint.network.NetworkCompat;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import java.util.UUID;
@@ -23,6 +25,7 @@ public final class ApprovalNetworking {
     private static final int REQUEST_CHUNK_SIZE = 8000;
     private static final Set<UUID> SUBSCRIBERS = new HashSet<>();
     private static final Map<UUID, Incoming> INCOMING = new HashMap<>();
+    private static boolean wasMultiplayer;
 
     private ApprovalNetworking() { }
 
@@ -35,7 +38,9 @@ public final class ApprovalNetworking {
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             SUBSCRIBERS.clear();
             INCOMING.clear();
+            wasMultiplayer = false;
         });
+        ServerTickEvents.END_SERVER_TICK.register(ApprovalNetworking::refreshWorldPolicy);
         NetworkCompat.get().registerServerReceiver(Channel.C2S_APPROVAL_ACTION, (server, player, reader) -> {
             String json;
             try {
@@ -145,9 +150,24 @@ public final class ApprovalNetworking {
         }
     }
 
+    // 房主可在游戏中开放局域网，已订阅审批的客户端立即收到更新后的有效设置。
+    private static void refreshWorldPolicy(MinecraftServer server) {
+        boolean multiplayer = WorldApprovalPolicy.isMultiplayer(server);
+        if (multiplayer == wasMultiplayer) return;
+        wasMultiplayer = multiplayer;
+        for (UUID subscriber : SUBSCRIBERS) {
+            ServerPlayerEntity player = server.getPlayerManager().getPlayer(subscriber);
+            if (player != null) trySendSnapshot(player);
+        }
+    }
+
     public static void sendSnapshot(ServerPlayerEntity player) {
         JsonObject data = new JsonObject();
-        data.add("config", ServerConfig.toJson());
+        WorldApprovalPolicy policy = WorldApprovalPolicy.forServer(areahint.util.ServerPlayerCompat.server(player));
+        JsonObject config = ServerConfig.toJson();
+        config.addProperty("submit_approval", policy.submitApproval());
+        data.add("config", config);
+        data.addProperty("urbanApproval", policy.urbanApproval());
         data.addProperty("operator", ApprovalManager.isOperator(player));
         data.add("requests", ApprovalManager.GSON.toJsonTree(ApprovalManager.visibleRequests(player)));
         String json = ApprovalManager.GSON.toJson(data);
@@ -185,6 +205,15 @@ public final class ApprovalNetworking {
         NetworkCompat.get().sendToPlayer(player, Channel.S2C_APPROVAL_RESULT, buffer);
     }
 
+    private static void trySendSnapshot(ServerPlayerEntity player) {
+        try {
+            sendSnapshot(player);
+        } catch (RuntimeException e) {
+            // 已离线或发送失败只影响这次通知，下次查询仍能取得当前配置和持久化记录。
+            Areashint.LOGGER.warn("发送审批同步失败: {}", areahint.util.ProfileCompat.name(player.getGameProfile()), e);
+        }
+    }
+
     public static void broadcast(ApprovalRequest request, boolean notifyApplicant) {
         var server = Areashint.getServer();
         if (server == null) {
@@ -193,12 +222,7 @@ public final class ApprovalNetworking {
         for (ServerPlayerEntity online : server.getPlayerManager().getPlayerList()) {
             boolean applicant = online.getUuidAsString().equals(request.applicantId);
             if (SUBSCRIBERS.contains(online.getUuid()) && (applicant || ApprovalManager.isOperator(online))) {
-                try {
-                    sendSnapshot(online);
-                } catch (RuntimeException e) {
-                    // 通知失败不回滚已持久化的申请或结果，玩家下次上线仍可主动取得完整记录。
-                    Areashint.LOGGER.warn("发送审批同步失败: {}", areahint.util.ProfileCompat.name(online.getGameProfile()), e);
-                }
+                trySendSnapshot(online);
             }
             if (applicant && notifyApplicant) {
                 online.sendMessage(Text.translatable("approval.message.reply_received"), false);

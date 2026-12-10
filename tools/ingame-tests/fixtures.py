@@ -36,7 +36,7 @@ def seed_domains(game):
                            ("the_end", "IngameEnd")]])
 
 
-def create_world(game, target, client_jar, *, dedicated=False):
+def create_world(game, target, client_jar, *, dedicated=False, allow_commands=True):
     import nbtlib as n
     from nbtlib import Byte, Compound, Int, List, Long, String
 
@@ -51,7 +51,7 @@ def create_world(game, target, client_jar, *, dedicated=False):
         data_version = data_version["version"]
     level = Compound({
         "LevelName": String(WORLD), "version": Int(19133), "GameType": Int(1),
-        "allowCommands": Byte(1), "initialized": Byte(1), "Difficulty": Byte(0),
+        "allowCommands": Byte(allow_commands), "initialized": Byte(1), "Difficulty": Byte(0),
         "hardcore": Byte(0), "Time": Long(6000), "DayTime": Long(6000),
         "SpawnX": Int(-4), "SpawnY": Int(80), "SpawnZ": Int(16),
         "RandomSeed": Long(13), "MapFeatures": Byte(0), "generatorName": String("flat"),

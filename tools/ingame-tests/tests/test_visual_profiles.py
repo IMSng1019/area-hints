@@ -65,6 +65,14 @@ class VisualProfilesTest(unittest.TestCase):
         self.assertEqual(plans[0][0], "core")
         self.assertNotEqual(plans[0][0], plans[1][0])
 
+    def test_lan_publication_gets_its_own_private_world_even_with_a_server_template(self):
+        private = Scenario("gameplay.singleplayer-approval", "单人免审", lambda _: None, private_world=True)
+        shared = Scenario("commands.approval", "专服审批", lambda _: None, dedicated=True)
+        normal = Scenario("commands.inventory", "指令树", lambda _: None)
+        groups = [(label, cases) for label, _, cases in
+                  planned_profiles([shared, private, normal], DEFAULT_DISPLAYS, True)]
+        self.assertEqual(groups, [("core-server", [shared, normal]), ("core-private", [private])])
+
     def test_requested_and_actual_viewport_can_differ(self):
         d = Display.parse("1280x960@3")
         vp = dict(windowWidth=1280, windowHeight=960, framebufferWidth=2560,

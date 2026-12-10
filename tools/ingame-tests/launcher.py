@@ -236,7 +236,7 @@ def multiplayer_options(target, address):
     return {"server": host, "port": port}
 
 
-def prepare(target, args, game, requested, release, server_address=None, *, display=None):
+def prepare(target, args, game, requested, release, server_address=None, *, display=None, allow_commands=True):
     from minecraft_launcher_lib.command import get_minecraft_command
     from minecraft_launcher_lib.natives import extract_natives
     from driver_build import build_driver
@@ -288,7 +288,7 @@ def prepare(target, args, game, requested, release, server_address=None, *, disp
     if server_address:
         create_world(game.parent / "server", target, client_jar, dedicated=True)
     else:
-        create_world(game, target, client_jar)
+        create_world(game, target, client_jar, allow_commands=allow_commands)
     (game / "options.txt").write_text(f"lang:en_us\nguiScale:{display.scale}\nrenderDistance:4\nsimulationDistance:4\n"
                                       "pauseOnLostFocus:false\nskipMultiplayerWarning:true\n"
                                       "onboardAccessibility:false\nmaxFps:40\n", encoding="utf-8")

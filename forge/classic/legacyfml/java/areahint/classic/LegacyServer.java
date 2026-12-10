@@ -29,13 +29,15 @@ final class LegacyServer {
     private ClassicAreaLog activity;
     private File configDir;
     private String worldName;
+    private net.minecraft.server.MinecraftServer server;
     private final boolean supportsSpectator;
 
     LegacyServer() { this(true); }
 
     LegacyServer(boolean supportsSpectator) { this.supportsSpectator = supportsSpectator; }
 
-    void start(File configDir, String levelName, String motd, File worldRoot, String defaultMode) {
+    void start(net.minecraft.server.MinecraftServer server, File configDir, String levelName, String motd, File worldRoot, String defaultMode) {
+        this.server = server;
         this.configDir = configDir;
         this.worldRoot = worldRoot;
         this.defaultMode = defaultMode;
@@ -54,7 +56,8 @@ final class LegacyServer {
     private void reload() throws IOException {
         ClassicServerSettings.load(configDir, defaultMode);
         if (areas == null) {
-            areas = ClassicAreas.open(configDir, worldName);
+            // 1.7–1.12 的局域网标记只存在于物理客户端的集成服务端类。
+            areas = ClassicAreas.open(configDir, worldName, () -> !server.isDedicatedServer() && LegacyPersonal.isPrivateServer(server));
         } else {
             areas.reload();
         }
@@ -74,6 +77,7 @@ final class LegacyServer {
         lastDimensions.clear();
         editing.clear();
         areas = null;
+        server = null;
         lastTitles.clear();
     }
 
@@ -285,7 +289,7 @@ final class LegacyServer {
         } else if ("add".equals(command) && args.length > 1) {
             String json = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
             String name = areas.submitAdd(dimension,json,id,player.getGameProfile().getName(),LegacyForge.isOperator(player));
-            boolean approval = ClassicServerSettings.isSubmitApproval() && !LegacyForge.isOperator(player);
+            boolean approval = areas.approvalEnabled(false) && !LegacyForge.isOperator(player);
             LegacyForge.reply(player, approval ? "approval.message.submitted" : "command.success.area.add", " " + name);
         } else if (!editing.command(areas, player, args)) {
             LegacyForge.reply(player, "", USAGE);

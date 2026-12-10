@@ -1,14 +1,19 @@
 package areahint.easyadd;
 
+import areahint.command.ClientCommands;
 import areahint.data.AreaData;
-import areahint.file.FileManager;
 import areahint.debug.ClientDebugManager;
+import areahint.file.FileManager;
+import areahint.file.JsonHelper;
 import areahint.i18n.I18nManager;
+import areahint.world.ClientWorldFolderManager;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -47,6 +52,8 @@ public class EasyAddManager {
     private String baseName = null;
     private List<BlockPos> recordedPoints = new ArrayList<>();
     private String currentDimension = null;
+    private ClientPlayNetworkHandler startConnection;
+    private Path personalFolder;
     private List<AreaData> availableParentAreas = new ArrayList<>();
     private AreaData.AltitudeData customAltitudeData = null; // 自定义高度数据
     private String selectedColor = "#FFFFFF"; // 选择的颜色（新增）
@@ -83,6 +90,8 @@ public class EasyAddManager {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.world != null && client.player != null) {
             currentDimension = client.world.getRegistryKey().getValue().toString();
+            startConnection = client.getNetworkHandler();
+            personalFolder = ClientWorldFolderManager.isLocalEditing() ? ClientWorldFolderManager.getCurrentWorldFolder() : null;
             
             // 注册聊天监听器
             registerChatListener();
@@ -631,17 +640,31 @@ public class EasyAddManager {
     
     /**
      * 确认保存域名
-     * @return 数据是否已提交发送并结束本次创建流程，不表示服务端已保存成功
+     * @return 个人域名已保存或服务端提交已发出时返回 true
      */
     public boolean confirmSave() {
         if (currentState != EasyAddState.CONFIRM_SAVE) {
             return false;
         }
         
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return false;
         try {
+            // 草稿只能保存在开始记录时的连接、维度和目录中。
+            if (client.world == null || startConnection != client.getNetworkHandler()
+                    || !currentDimension.equals(client.world.getRegistryKey().getValue().toString())
+                    || (personalFolder != null) != ClientWorldFolderManager.isLocalEditing()
+                    || (personalFolder != null && !personalFolder.equals(ClientWorldFolderManager.getCurrentWorldFolder()))) {
+                areahint.vizedit.VizEditClientManager.report("vizedit.error.session");
+                return false;
+            }
             AreaData areaData = buildAreaData();
-            
-            // 发送失败时保留确认状态和已记录的域名数据，避免误报成功并清空本次创建内容。
+            if (personalFolder != null) {
+                if (!ClientCommands.createLocalArea(JsonHelper.toJsonSingle(areaData))) return false;
+                resetState();
+                return true;
+            }
+            // 提交失败时保留确认页和已记录的顶点。
             if (!EasyAddNetworking.sendAreaDataToServer(areaData, currentDimension)) {
                 return false;
             }
@@ -674,7 +697,9 @@ public class EasyAddManager {
     /**
      * 重置状态
      */
-    private void resetState() {
+    public void resetState() {
+        startConnection = null;
+        personalFolder = null;
         currentState = EasyAddState.IDLE;
         areaName = null;
         surfaceName = null;

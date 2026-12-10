@@ -20,7 +20,7 @@ public final class CommandUiActions {
         if (normalizedCommand.startsWith("/")) {
             normalizedCommand = normalizedCommand.substring(1);
         }
-        if (!normalizedCommand.isEmpty()) {
+        if (!normalizedCommand.isEmpty() && !areahint.command.ClientCommands.handleLocal(normalizedCommand)) {
             client.player.connection.sendCommand(normalizedCommand);
         }
     }

@@ -53,7 +53,7 @@ public final class ClientEditor {
 
     @SubscribeEvent
     public void localChat(net.minecraftforge.client.event.ClientChatEvent event) {
-        if (ClientPresentation.localCommand(event.getMessage())) event.setCanceled(true);
+        if (ClientPresentation.localCommand(event.getMessage()) || ClientPresentation.personalInput(event.getMessage())) event.setCanceled(true);
     }
 
     @SubscribeEvent
@@ -93,7 +93,7 @@ public final class ClientEditor {
                 if (++held == 10) {
                     if (recording && ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD) mc.displayGuiScreen(new EasyAddScreen());
                     else if (recording) mc.displayGuiScreen(new EditorScreen());
-                    else mc.displayGuiScreen(ClientPresentation.local() ? new CommandMenu("settings") : new CommandMenu());
+                    else mc.displayGuiScreen(new CommandMenu());
                 }
             } else if ((pressed || held > 0) && held < 10) {
                 if (recording) {
@@ -101,7 +101,10 @@ public final class ClientEditor {
                         ClassicEasyAdd.recordBlock(EDITOR,ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc));
                     else EDITOR.record(ClientPlatform.x(mc),ClientPlatform.z(mc));
                     notify("easyadd.message.coordinate.record");
-                } else if (!ClientPresentation.localCommand("/areahint description") && EditorChannel.toServer("record",current,"")) {
+                } else if (ClientPresentation.local()) {
+                    if (!ClientPresentation.LOCAL.record(ClientPlatform.x(mc),ClientPlatform.z(mc)))
+                        ClientPresentation.localCommand("/areahint description");
+                } else if (EditorChannel.toServer("record",current,"")) {
                     areahint.classic.ClassicRecording.point(ClientPlatform.x(mc),ClientPlatform.z(mc));
                 }
             }
@@ -157,7 +160,8 @@ public final class ClientEditor {
         message = "";
         download.clear();
         EDITOR.reset();
-        if (mc.currentScreen instanceof BaseEditorScreen || mc.currentScreen instanceof BaseEasyAddScreen) mc.displayGuiScreen(null);
+        if (mc.currentScreen instanceof BaseEditorScreen || mc.currentScreen instanceof BaseEasyAddScreen
+                || mc.currentScreen instanceof CommandMenu) mc.displayGuiScreen(null);
         retrySync=System.nanoTime();
     }
 
@@ -168,6 +172,11 @@ public final class ClientEditor {
         if (!part.dimension.equals(current)) return;
         String value = download.read(part);
         if (value == null) return;
+        // 首个真实模组包即结束本地会话，绝不把个人草稿送到服务器。
+        if (ClientPresentation.local()) {
+            leavePersonal();
+            ClientPresentation.reset();
+        }
         switch (part.action) {
             case "menu":
                 mc.displayGuiScreen(new CommandMenu());
@@ -255,13 +264,51 @@ public final class ClientEditor {
 
     static boolean submit(String request) {
         if (busy) return false;
+        if (ClientPresentation.local()) {
+            Minecraft mc=Minecraft.getInstance();
+            if (!canEditPersonal(mc)) {
+                leavePersonal();
+                notify("vizedit.client.invalid_session");
+                return false;
+            }
+            try {
+                ClientPresentation.LOCAL.save(EDITOR,request,mc.player.getGameProfile().getName(),
+                        ClassicEasyAdd.step()==ClassicEasyAdd.Step.REVIEW);
+                recording=false;
+                ClassicEasyAdd.reset();
+                EDITOR.select(null);
+                mc.displayGuiScreen(null);
+                notify("vizedit.message.saved");
+                return true;
+            } catch (java.io.IOException | RuntimeException invalid) {
+                message=areahint.classic.ClassicLocalWorld.error(invalid);
+                notify(message);
+                return false;
+            }
+        }
         busy = EditorChannel.toServer(ClassicEasyAdd.step()==ClassicEasyAdd.Step.REVIEW ? "easy_save" : EditorChannel.SAVE,current,request);
         submitted = System.nanoTime();
         message = busy ? "vizedit.ui.busy" : "vizedit.error.size";
         return busy;
     }
 
-    private static void open(boolean create) {
+    static void leavePersonal() {
+        // 旧连接的录点和界面不能在另一个服务端确认。
+        EDITOR.reset();
+        ClassicEasyAdd.reset();
+        areahint.classic.ClassicRecording.end();
+        recording=busy=false;
+        Minecraft mc=Minecraft.getInstance();
+        if (mc.currentScreen instanceof BaseEditorScreen || mc.currentScreen instanceof BaseEasyAddScreen
+                || mc.currentScreen instanceof CommandMenu) mc.displayGuiScreen(null);
+    }
+
+    static boolean canEditPersonal(Minecraft mc) {
+        return mc.player!=null && mc.getConnection()!=null && mc.getConnection()==connection && current!=null
+                && current.equals(ClientPlatform.dimension(mc)) && !ClientPlatform.peer(mc);
+    }
+
+    static void open(boolean create) {
         if (create) { easy(); return; }
         ClassicEasyAdd.reset();
         areahint.classic.ClassicRecording.end();

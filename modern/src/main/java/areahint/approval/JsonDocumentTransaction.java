@@ -7,6 +7,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonParser;
 
 import java.io.IOException;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -32,22 +33,22 @@ public final class JsonDocumentTransaction {
     static void execute(Path journal, String world, Path root, Map<Path, JsonElement> replacements, Writer writer) throws IOException {
         root = root.toAbsolutePath().normalize();
         State state = new State(); state.world = world;
-        for (var entry : replacements.entrySet()) {
+        for (Map.Entry<Path, JsonElement> entry : replacements.entrySet()) {
             Path file = entry.getKey().toAbsolutePath().normalize();
             if (!file.startsWith(root) || file.equals(root)) throw new IOException("事务目标不属于当前世界目录");
             String relative = root.relativize(file).toString();
             resolve(root, relative);
             state.before.put(relative, read(file));
-            state.after.put(relative, entry.getValue() == null ? JsonNull.INSTANCE : entry.getValue().deepCopy());
+            state.after.put(relative, entry.getValue() == null ? JsonNull.INSTANCE : GSON.toJsonTree(entry.getValue()));
         }
         writer.write(journal, GSON.toJsonTree(state));
         try {
-            for (var entry : state.after.entrySet()) writer.write(resolve(root, entry.getKey()), entry.getValue());
+            for (Map.Entry<String, JsonElement> entry : state.after.entrySet()) writer.write(resolve(root, entry.getKey()), entry.getValue());
             state.committed = true;
             writer.write(journal, GSON.toJsonTree(state));
         } catch (IOException | RuntimeException failure) {
             boolean restored = true;
-            for (var entry : state.before.entrySet()) {
+            for (Map.Entry<String, JsonElement> entry : state.before.entrySet()) {
                 try { writer.write(resolve(root, entry.getKey()), entry.getValue()); }
                 catch (IOException | RuntimeException restoreFailure) { restored = false; failure.addSuppressed(restoreFailure); }
             }
@@ -70,12 +71,12 @@ public final class JsonDocumentTransaction {
                 || !state.before.keySet().equals(state.after.keySet())) throw new IOException("域名编辑事务日志无效");
         // 已提交日志只做清理，不能覆盖成功保存之后的其他合法修改。
         if (!state.committed) {
-            for (var entry : state.before.entrySet()) {
+            for (Map.Entry<String, JsonElement> entry : state.before.entrySet()) {
                 JsonElement current = read(resolve(root, entry.getKey()));
                 if (!current.equals(entry.getValue()) && !current.equals(state.after.get(entry.getKey())))
                     throw new IOException("域名编辑恢复目标已被其他操作修改: " + entry.getKey());
             }
-            for (var entry : state.before.entrySet()) write(resolve(root, entry.getKey()), entry.getValue());
+            for (Map.Entry<String, JsonElement> entry : state.before.entrySet()) write(resolve(root, entry.getKey()), entry.getValue());
         }
         Files.deleteIfExists(journal);
     }
@@ -88,15 +89,16 @@ public final class JsonDocumentTransaction {
 
     private static JsonElement read(Path file) throws IOException {
         if (Files.notExists(file)) return JsonNull.INSTANCE;
-        try { return JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)); }
-        catch (RuntimeException exception) { throw new IOException("事务目标不是有效 JSON", exception); }
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            return new JsonParser().parse(reader);
+        } catch (RuntimeException exception) { throw new IOException("事务目标不是有效 JSON", exception); }
     }
 
     static void write(Path file, JsonElement data) throws IOException {
         if (data == null || data.isJsonNull()) { Files.deleteIfExists(file); return; }
         Files.createDirectories(file.toAbsolutePath().getParent());
         Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(temporary, GSON.toJson(data), StandardCharsets.UTF_8);
+        Files.write(temporary, GSON.toJson(data).getBytes(StandardCharsets.UTF_8));
         try { Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
         catch (AtomicMoveNotSupportedException exception) { Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING); }
     }

@@ -43,7 +43,7 @@ final class LegacyEasyAddScreen extends GuiScreen implements ClassicEasyAddPage.
     }
     @Override public void execute(String... args) {
         if (LegacyEditorClient.busy) return;
-        if ("cancel".equals(args[0])) LegacyClientEvents.command("/areahint easyadd cancel");
+        if ("cancel".equals(args[0]) && !LegacyPersonal.local()) LegacyClientEvents.command("/areahint easyadd cancel");
         LegacyEditorClient.easy(args);
     }
     @Override protected void mouseClicked(int x,int y,int button) {

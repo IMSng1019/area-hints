@@ -50,6 +50,11 @@ public final class VizEditXaeroBridge {
             @Override public boolean available() {
                 return usable && WorldMapSession.getCurrentSession() != null && WorldMapSession.getCurrentSession().isUsable();
             }
+            @Override public void clear() {
+                map = null;
+                mapEditor = null;
+                mapSession = null;
+            }
             @Override public boolean open(VizEditSession session) {
                 MinecraftClient client = MinecraftClient.getInstance();
                 if (!available() || client.player == null) return false;

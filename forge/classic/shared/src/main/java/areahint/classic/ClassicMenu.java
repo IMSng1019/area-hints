@@ -10,6 +10,11 @@ public final class ClassicMenu {
             "replacesoundevent","soundlevel","language","serverlanguage","reload","add","addarea","description");
     private ClassicMenu() {}
 
+    /** 传送、强制游戏模式及服务端语言均须由安装模组的服务器执行。 */
+    public static boolean requiresServer(String command) {
+        return "tcp".equals(command) || "udp".equals(command) || "serverlanguage".equals(command) || "replaceareagamemode".equals(command);
+    }
+
     public static List<String> commands(String filter) {
         List<String> result = new ArrayList<>(PERSONAL);
         result.addAll(ClassicCommands.names());

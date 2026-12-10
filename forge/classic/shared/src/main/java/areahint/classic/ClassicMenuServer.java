@@ -37,7 +37,7 @@ public final class ClassicMenuServer {
             answer.addProperty("urban",ClassicServerSettings.isSubmitUrbanArea() && ClassicIntegrations.permission(id,"applyurbanarea",true));
             synchronized (areas) {
                 if ("panel".equals(command)) {
-                    boolean review = ClassicServerSettings.isSubmitApproval() || ClassicServerSettings.isSubmitUrbanArea();
+                    boolean review = areas.approvalEnabled(false) || areas.approvalEnabled(true);
                     if (!review) review = !areas.documents.list(id,operator).isEmpty();
                     answer.addProperty("approval",review && ClassicIntegrations.permission(id,"approval",true));
                 } else if ("approval".equals(op) && args.length==2 && "list".equals(args[1])) {
@@ -68,8 +68,7 @@ public final class ClassicMenuServer {
                     }
                     answer.add("previews",previews);
                     answer.addProperty("owner",id.toString().equals(value(item,"owner")));
-                    answer.addProperty("allowed","applyurbanarea".equals(value(item,"operation")) ?
-                            ClassicServerSettings.isSubmitUrbanArea() : ClassicServerSettings.isSubmitApproval());
+                    answer.addProperty("allowed",areas.approvalEnabled(item));
                 } else if ("add".equals(op) && command.startsWith("add ")) {
                     require(ClassicIntegrations.permission(id,"add",operator));
                     String receipt = areas.submitAdd(dim,command.substring(4),id,player,operator);

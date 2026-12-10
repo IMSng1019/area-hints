@@ -106,6 +106,7 @@ public final class ApprovalClientManager {
     private static boolean acceptConnection(MinecraftClient client, ClientPlayNetworkHandler receivedOn) {
         ClientPlayNetworkHandler current = client.getNetworkHandler();
         if (current == null || receivedOn != null && receivedOn != current) return false;
+        if (!areahint.world.ClientWorldFolderManager.receivedServerData(current)) return false;
         if (connection != null && connection != current) reset();
         connection = current;
         return true;
@@ -141,7 +142,9 @@ public final class ApprovalClientManager {
     private static void applySnapshot(JsonObject snapshot) {
         JsonObject config = snapshot.has("config") ? snapshot.getAsJsonObject("config") : new JsonObject();
         submitApprovalEnabled = !config.has("submit_approval") || config.get("submit_approval").getAsBoolean();
-        urbanApprovalEnabled = config.has("submit_urban_area") && config.get("submit_urban_area").getAsBoolean();
+        // 新服务端区分城市化功能和城市化审批，旧快照沿用对应配置开关。
+        urbanApprovalEnabled = snapshot.has("urbanApproval") ? snapshot.get("urbanApproval").getAsBoolean()
+            : config.has("submit_urban_area") && config.get("submit_urban_area").getAsBoolean();
         enabled = submitApprovalEnabled || urbanApprovalEnabled;
         operator = snapshot.has("operator") && snapshot.get("operator").getAsBoolean();
         REQUESTS.clear();

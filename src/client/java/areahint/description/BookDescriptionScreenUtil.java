@@ -28,7 +28,7 @@ public final class BookDescriptionScreenUtil {
         String safeTitle = sanitizeBookField(title, I18nManager.translate("description.book.default.title"));
         String safeAuthor = sanitizeBookField(author, "Areas Hint");
         String fallbackDescription = I18nManager.translate("description.book.no_description");
-        List<String> pageTexts = paginate(description == null || description.isEmpty() ? fallbackDescription : description);
+        List<String> pageTexts = paginate(description == null || description.isBlank() ? fallbackDescription : description);
         ItemStack book = BookStackFactory.createBook(safeTitle, safeAuthor, pageTexts);
 
         client.setScreen(new DescriptionBookScreen(BookScreen.Contents.create(book)));

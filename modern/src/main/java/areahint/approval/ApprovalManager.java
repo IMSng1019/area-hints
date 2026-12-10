@@ -71,21 +71,21 @@ public final class ApprovalManager {
     }
 
     public static boolean requiresApproval(ServerPlayer player) {
-        return player != null && ServerConfig.isSubmitApproval() && !isOperator(player);
+        return requiresApproval(player, null);
     }
 
     // 城市化审批拥有独立开关，不能因为普通提交审批关闭而直接修改正式域名。
     public static boolean requiresApproval(ServerPlayer player, String operation) {
-        return player != null && isOperationEnabled(operation) && !isOperator(player);
+        return player != null && isOperationEnabled(player, operation) && !isOperator(player);
     }
 
-    private static boolean isOperationEnabled(String operation) {
-        return "applyurbanarea".equals(operation) ? ServerConfig.isSubmitUrbanArea() : ServerConfig.isSubmitApproval();
+    private static boolean isOperationEnabled(ServerPlayer player, String operation) {
+        return WorldApprovalPolicy.forServer(areahint.util.ServerPlayerCompat.server(player)).enabledFor(operation);
     }
 
     public static boolean submitAreasIfRequired(ServerPlayer player, String operation,
                                                Path file, List<AreaData> proposed) throws IOException {
-        if ("applyurbanarea".equals(operation) && !isOperationEnabled(operation)) {
+        if ("applyurbanarea".equals(operation) && !ServerConfig.isSubmitUrbanArea()) {
             throw new IOException("approval.error.disabled");
         }
         if (!requiresApproval(player, operation)) {
@@ -293,7 +293,7 @@ public final class ApprovalManager {
 
     private static ApprovalRequest editable(ServerPlayer player, String id, int revision) throws ApprovalException {
         ApprovalRequest stored = findVisible(player, id);
-        if (!isOperationEnabled(stored.operation)) {
+        if (!isOperationEnabled(player, stored.operation)) {
             throw error("disabled");
         }
         if (stored.revision != revision) {

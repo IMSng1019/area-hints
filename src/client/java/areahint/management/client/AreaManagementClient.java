@@ -56,6 +56,10 @@ public final class AreaManagementClient {
             return;
         }
 
+        MinecraftClient client = MinecraftClient.getInstance();
+        var connection = client.getNetworkHandler();
+        var world = client.world;
+        boolean personal = areahint.world.ClientWorldFolderManager.handlesPersonalCommands();
         List<WizardSelectionListScreen.SelectionItem<OverlayArea>> items = new ArrayList<>();
         for (OverlayArea area : hits) {
             items.add(new WizardSelectionListScreen.SelectionItem<>(area, area.displayName(),
@@ -63,7 +67,12 @@ public final class AreaManagementClient {
         }
         MinecraftClient.getInstance().setScreen(new WizardSelectionListScreen<>(parent,
             "xaero.areahint.selection.title", "xaero.areahint.selection.prompt", items,
-            area -> requestCapabilities(parent, dimensionId, area), null, true));
+            area -> {
+                if (connection == client.getNetworkHandler() && world == client.world
+                        && personal == areahint.world.ClientWorldFolderManager.handlesPersonalCommands()) {
+                    requestCapabilities(parent, dimensionId, area);
+                }
+            }, null, true));
     }
 
     public static void tick() {
@@ -96,6 +105,11 @@ public final class AreaManagementClient {
             return;
         }
 
+        if (areahint.world.ClientWorldFolderManager.isLocalEditing()) {
+            areahint.vizedit.VizEditClientManager.openForArea(parent, area.name());
+            return;
+        }
+        if (!ClientNetworkCompat.get().canSend(Channel.C2S_AREA_MANAGEMENT_CAPABILITIES)) return;
         long requestId = REQUEST_IDS.incrementAndGet();
         pending = new PendingRequest(requestId, dimensionId, area.name(), parent,
             System.currentTimeMillis() + REQUEST_TIMEOUT_MILLIS);

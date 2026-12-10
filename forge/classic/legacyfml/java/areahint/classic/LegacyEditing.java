@@ -87,7 +87,7 @@ final class LegacyEditing {
                             LegacyForge.isOperator(player),session.createOnly);
                     session.token = "";
                     send(player, areas, session, "saved");
-                    if (ClassicServerSettings.isSubmitApproval() && !LegacyForge.isOperator(player)) {
+                    if (areas.approvalEnabled(false) && !LegacyForge.isOperator(player)) {
                         LegacyForge.reply(player,"approval.message.submitted","");
                         LegacyForge.reply(player,"","/areahint approval show "+receipt);
                     } else LegacyForge.reply(player,"vizedit.message.saved"," "+receipt);

@@ -18,6 +18,7 @@ final class ClassicCommandsTest {
     void run(Path game) throws IOException {
         Path config = game.resolve("config");
         ClassicServerSettings.load(config.toFile(),"survival");
+        verifySingleplayer(config);
         areas = ClassicAreas.open(config.toFile(),"command-test");
         ClassicEditor editor = new ClassicEditor();
         editor.load(DIM,"[]");
@@ -94,6 +95,53 @@ final class ClassicCommandsTest {
         verifySpectator(config);
         check(ClassicSounds.browse(new String[]{"replacesoundevent","instrument","minecraft:note.harp","3"},
                 Arrays.asList("minecraft:note.harp")).contains("/areahint replacesoundevent select minecraft:note.harp 2.0"));
+    }
+
+    private void verifySingleplayer(Path config) throws IOException {
+        java.util.concurrent.atomic.AtomicBoolean privateWorld=new java.util.concurrent.atomic.AtomicBoolean(true);
+        ClassicAreas world=ClassicAreas.open(config.toFile(),"审批切换",privateWorld::get);
+        ClassicEditor editor=new ClassicEditor();
+        editor.load(DIM,"[]");
+        editor.select(null);
+        editor.draft().addProperty("name","家");
+        editor.record(0,0); editor.record(5,0); editor.record(0,5);
+        check("家".equals(world.submitEdit(DIM,editor.request(),OWNER,"Alice",false)));
+        check(!world.clientPolicy(DIM,true).getAsJsonObject("config").get("submit_approval").getAsBoolean());
+        check(world.documents.list(OWNER,false).isEmpty());
+        check(ClassicServerSettings.isSubmitApproval());
+        String[] urban={"applyurbanarea","select",DIM,"家"};
+        fail("approval.error.disabled",() -> ClassicCommands.execute(world,DIM,OWNER,"Alice",false,urban,replies::add));
+        Path file=config.getParent().resolve("areas-hint/server-config.json");
+        byte[] raw=java.nio.file.Files.readAllBytes(file);
+        try {
+            JsonObject enabled=ClassicServerSettings.toJson();
+            enabled.addProperty("submit_urban_area",true);
+            java.nio.file.Files.write(file,enabled.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            ClassicServerSettings.load(config.toFile(),"survival");
+            check(!world.approvalEnabled(true));
+            ClassicCommands.execute(world,DIM,OWNER,"Alice",false,urban,replies::add);
+            check("urban".equals(world.area(DIM,"家").get("type").getAsString()) && world.documents.list(OWNER,false).isEmpty());
+        } finally {
+            java.nio.file.Files.write(file,raw);
+            ClassicServerSettings.load(config.toFile(),"survival");
+        }
+        long before=world.dataVersion();
+        privateWorld.set(false);
+        check(world.dataVersion()>before);
+        check(world.clientPolicy(DIM,true).getAsJsonObject("config").get("submit_approval").getAsBoolean());
+        editor.load(DIM,world.snapshot(DIM));
+        editor.select("家");
+        editor.draft().addProperty("color","#CC6699");
+        String id=world.submitEdit(DIM,editor.request(),OWNER,"Alice",false);
+        check(!"家".equals(id) && world.documents.list(OWNER,false).size()==1);
+        String[] returnRequest={"approval","return",id,"0"};
+        ClassicCommands.execute(world,DIM,ADMIN,"Admin",true,returnRequest,replies::add);
+        privateWorld.set(true);
+        String[] edit={"approval","edit",id,"1"};
+        String[] hint={"addhint","approval",id,"0"};
+        fail("approval.error.disabled",() -> ClassicCommands.execute(world,DIM,OWNER,"Alice",false,edit,replies::add));
+        fail("approval.error.disabled",() -> ClassicCommands.execute(world,DIM,OWNER,"Alice",false,hint,replies::add));
+        check("returned".equals(ClassicArea.string(world.documents.visible(id,OWNER,false),"status")));
     }
 
     private void verifySpectator(Path config) throws IOException {

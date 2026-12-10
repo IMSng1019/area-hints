@@ -1,5 +1,7 @@
 package areahint.description;
 
+import areahint.data.AreaData;
+import areahint.util.AreaDataConverter;
 import areahint.world.WorldFolderManager;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -63,6 +65,18 @@ public final class DescriptionFileManager {
 
     public static Path getDimensionalDescriptionFile(Path databaseFolder, String dimensionalDisplayName) {
         return databaseFolder.resolve(sanitizeDescriptionFileName(dimensionalDisplayName) + FILE_EXTENSION);
+    }
+
+    public record Book(String title, String author, String description) { }
+
+    // 指定当前世界的数据库，联合域名共享描述，身处普通域名时即使缺少描述也保留该域名的书名。
+    public static Book readCurrentBook(Path databaseFolder, String dimensionType, AreaData area, String dimensionalName) {
+        boolean inArea = dimensionType != null && area != null && area.getName() != null;
+        String title = inArea ? AreaDataConverter.getDisplayName(area) : dimensionalName;
+        Path file = inArea ? getAreaDescriptionFile(databaseFolder, dimensionType, title)
+            : getDimensionalDescriptionFile(databaseFolder, title);
+        DescriptionData data = readDescription(file);
+        return new Book(title, data == null ? null : data.getAuthor(), data == null ? null : data.getDescription());
     }
 
     public static DescriptionData readDescription(Path filePath) {

@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screen.Screen;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * /areahint add 的图形化流程，只负责收集参数并生成原命令需要的 JSON。
@@ -21,11 +22,24 @@ public final class AddCommandVisualController {
     }
 
     public static void open(Screen parent) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        var connection = client.getNetworkHandler();
+        var world = client.world;
+        boolean personal = areahint.world.ClientWorldFolderManager.handlesPersonalCommands();
+        // 表单整个流程固定在打开时的世界，通道延迟注册时也不会把个人 JSON 发送给服务器。
+        Consumer<String> save = json -> {
+            if (connection == null || connection != client.getNetworkHandler() || world == null || world != client.world
+                    || personal != areahint.world.ClientWorldFolderManager.handlesPersonalCommands()) {
+                areahint.vizedit.VizEditClientManager.report("vizedit.error.session");
+                return;
+            }
+            CommandUiActions.runCommand("areahint add " + json);
+        };
         List<WizardOptionScreen.OptionSpec> options = List.of(
             new WizardOptionScreen.OptionSpec("commandui.add.mode.form",
-                "commandui.add.mode.form.detail", -1, () -> openBasic(parent, new AddAreaDraft(), null)),
+                "commandui.add.mode.form.detail", -1, () -> openBasic(parent, new AddAreaDraft(save), null)),
             new WizardOptionScreen.OptionSpec("commandui.add.mode.paste_json",
-                "commandui.add.mode.paste_json.detail", -1, () -> openRawJson(parent, null))
+                "commandui.add.mode.paste_json.detail", -1, () -> openRawJson(parent, save, null))
         );
         setScreen(new WizardOptionScreen(parent, titleKey(),
             "commandui.add.mode.prompt",
@@ -34,7 +48,7 @@ public final class AddCommandVisualController {
             null));
     }
 
-    private static void openRawJson(Screen parent, String errorKey) {
+    private static void openRawJson(Screen parent, Consumer<String> save, String errorKey) {
         setScreen(new WizardLongTextInputScreen(parent, titleKey(),
             "commandui.add.prompt",
             "commandui.add.detail",
@@ -43,10 +57,10 @@ public final class AddCommandVisualController {
             text -> {
                 String json = text == null ? "" : text.trim();
                 if (json.isEmpty()) {
-                    openRawJson(parent, "commandui.add.error.empty");
+                    openRawJson(parent, save, "commandui.add.error.empty");
                     return;
                 }
-                CommandUiActions.runCommand("areahint add " + json);
+                save.accept(json);
             },
             null));
     }
@@ -231,7 +245,7 @@ public final class AddCommandVisualController {
             I18nManager.translate("commandui.add.confirm.prompt"),
             details,
             "commandui.button.execute",
-            () -> CommandUiActions.runCommand("areahint add " + json),
+            () -> draft.save.accept(json),
             null));
     }
 
@@ -358,6 +372,12 @@ public final class AddCommandVisualController {
         private Double altitudeMin;
         private Double altitudeMax;
         private String color = "#FFFFFF";
+
+        private final Consumer<String> save;
+
+        private AddAreaDraft(Consumer<String> save) {
+            this.save = save;
+        }
 
         private String levelText() {
             return Integer.toString(this.level);

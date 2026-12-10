@@ -123,11 +123,11 @@ public final class ApplyUrbanAreaCommand {
             target.addProperty("type", AreaData.URBAN_TYPE);
             Path file = areaFile(dimension);
             boolean submitted = false;
-            if (!ApprovalManager.isOperator(source.getPlayer())) {
+            if (ApprovalManager.requiresApproval(source.getPlayer(), "applyurbanarea")) {
                 List<AreaData> proposed = new ArrayList<>();
                 for (JsonElement element : document) proposed.add(model(element.getAsJsonObject()));
                 submitted = ApprovalManager.submitAreasIfRequired(source.getPlayer(), "applyurbanarea", file, proposed);
-                // 非管理员永远不能因配置状态或调用约定变化意外落入直接写入分支。
+                // 已进入审批流程时须确认申请确实写入，避免误报城市化成功。
                 if (!submitted) {
                     source.sendFailure(message(source, "urban.error.disabled"));
                     return 0;

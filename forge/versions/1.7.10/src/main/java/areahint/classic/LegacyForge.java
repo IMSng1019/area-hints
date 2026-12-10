@@ -38,7 +38,7 @@ public final class LegacyForge {
     @Mod.EventHandler
     public void start(FMLServerStartingEvent event) {
         MinecraftServer server = event.getServer();
-        state.start(configDir, server.getEntityWorld().getWorldInfo().getWorldName(), server.getMOTD(),
+        state.start(server, configDir, server.getEntityWorld().getWorldInfo().getWorldName(), server.getMOTD(),
                 server.getEntityWorld().getSaveHandler().getWorldDirectory(), server.getGameType().getName());
         event.registerServerCommand(new CommandBase() {
             // 1.7.10 的 ICommand 实现原始 Comparable，重映射后须显式提供桥方法。

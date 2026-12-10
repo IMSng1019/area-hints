@@ -4,6 +4,7 @@ import areahint.classic.ClassicClientSettings;
 import areahint.classic.ClassicEditor;
 import areahint.classic.ClassicHud;
 import areahint.classic.ClassicLocalWorld;
+import areahint.classic.ClassicMenu;
 import areahint.classic.ClassicClientLog;
 import net.minecraft.client.util.InputMappings;
 import com.google.gson.JsonObject;
@@ -27,7 +28,7 @@ import java.io.IOException;
 /** 客户端按个人设置绘制服务端提供的提示，并在只读书本中展示域名描述。 */
 final class ClientPresentation {
     private static final ClassicHud HUD=new ClassicHud();
-    private static final ClassicLocalWorld LOCAL=new ClassicLocalWorld();
+    static final ClassicLocalWorld LOCAL=new ClassicLocalWorld();
     static final areahint.classic.ClassicWorldCache CACHE=new areahint.classic.ClassicWorldCache();
     private static String title="";
     private static long started, waitSince;
@@ -50,6 +51,7 @@ final class ClientPresentation {
     static void reset() {
         clear();
         CACHE.reset();
+        LOCAL.reset();
         local=policy=enabled=false;
         Minecraft mc=Minecraft.getInstance();
         if (mc.gameSettings!=null) ClassicClientSettings.followLanguage(mc.gameSettings.language);
@@ -109,12 +111,17 @@ final class ClientPresentation {
         }
         ClassicEditor model=ClassicEditor.CLIENT;
         long now=System.nanoTime();
+        if (local && ClientPlatform.peer(mc)) {
+            ClientEditor.leavePersonal();
+            local=false;
+            LOCAL.reset();
+        }
         if (!local && !policy && model.dimension()==null && now-waitSince>500_000_000L
-                && (!ClientPlatform.peer(mc) || now-waitSince>30_000_000_000L)) {
-            local=true;
+                && !mc.isIntegratedServerRunning() && !ClientPlatform.peer(mc) && mc.getCurrentServerData()!=null) {
+            waitSince=now;
             try {
-                String address=mc.getCurrentServerData()==null ? null : mc.getCurrentServerData().serverIP;
-                LOCAL.load(model,mc.gameDir,address,dimension);
+                LOCAL.load(model,mc.gameDir,mc.getCurrentServerData().serverIP,mc.player.getUniqueID(),dimension);
+                local=true;
                 fallbackTitle=LOCAL.title(); fallbackColor=LOCAL.color();
             } catch (IOException | RuntimeException e) {
                 org.apache.logging.log4j.LogManager.getLogger("areas_hint").warn("读取本地域名失败",e);
@@ -135,13 +142,31 @@ final class ClientPresentation {
     static boolean local() { return local; }
 
     static boolean localCommand(String command) {
-        if (!local || !("/areahint".equals(command) || command.startsWith("/areahint "))) return false;
+        if (!("/areahint".equals(command) || command.startsWith("/areahint "))) return false;
+        Minecraft mc=Minecraft.getInstance();
+        if (!local) {
+            if (mc.player==null || mc.getCurrentServerData()==null || mc.isIntegratedServerRunning() || ClientPlatform.peer(mc)) return false;
+            // 个人文件仍在加载时，不能把手输的域名或完整 JSON 发给远端。
+            ClientEditor.notify("xaero.areahint.loading.title");
+            return true;
+        }
         String body=command.substring(9).trim();
         String[] words=body.split("\\s+");
         String name=body.isEmpty() ? "help" : words[0];
-        Minecraft mc=Minecraft.getInstance();
-        if ("help".equals(name) || "settings".equals(name)) mc.displayGuiScreen(new CommandMenu(name));
-        else if ("off".equals(name) || "on".equals(name)) {
+        if (!ClientEditor.canEditPersonal(mc)) { ClientEditor.notify("vizedit.client.invalid_session"); return true; }
+        if (ClassicMenu.requiresServer(name)) { ClientEditor.notify("command.message.general_19"); return true; }
+        if ("help".equals(name) || "settings".equals(name)) mc.displayGuiScreen(new CommandMenu(body.isEmpty() ? null : name));
+        else if ("easyadd".equals(name) || "addarea".equals(name)) {
+            ClientEditor.easy(java.util.Arrays.copyOfRange(words,1,words.length));
+        } else if ("editviz".equals(name) || "vizedit".equals(name)) {
+            ClientEditor.open(false);
+        } else if ("add".equals(name)) {
+            if (words.length==1) mc.displayGuiScreen(new CommandMenu("add"));
+            else try {
+                LOCAL.add(ClassicEditor.CLIENT,body.substring(3).trim(),mc.player.getGameProfile().getName());
+                ClientEditor.notify("vizedit.message.saved");
+            } catch (IOException | RuntimeException invalid) { ClientEditor.notify(ClassicLocalWorld.error(invalid)); }
+        } else if ("off".equals(name) || "on".equals(name)) {
             setEnabled("on".equals(name));
             ClientEditor.notify("on".equals(name) ? "command.button.area" : "command.error.area");
         } else if ("boundviz".equals(name)) {
@@ -157,8 +182,23 @@ final class ClientPresentation {
             ClassicEditor.CLIENT.reset();
         } else if (ClassicClientSettings.supports(name) || "debug".equals(name) || "replacebutton".equals(name))
             configure(body);
-        else return false;
+        else try {
+            return LOCAL.command(ClassicEditor.CLIENT,words,mc.player.getGameProfile().getName(),
+                    line -> mc.ingameGUI.getChatGUI().printChatMessage(new StringTextComponent(line)));
+        } catch (IOException | RuntimeException invalid) { ClientEditor.notify(ClassicLocalWorld.error(invalid)); }
         return true;
+    }
+
+    static boolean personalInput(String message) {
+        Minecraft mc=Minecraft.getInstance();
+        if (!local || message.startsWith("/") || !ClientEditor.canEditPersonal(mc)) return false;
+        try {
+            return LOCAL.chat(ClassicEditor.CLIENT,message,mc.player.getGameProfile().getName(),
+                    line -> mc.ingameGUI.getChatGUI().printChatMessage(new StringTextComponent(line)));
+        } catch (IOException | RuntimeException invalid) {
+            ClientEditor.notify(ClassicLocalWorld.error(invalid));
+            return true;
+        }
     }
 
     static void hint(String value) {

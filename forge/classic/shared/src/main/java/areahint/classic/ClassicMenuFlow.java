@@ -9,6 +9,7 @@ import java.util.function.IntConsumer;
 /** 五个 Forge 界面共用导航、搜索、草稿和服务端响应，原版控件负责文本输入与绘制。 */
 public final class ClassicMenuFlow {
     public interface Host {
+        boolean personal();
         String translate(String key);
         boolean request(String body);
         void command(String command);
@@ -87,7 +88,13 @@ public final class ClassicMenuFlow {
             reviews.detail(opening.substring("approval show ".length()));
             return;
         }
-        if (opening!=null && !opening.isEmpty()) { command(opening); return; }
+        if (opening!=null && !opening.isEmpty()) {
+            // 本地聊天指令可从中间步骤打开表单，例如已指定要改色的域名。
+            int split=opening.indexOf(' ');
+            if (split>0 && ClassicCommands.names().contains(opening.substring(0,split))) server(opening);
+            else command(opening);
+            return;
+        }
         if (ClassicRecording.operation()!=null) {
             String op=ClassicRecording.operation();
             server(op+" resume");
@@ -176,6 +183,7 @@ public final class ClassicMenuFlow {
         open(t(help ? "commandui.help.title":"commandui.commands.title"),p -> {
             p.searchable=true;
             for (String cmd : ClassicMenu.commands("")) {
+                if (host.personal() && ClassicMenu.requiresServer(cmd)) continue;
                 if ("applyurbanarea".equals(cmd) && !urban || "approval".equals(cmd) && !approval) continue;
                 String label=title(cmd);
                 String info=t("help.command."+("editviz".equals(cmd)?"vizedit":cmd));
@@ -251,6 +259,7 @@ public final class ClassicMenuFlow {
         final String surface=display;
         open(name,p -> {
             for (String op:ClassicMenu.commands("")) {
+                if (host.personal() && ClassicMenu.requiresServer(op)) continue;
                 if ("check".equals(op)) p.action(title(op),() -> server("check \""+surface+"\""));
                 else if ("tcp".equals(op) || "udp".equals(op)) p.action(title(op),() -> confirm(title(op),name,() -> game(op+" "+name)));
                 else if (ClassicCommands.names().contains(op) && !op.contains("dimensional") && !op.startsWith("firstdim") && !"approval".equals(op)) {

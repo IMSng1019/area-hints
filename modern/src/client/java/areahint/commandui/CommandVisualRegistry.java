@@ -24,6 +24,9 @@ public final class CommandVisualRegistry {
     }
 
     public static List<CommandVisualHandler> getHandlers() {
+        if (areahint.world.ClientWorldFolderManager.handlesPersonalCommands()) {
+            return HANDLERS.stream().filter(handler -> areahint.command.ClientCommands.isLocalCommand(handler.id())).toList();
+        }
         // 城市化入口跟随服务端开关及权限实时筛选，指令列表和帮助界面统一使用此结果。
         return HANDLERS.stream().filter(handler -> !"applyurbanarea".equals(handler.id())
             || areahint.urban.ApplyUrbanAreaVisualController.isAvailable()).toList();

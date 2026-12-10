@@ -10,6 +10,15 @@ class AreaTitleVisibilityTest {
     private final Map<String, String> parents = Map.of("街", "城", "巷", "街", "桥", "街", "塔", "山");
     private final AreaTitleVisibility titles = new AreaTitleVisibility();
 
+    @Test void teleportToParentsSiblingShowsTheDestination() {
+        Map<String, String> city = Map.of("车站", "东区", "东区", "城", "西区", "城");
+        assertTrue(titles.update("车站", true, city::get));
+        assertTrue(titles.update("西区", true, city::get));
+        assertFalse(titles.update("城", true, city::get));
+        assertTrue(titles.update("车站", true, city::get));
+        assertFalse(titles.update("东区", true, city::get));
+    }
+
     @Test void onlyReturnsAlongTheSameBranchAreHidden() {
         assertTrue(visible("巷"));
         assertTrue(visible("桥"));

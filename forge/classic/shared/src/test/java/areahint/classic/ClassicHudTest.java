@@ -83,9 +83,39 @@ final class ClassicHudTest {
             expectTitle(hud, editor, null, "Wilderness", ++now);
             hud.clear();
             expectTitle(hud, editor, "Root", "Root", ++now);
+            teleportAcrossBranches(vertices, root);
         } finally {
             ClassicClientSettings.save(original);
         }
+    }
+
+    private static void teleportAcrossBranches(String vertices, String root) throws IOException {
+        String east = "{\"name\":\"East\",\"level\":2,\"base-name\":\"Root\",\"altitude\":{\"max\":69}," + vertices + "}";
+        String west = "{\"name\":\"West\",\"level\":2,\"base-name\":\"Root\",\"altitude\":{\"min\":70},"
+                + "\"surfacename\":\"Station\"," + vertices + "}";
+        String platform = "{\"name\":\"Platform\",\"level\":3,\"base-name\":\"East\",\"altitude\":{\"max\":59},"
+                + "\"surfacename\":\"Station\"," + vertices + "}";
+        ClassicEditor editor = new ClassicEditor();
+        editor.load("minecraft:overworld", "[" + root + "," + east + "," + west + "," + platform + "]");
+        String origin = editor.areaNameAt(3, 55, 3);
+        String parent = editor.areaNameAt(3, 65, 3);
+        String otherBranch = editor.areaNameAt(3, 75, 3);
+
+        ClassicHud hud = new ClassicHud();
+        long start = 1_000_000_000L;
+        long arrival = start + 5_000_000_000L;
+        ClassicClientSettings.apply(new String[]{"titlestyle", "full"});
+        expectTitle(hud, editor, origin, "Root·East·Station", start);
+        expectTitle(hud, editor, otherBranch, "Root·Station", arrival);
+        expectTitle(hud, editor, origin, "Root·East·Station", arrival + 1);
+        expectTitle(hud, editor, parent, "", arrival + 2);
+
+        // 简洁样式下两处的联合域名完全相同，跨分支到达后仍沿用原动画的起点。
+        hud.clear();
+        ClassicClientSettings.apply(new String[]{"titlestyle", "simple"});
+        expectTitle(hud, editor, origin, "Station", start);
+        if (!hud.update(editor, otherBranch, "Wilderness", "#ffffff", arrival) || hud.started() != start)
+            throw new AssertionError("跨分支 TP 应记录域名切换，并沿用相同标题的去重行为");
     }
 
     private static void expectTitle(ClassicHud hud, ClassicEditor editor, String area, String expected, long now) {

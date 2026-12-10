@@ -1,5 +1,6 @@
 package areahint.classic;
 
+import areahint.data.ConfigData;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -27,7 +28,6 @@ import java.util.function.BooleanSupplier;
 /** 五个旧 Forge 入口共用的世界文件和域名检测；每次开启服务端创建独立实例。 */
 public final class ClassicAreas {
     private static final String[] PATHS = {"overworld", "the_nether", "the_end"};
-    private static final String[] DEFAULT_NAMES = {"蛮荒大陆", "恶堕之域", "终末之地"};
     private static final Gson JSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
     private final Path directory;
     private final BooleanSupplier privateWorld;
@@ -98,6 +98,10 @@ public final class ClassicAreas {
     }
 
     public static ClassicAreas open(File configDir, String worldName, BooleanSupplier privateWorld) throws IOException {
+        return open(configDir, worldName, privateWorld, privateWorld.getAsBoolean());
+    }
+
+    public static ClassicAreas open(File configDir, String worldName, BooleanSupplier privateWorld, boolean integratedServer) throws IOException {
         // 沿用 WorldFolderManager 的中文世界名及 Windows 文件名清理规则。
         String name = worldName == null ? "" : worldName.replaceAll("[<>:\"|?*\\\\/\\p{Cntrl}]", "_")
                 .trim().replaceAll("^[.\\s]+|[.\\s]+$", "");
@@ -105,23 +109,28 @@ public final class ClassicAreas {
         if (name.length() > 50) name = name.substring(0, 50);
         Path game = configDir.toPath().toAbsolutePath().normalize().getParent();
         Path directory = game.resolve("areas-hint").resolve("localhost_" + name);
-        return open(directory,privateWorld,false);
+        // 局域网开放状态控制审批，首次生成维度域名则由集成服读取房主的个人配置。
+        Map<String, String> dimensionDefaults = integratedServer
+                ? ClassicClientSettings.get().getSingleplayerDimensionNames() : ConfigData.DEFAULT_DIMENSION_NAMES;
+        return open(directory, privateWorld, false, dimensionDefaults);
     }
 
     static ClassicAreas openPersonal(Path directory) throws IOException {
-        return open(directory,() -> true,true);
+        return open(directory, () -> true, true, ConfigData.DEFAULT_DIMENSION_NAMES);
     }
 
     // 个人目录和服务端存档复用几何校验、写入事务及旧字段兼容逻辑。
-    private static ClassicAreas open(Path directory, BooleanSupplier privateWorld, boolean personal) throws IOException {
+    private static ClassicAreas open(Path directory, BooleanSupplier privateWorld, boolean personal,
+                                     Map<String, String> dimensionDefaults) throws IOException {
         Files.createDirectories(directory);
         JsonArray defaults = new JsonArray();
-        for (int i = 0; i < PATHS.length; i++) {
-            Files.createDirectories(directory.resolve("database").resolve(PATHS[i]));
-            createDefault(directory.resolve(PATHS[i] + ".json"), "[]");
+        for (String path : PATHS) {
+            Files.createDirectories(directory.resolve("database").resolve(path));
+            createDefault(directory.resolve(path + ".json"), "[]");
+            String id = "minecraft:" + path;
             JsonObject dimension = new JsonObject();
-            dimension.addProperty("dimensionId", "minecraft:" + PATHS[i]);
-            dimension.addProperty("displayName", DEFAULT_NAMES[i]);
+            dimension.addProperty("dimensionId", id);
+            dimension.addProperty("displayName", dimensionDefaults.get(id));
             defaults.add(dimension);
         }
         createDefault(directory.resolve("dimensional_names.json"), JSON.toJson(defaults));

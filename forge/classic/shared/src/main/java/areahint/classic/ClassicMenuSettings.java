@@ -44,6 +44,15 @@ final class ClassicMenuSettings {
         draft=ClassicClientSettings.get().copy();
         ui.open(t("screen.areahint.config.title"),p -> {
             for (String field:FIELDS.keySet()) p.action(label(field)+"   "+value(field),() -> select(field));
+            p.info(t("screen.areahint.config.group.singleplayer_dimension_names"));
+            for (String id : ConfigData.DEFAULT_DIMENSION_NAMES.keySet()) {
+                String label = t("screen.areahint.config.dimension." + id.substring("minecraft:".length()));
+                String name = draft.getSingleplayerDimensionName(id);
+                p.action(label + "   " + name, () -> ui.input(label, name, ConfigData.DIMENSION_NAME_MAX_LENGTH, value -> {
+                    draft.setSingleplayerDimensionName(id, value);
+                    finish();
+                }));
+            }
             p.action(t("screen.areahint.config.done"),() -> { if (save()) ui.back(); });
             p.action(t("screen.areahint.config.cancel"),ui::back);
             p.action(t("screen.areahint.config.reset"),() -> { draft=new ConfigData(); ui.refresh(); });

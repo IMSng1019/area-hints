@@ -1,10 +1,15 @@
 package areahint.data;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.annotations.SerializedName;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -19,6 +24,16 @@ public class ConfigData {
     public static final float SOUND_LEVEL_MIN = 0.0f;
     public static final float SOUND_LEVEL_MAX = 1.0f;
     public static final String SOUND_EVENT_NONE = "none";
+    public static final int DIMENSION_NAME_MAX_LENGTH = 50;
+    public static final Map<String, String> DEFAULT_DIMENSION_NAMES;
+    static {
+        // 使用固定顺序，让配置面板和新存档都按主世界、下界、末地排列。
+        Map<String, String> names = new LinkedHashMap<>();
+        names.put("minecraft:overworld", "蛮荒大陆");
+        names.put("minecraft:the_nether", "恶堕之域");
+        names.put("minecraft:the_end", "终末之地");
+        DEFAULT_DIMENSION_NAMES = Collections.unmodifiableMap(names);
+    }
     private static final String CUSTOM_SIZE_PREFIX = "custom:";
     private static final Pattern SOUND_EVENT_ID_PATTERN = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 
@@ -61,6 +76,9 @@ public class ConfigData {
 
     // 传送命令头
     private String teleportFormat;
+
+    // 保留 JSON 类型，手动编辑出错时只回退对应的维度，不影响其余配置。
+    private JsonElement singleplayerDimensionNames = new JsonObject();
 
     // 域名切换时播放的声音事件 ID，none 表示关闭声音
     private String soundEvent;
@@ -164,6 +182,9 @@ public class ConfigData {
         copy.setLanguage(this.language != null && !this.language.isEmpty() ? this.language : "zh_cn");
         copy.setLanguageLocked(this.languageLocked);
         copy.setTeleportFormat(this.teleportFormat);
+        for (String dimensionId : DEFAULT_DIMENSION_NAMES.keySet()) {
+            copy.setSingleplayerDimensionName(dimensionId, getSingleplayerDimensionName(dimensionId));
+        }
         copy.setSoundEvent(this.soundEvent);
         copy.setSoundPitch(this.soundPitch);
         copy.setSoundLevel(this.soundLevel);
@@ -365,6 +386,38 @@ public class ConfigData {
 
     public void setTeleportFormat(String teleportFormat) {
         this.teleportFormat = isValidTeleportFormat(teleportFormat) ? teleportFormat.trim() : "tp";
+    }
+
+    public String getSingleplayerDimensionName(String dimensionId) {
+        String fallback = DEFAULT_DIMENSION_NAMES.get(dimensionId);
+        if (fallback == null) return dimensionId;
+        JsonElement value = singleplayerDimensionNames != null && singleplayerDimensionNames.isJsonObject()
+                ? singleplayerDimensionNames.getAsJsonObject().get(dimensionId) : null;
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) return fallback;
+        return normalizeDimensionName(value.getAsString(), fallback);
+    }
+
+    public void setSingleplayerDimensionName(String dimensionId, String value) {
+        String fallback = DEFAULT_DIMENSION_NAMES.get(dimensionId);
+        if (fallback == null) return;
+        if (singleplayerDimensionNames == null || !singleplayerDimensionNames.isJsonObject()) {
+            singleplayerDimensionNames = new JsonObject();
+        }
+        singleplayerDimensionNames.getAsJsonObject().addProperty(dimensionId, normalizeDimensionName(value, fallback));
+    }
+
+    public Map<String, String> getSingleplayerDimensionNames() {
+        Map<String, String> names = new LinkedHashMap<>();
+        for (String dimensionId : DEFAULT_DIMENSION_NAMES.keySet()) {
+            names.put(dimensionId, getSingleplayerDimensionName(dimensionId));
+        }
+        return names;
+    }
+
+    private static String normalizeDimensionName(String value, String fallback) {
+        String name = value == null ? "" : value.trim();
+        // 中文输入法也可输入全角空格，整项留白时采用该维度内置名。
+        return name.length() > DIMENSION_NAME_MAX_LENGTH || name.chars().allMatch(Character::isWhitespace) ? fallback : name;
     }
 
     /**

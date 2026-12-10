@@ -278,7 +278,8 @@ public final class ClassicForgeMod {
             String name = ClassicPlatform.worldName(server);
             if (name == null || name.trim().isEmpty() || "world".equals(name)) name = server.getMOTD();
             if (name == null || name.trim().isEmpty()) name = "Server";
-            areas = ClassicAreas.open(FMLPaths.CONFIGDIR.get().toFile(), name, () -> !server.isDedicatedServer() && !server.getPublic());
+            boolean integrated = !server.isDedicatedServer();
+            areas = ClassicAreas.open(FMLPaths.CONFIGDIR.get().toFile(), name, () -> integrated && !server.getPublic(), integrated);
         } else {
             areas.reload();
         }

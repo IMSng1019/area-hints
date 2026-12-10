@@ -57,7 +57,8 @@ final class LegacyServer {
         ClassicServerSettings.load(configDir, defaultMode);
         if (areas == null) {
             // 1.7–1.12 的局域网标记只存在于物理客户端的集成服务端类。
-            areas = ClassicAreas.open(configDir, worldName, () -> !server.isDedicatedServer() && LegacyPersonal.isPrivateServer(server));
+            boolean integrated = !server.isDedicatedServer();
+            areas = ClassicAreas.open(configDir, worldName, () -> integrated && LegacyPersonal.isPrivateServer(server), integrated);
         } else {
             areas.reload();
         }

@@ -1,6 +1,7 @@
 package areahint.world;
 
 import areahint.AreashintClient;
+import areahint.dimensional.DimensionalNameManager;
 import areahint.file.FileManager;
 import areahint.network.ClientWorldNetworking;
 import areahint.network.Channel;
@@ -112,7 +113,7 @@ public class ClientWorldFolderManager {
             Path folder = PersonalWorldFolder.resolve(root, address, client.player.getUUID());
             // 旧临时目录没有端口及账号记录，具体归属由玩家确认后手动导入。
             areahint.vizedit.LocalVizEdit.recover(folder);
-            createDefaultDimensionalNamesFile(folder.resolve("dimensional_names.json"));
+            DimensionalNameManager.createDefaultFile(folder.resolve("dimensional_names.json"), null);
             areahint.dimensional.ClientDimensionalNameManager.updateFromServer(Files.readString(folder.resolve("dimensional_names.json")));
             currentWorldFolder = folder;
             currentWorldName = null;
@@ -271,34 +272,10 @@ public class ClientWorldFolderManager {
      */
     private static void createDefaultClientWorldFiles(Path worldFolderPath) throws IOException {
         // 客户端只创建维度域名文件，区域文件等待服务端同步
-        createDefaultDimensionalNamesFile(worldFolderPath.resolve("dimensional_names.json"));
+        Path preferences = Minecraft.getInstance().hasSingleplayerServer() ? AreashintClient.getConfigFile() : null;
+        DimensionalNameManager.createDefaultFile(worldFolderPath.resolve("dimensional_names.json"), preferences);
         
         AreashintClient.LOGGER.info("已创建客户端世界默认文件");
-    }
-    
-    /**
-     * 创建默认的维度域名文件
-     */
-    private static void createDefaultDimensionalNamesFile(Path filePath) throws IOException {
-        if (Files.notExists(filePath)) {
-            String defaultDimensionalNames = "[\n" +
-                "  {\n" +
-                "    \"dimensionId\": \"minecraft:overworld\",\n" +
-                "    \"displayName\": \"蛮荒大陆\"\n" +
-                "  },\n" +
-                "  {\n" +
-                "    \"dimensionId\": \"minecraft:the_nether\",\n" +
-                "    \"displayName\": \"恶堕之域\"\n" +
-                "  },\n" +
-                "  {\n" +
-                "    \"dimensionId\": \"minecraft:the_end\",\n" +
-                "    \"displayName\": \"终末之地\"\n" +
-                "  }\n" +
-                "]";
-            
-            Files.writeString(filePath, defaultDimensionalNames);
-            AreashintClient.LOGGER.debug("已创建默认维度域名文件: {}", filePath.getFileName());
-        }
     }
     
     /**

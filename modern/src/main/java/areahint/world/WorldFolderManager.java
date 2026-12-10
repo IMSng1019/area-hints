@@ -1,6 +1,7 @@
 package areahint.world;
 
 import areahint.Areashint;
+import areahint.dimensional.DimensionalNameManager;
 import areahint.file.FileManager;
 import areahint.network.Packets;
 import net.minecraft.resources.Identifier;
@@ -118,7 +119,7 @@ public class WorldFolderManager {
         createEmptyAreaFile(worldFolderPath.resolve(Areashint.END_FILE));
         
         // 创建维度域名文件
-        createDefaultDimensionalNamesFile(worldFolderPath.resolve("dimensional_names.json"));
+        DimensionalNameManager.createDefaultFileForServer(worldFolderPath.resolve("dimensional_names.json"));
         
         Areashint.LOGGER.info("已创建世界默认文件");
     }
@@ -130,31 +131,6 @@ public class WorldFolderManager {
         if (Files.notExists(filePath)) {
             Files.writeString(filePath, "[]");
             Areashint.LOGGER.debug("已创建空区域文件: {}", filePath.getFileName());
-        }
-    }
-    
-    /**
-     * 创建默认的维度域名文件
-     */
-    private static void createDefaultDimensionalNamesFile(Path filePath) throws IOException {
-        if (Files.notExists(filePath)) {
-            String defaultDimensionalNames = "[\n" +
-                "  {\n" +
-                "    \"dimensionId\": \"minecraft:overworld\",\n" +
-                "    \"displayName\": \"蛮荒大陆\"\n" +
-                "  },\n" +
-                "  {\n" +
-                "    \"dimensionId\": \"minecraft:the_nether\",\n" +
-                "    \"displayName\": \"恶堕之域\"\n" +
-                "  },\n" +
-                "  {\n" +
-                "    \"dimensionId\": \"minecraft:the_end\",\n" +
-                "    \"displayName\": \"终末之地\"\n" +
-                "  }\n" +
-                "]";
-            
-            Files.writeString(filePath, defaultDimensionalNames);
-            Areashint.LOGGER.debug("已创建默认维度域名文件: {}", filePath.getFileName());
         }
     }
     
@@ -398,4 +374,4 @@ public class WorldFolderManager {
     public static boolean isInitialized() {
         return currentWorldFolder != null;
     }
-} 
+}

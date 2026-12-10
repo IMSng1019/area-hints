@@ -83,6 +83,17 @@ public class AreasHintConfigScreen extends Screen {
         this.frequencyInput = createFrequencyInput();
         this.list.addButton("screen.areahint.config.frequency", List.of(this.frequencySlider, this.frequencyInput));
 
+        this.list.addGroup("screen.areahint.config.group.singleplayer_dimension_names");
+        ConfigData.DEFAULT_DIMENSION_NAMES.forEach((dimensionId, defaultName) -> {
+            String key = "screen.areahint.config.dimension." + dimensionId.substring(dimensionId.indexOf(':') + 1);
+            EditBox input = new EditBox(this.font, 0, 0, BUTTON_WIDTH, BUTTON_HEIGHT, Component.literal(t(key)));
+            input.setMaxLength(ConfigData.DIMENSION_NAME_MAX_LENGTH);
+            input.setValue(draft.getSingleplayerDimensionName(dimensionId));
+            input.setHint(Component.literal(defaultName));
+            input.setResponder(value -> draft.setSingleplayerDimensionName(dimensionId, value));
+            this.list.addButton(key, input);
+        });
+
         this.list.addGroup("screen.areahint.config.group.sound");
         // 重建控件前先把草稿量化到界面的 0.01 精度，避免显示值与最终保存值不一致。
         this.draft.setSoundLevel(ConfigData.normalizeSoundLevel(this.draft.getSoundLevel()));
@@ -217,9 +228,10 @@ public class AreasHintConfigScreen extends Screen {
             rebuildList();
             return true;
         }
+        // 文本输入期间允许输入绑定字符，包括默认的 X 键。
         if (parent instanceof areahint.commandui.CommandUiScreen
-                && areahint.keyhandler.UnifiedKeyHandler.matchesRecordKey(keyCode, scanCode)) {
-            // 从指令可视化进入设置时，绑定键关闭界面并丢弃未应用的草稿。
+                && areahint.keyhandler.UnifiedKeyHandler.matchesRecordKey(keyCode, scanCode)
+                && (list == null || !list.hasFocusedTextField())) {
             areahint.keyhandler.UnifiedKeyHandler.suppressRecordKeyUntilRelease();
             if (this.minecraft != null) {
                 areahint.util.ClientScreenCompat.setScreen(this.minecraft, null);
@@ -624,6 +636,9 @@ public class AreasHintConfigScreen extends Screen {
         }
 
         void clearConfigEntries() {
+            setFocusedTextField(null);
+            this.setFocused(null);
+            this.focusedConfigWidget = null;
             super.clearEntries();
         }
 
@@ -651,12 +666,16 @@ public class AreasHintConfigScreen extends Screen {
                 setFocusedTextField(null);
                 return false;
             }
-            AbstractWidget widget = findConfigWidgetAt(mouseX, mouseY);
+            // 只命中当前可见行，避免滚动后屏幕外的旧控件占用相同坐标。
+            var row = this.getEntryAtPosition(mouseX, mouseY);
+            AbstractWidget widget = findConfigWidgetAt(row, mouseX, mouseY);
             if (widget != null && widget.mouseClicked(clickEvent, doubled)) {
             /*if (widget != null && widget.mouseClicked(mouseX, mouseY, button)) {
             */
                 // 原版列表的行命中只知道“点中了某一行”，这里再明确把点击交给行内按钮或滑块。
                 this.focusedConfigWidget = widget;
+                this.setFocused(row);
+                row.setFocused(widget);
                 setFocusedTextField(widget instanceof EditBox ? (EditBox) widget : null);
                 return true;
             }
@@ -732,19 +751,25 @@ public class AreasHintConfigScreen extends Screen {
             */
         }
 
-        private AbstractWidget findConfigWidgetAt(double mouseX, double mouseY) {
-            for (areahint.gui.AreasHintConfigScreen.ConfigListWidget.Entry entry : this.children()) {
-                for (AbstractWidget widget : entry.getConfigWidgets()) {
-                    if (widget.isMouseOver(mouseX, mouseY)) {
-                        return widget;
-                    }
+        private AbstractWidget findConfigWidgetAt(Entry entry, double mouseX, double mouseY) {
+            if (entry == null) return null;
+            for (AbstractWidget widget : entry.getConfigWidgets()) {
+                if (widget.isMouseOver(mouseX, mouseY)) {
+                    return widget;
                 }
             }
 
             return null;
         }
 
+        private boolean hasFocusedTextField() {
+            var row = getFocused();
+            return AreasHintConfigScreen.this.getFocused() == this
+                    && row != null && row.getFocused() instanceof EditBox field && field.isFocused();
+        }
+
         private void setFocusedTextField(EditBox textField) {
+            // 父界面在点击后聚焦列表，列表保留行内焦点以继续接收输入。
             if (this.focusedTextField != null && this.focusedTextField != textField) {
                 this.focusedTextField.setFocused(false);
             }
@@ -752,7 +777,6 @@ public class AreasHintConfigScreen extends Screen {
             if (this.focusedTextField != null) {
                 this.focusedTextField.setFocused(true);
             }
-            AreasHintConfigScreen.this.setFocused(this.focusedTextField);
         }
 
         abstract class Entry extends ContainerObjectSelectionList.Entry<areahint.gui.AreasHintConfigScreen.ConfigListWidget.Entry> {

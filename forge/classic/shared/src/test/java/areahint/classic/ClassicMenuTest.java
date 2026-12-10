@@ -82,6 +82,7 @@ final class ClassicMenuTest {
         click(ui,"screen.areahint.config.done");
         ClassicClientSettings.load(game.toFile());
         check(ClassicClientSettings.get().getFrequency()==12.5);
+        verifyDimensionNameSettings(game, ui);
         click(ui,"commandui.button.commands");
         ClassicMenuFlow.Page beforeDenial=ui.page;
         ui.server("approval show "+UUID.randomUUID());
@@ -123,6 +124,45 @@ final class ClassicMenuTest {
         ui.start(null,java.util.Collections.singletonList("南城"));
         check(ui.page.visible().stream().noneMatch(row->"commandui.tcp.title".equals(row.label)));
     }
+
+    private static void verifyDimensionNameSettings(Path game, ClassicMenuFlow ui) throws java.io.IOException {
+        String overworld = "北境 \"群山\" // 雪";
+        click(ui, "commandui.button.settings");
+        editDimension(ui, "overworld", "蛮荒大陆", overworld);
+        editDimension(ui, "the_nether", "恶堕之域", "熔火谷");
+        editDimension(ui, "the_end", "终末之地", "群星");
+        click(ui, "screen.areahint.config.done");
+        ClassicClientSettings.load(game.toFile());
+
+        java.io.File configDir = game.resolve("config").toFile();
+        ClassicAreas world = ClassicAreas.open(configDir, "自定维度", () -> true, true);
+        check(overworld.equals(world.title(DIM, 0, 0, 0)));
+        check("熔火谷".equals(world.title("minecraft:the_nether", 0, 0, 0)));
+        check("群星".equals(world.title("minecraft:the_end", 0, 0, 0)));
+        check("蛮荒大陆".equals(ClassicAreas.open(configDir, "专服", () -> false, false).title(DIM, 0, 0, 0)));
+        check("蛮荒大陆".equals(ClassicAreas.openPersonal(game.resolve("远程个人域名")).title(DIM, 0, 0, 0)));
+
+        click(ui, "commandui.button.settings");
+        editDimension(ui, "overworld", overworld, "未保存");
+        editDimension(ui, "the_nether", "熔火谷", "未保存");
+        editDimension(ui, "the_end", "群星", "未保存");
+        click(ui, "screen.areahint.config.cancel");
+        click(ui, "commandui.button.settings");
+        editDimension(ui, "overworld", overworld, overworld);
+        click(ui, "screen.areahint.config.reset");
+        editDimension(ui, "the_end", "终末之地", "终末之地");
+        click(ui, "screen.areahint.config.done");
+        check(overworld.equals(ClassicAreas.open(configDir, "自定维度", () -> true, true).title(DIM, 0, 0, 0)));
+        check("蛮荒大陆".equals(ClassicAreas.open(configDir, "重置后", () -> true, true).title(DIM, 0, 0, 0)));
+    }
+
+    private static void editDimension(ClassicMenuFlow ui, String path, String expected, String value) {
+        click(ui, "screen.areahint.config.dimension." + path);
+        if (!expected.equals(ui.page.text)) throw new AssertionError(path + " 的预填名称为 " + ui.page.text);
+        check(ui.page.limit == 50);
+        ui.page.submit.accept(value);
+    }
+
     private static void click(ClassicMenuFlow ui,String prefix) {
         for (ClassicMenuFlow.Entry row:ui.page.entries) if (row.action!=null && row.label.startsWith(prefix)) {
             row.action.run(); return;

@@ -1,13 +1,16 @@
 package areahint.dimensional;
 
 import areahint.Areashint;
+import areahint.data.ConfigData;
 import areahint.data.DimensionalNameData;
 import areahint.file.FileManager;
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -17,15 +20,7 @@ import java.util.*;
  * 负责管理维度名称的配置、加载和保存
  */
 public class DimensionalNameManager {
-    private static final String DIMENSIONAL_NAMES_FILE = "dimensional_names.json";
     private static final Gson GSON = new Gson();
-    
-    // 默认维度名称
-    private static final Map<String, String> DEFAULT_DIMENSIONAL_NAMES = Map.of(
-        "minecraft:overworld", "蛮荒大陆",
-        "minecraft:the_nether", "恶堕之域", 
-        "minecraft:the_end", "终末之地"
-    );
     
     // 当前维度名称配置
     private static Map<String, String> dimensionalNames = new HashMap<>();
@@ -49,10 +44,7 @@ public class DimensionalNameManager {
         Path configFile = getDimensionalNamesFile();
         
         try {
-            if (Files.notExists(configFile)) {
-                // 创建默认配置文件
-                createDefaultDimensionalNamesFile();
-            }
+            createDefaultFileForServer(configFile);
             
             String json = Files.readString(configFile, StandardCharsets.UTF_8);
             List<DimensionalNameData> dataList = GSON.fromJson(json, 
@@ -76,7 +68,7 @@ public class DimensionalNameManager {
         } catch (IOException | com.google.gson.JsonSyntaxException e) {
             Areashint.LOGGER.error("加载维度域名配置失败，使用默认配置: " + e.getMessage());
             dimensionalNames.clear();
-            dimensionalNames.putAll(DEFAULT_DIMENSIONAL_NAMES);
+            dimensionalNames.putAll(ConfigData.DEFAULT_DIMENSION_NAMES);
             dimensionalColors.clear();
             dimensionalSignatures.clear();
         }
@@ -109,31 +101,35 @@ public class DimensionalNameManager {
         }
     }
     
-    /**
-     * 创建默认维度域名配置文件
-     */
-    private static void createDefaultDimensionalNamesFile() throws IOException {
-        List<DimensionalNameData> defaultData = new ArrayList<>();
-        for (Map.Entry<String, String> entry : DEFAULT_DIMENSIONAL_NAMES.entrySet()) {
-            defaultData.add(new DimensionalNameData(entry.getKey(), entry.getValue()));
-        }
-        
-        String json = GSON.toJson(defaultData);
-        Path configFile = getDimensionalNamesFile();
-        
-        // 确保目录存在
-        Files.createDirectories(configFile.getParent());
-        Files.writeString(configFile, json, StandardCharsets.UTF_8);
-        
-        // 初始化当前配置
-        dimensionalNames.clear();
-        dimensionalNames.putAll(DEFAULT_DIMENSIONAL_NAMES);
-        dimensionalColors.clear();
-        dimensionalSignatures.clear();
-        
-        Areashint.LOGGER.info("已创建默认维度域名配置文件: " + configFile);
+    // 模组初始化时尚未进入世界，专服和这个阶段都使用内置名称。
+    public static void createDefaultFileForServer(Path filePath) throws IOException {
+        var server = Areashint.getServer();
+        Path preferences = server != null && !server.isDedicated() ? FileManager.getClientConfigFile() : null;
+        createDefaultFile(filePath, preferences);
     }
-    
+
+    /** 仅单人世界提供玩家的配置文件，其他世界使用内置域名。 */
+    public static void createDefaultFile(Path filePath, Path singleplayerConfig) throws IOException {
+        if (Files.exists(filePath)) return;
+
+        Map<String, String> names = singleplayerConfig == null ? ConfigData.DEFAULT_DIMENSION_NAMES
+            : FileManager.readConfigData(singleplayerConfig).getSingleplayerDimensionNames();
+        List<DimensionalNameData> entries = new ArrayList<>();
+        names.forEach((id, name) -> entries.add(new DimensionalNameData(id, name)));
+
+        Files.createDirectories(filePath.getParent());
+        Path temporary = Files.createTempFile(filePath.getParent(), "dimensional-names-", ".tmp");
+        try {
+            Files.writeString(temporary, new GsonBuilder().setPrettyPrinting().create().toJson(entries), StandardCharsets.UTF_8);
+            // 客户端与集成服可能使用同一目录，完整写入后再发布，已有文件优先。
+            Files.move(temporary, filePath);
+        } catch (FileAlreadyExistsException ignored) {
+            // 另一方已完成初始化。
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
     /**
      * 获取维度域名配置文件路径
      * @return 配置文件路径
@@ -150,7 +146,7 @@ public class DimensionalNameManager {
      */
     public static String getDimensionalName(String dimensionId) {
         return dimensionalNames.getOrDefault(dimensionId, 
-            DEFAULT_DIMENSIONAL_NAMES.getOrDefault(dimensionId, dimensionId));
+            ConfigData.DEFAULT_DIMENSION_NAMES.getOrDefault(dimensionId, dimensionId));
     }
     
     /**
@@ -242,7 +238,7 @@ public class DimensionalNameManager {
 
     public static void resetToDefaults() {
         dimensionalNames.clear();
-        dimensionalNames.putAll(DEFAULT_DIMENSIONAL_NAMES);
+        dimensionalNames.putAll(ConfigData.DEFAULT_DIMENSION_NAMES);
         dimensionalColors.clear();
         dimensionalSignatures.clear();
         Areashint.LOGGER.info("维度域名配置已重置为默认值");

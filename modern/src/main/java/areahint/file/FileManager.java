@@ -11,7 +11,7 @@ import com.google.gson.reflect.TypeToken;
 import com.google.gson.JsonSyntaxException;
 import net.fabricmc.loader.api.FabricLoader;
 
-import java.io.*;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -90,6 +90,10 @@ public class FileManager {
     public static Path getConfigFile(String filename) {
         return getConfigFolder().resolve(filename);
     }
+
+    public static Path getClientConfigFile() {
+        return getConfigFile("config.json");
+    }
     
     /**
      * 创建空的区域文件
@@ -151,6 +155,7 @@ public class FileManager {
                     "  \"languageLocked\": " + defaultConfig.isLanguageLocked() + ",\n\n" +
                     "  // TeleportFormat: 传送命令头，默认 tp\n" +
                     "  \"teleportFormat\": \"" + defaultConfig.getTeleportFormat() + "\",\n\n" +
+                    formatSingleplayerDimensionNames(defaultConfig) +
 
                     "  // SoundEvent: 域名进入或离开时播放的声音事件 ID\n" +
                     "  // none: 不播放声音；也可以填写客户端声音注册表中的 namespace:path\n" +
@@ -216,20 +221,8 @@ public class FileManager {
 
         try {
             String json = Files.readString(path, StandardCharsets.UTF_8);
-            // 移除注释（以 // 开头的行）
-            StringBuilder sb = new StringBuilder();
-            BufferedReader reader = new BufferedReader(new StringReader(json));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                int commentStart = line.indexOf("//");
-                if (commentStart != -1) {
-                    line = line.substring(0, commentStart);
-                }
-                sb.append(line).append("\n");
-            }
-
-            String normalizedJson = sb.toString();
-            JsonObject configJson = JsonParser.parseString(normalizedJson).getAsJsonObject();
+            // Gson 可区分行注释和字符串里的双斜杠，域名中的原样文本也能正确读取。
+            JsonObject configJson = JsonParser.parseString(json).getAsJsonObject();
             ConfigData defaultConfig = new ConfigData();
 
             // 在 Gson 映射前区分无效值与有限数值，避免把可钳制的越界音量误恢复为默认值。
@@ -262,6 +255,9 @@ public class FileManager {
 
             // 旧配置缺少字段时只补充对应默认值，保留用户已有的其他设置。
             boolean needsUpdate = applyMissingConfigDefaults(configJson, config, defaultConfig);
+            if (!GSON.toJsonTree(config.getSingleplayerDimensionNames()).equals(configJson.get("singleplayerDimensionNames"))) {
+                needsUpdate = true;
+            }
 
             // 检查并补全 frequency
             if (config.getFrequency() <= 0) {
@@ -382,6 +378,12 @@ public class FileManager {
         }
     }
 
+    private static String formatSingleplayerDimensionNames(ConfigData config) {
+        String names = GSON.toJson(config.getSingleplayerDimensionNames()).replace("\n", "\n  ");
+        return "  // 单人世界首次创建维度域名文件时使用的名称\n"
+                + "  \"singleplayerDimensionNames\": " + names + ",\n\n";
+    }
+
     private static boolean applyMissingConfigDefaults(JsonObject json, ConfigData config, ConfigData defaults) {
         boolean changed = false;
         if (!json.has("frequency")) { config.setFrequency(defaults.getFrequency()); changed = true; }
@@ -451,6 +453,7 @@ public class FileManager {
                     "  \"languageLocked\": " + config.isLanguageLocked() + ",\n\n" +
                     "  // TeleportFormat: 传送命令头，默认 tp\n" +
                     "  \"teleportFormat\": \"" + config.getTeleportFormat() + "\",\n\n" +
+                    formatSingleplayerDimensionNames(config) +
 
                     "  // SoundEvent: 域名进入或离开时播放的声音事件 ID\n" +
                     "  // none: 不播放声音；也可以填写客户端声音注册表中的 namespace:path\n" +

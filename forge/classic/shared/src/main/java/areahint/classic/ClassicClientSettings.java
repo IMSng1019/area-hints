@@ -19,7 +19,8 @@ public final class ClassicClientSettings {
         FIELDS.put("settp","teleportFormat");
     }
     private static Path file;
-    private static ConfigData current = new ConfigData();
+    // 集成服首次创建世界时读取客户端已保存的配置快照。
+    private static volatile ConfigData current = new ConfigData();
     private static final int[] BW = {0,0x555555,0xaaaaaa,0xffffff};
     private static final int[] RAINBOW = {0xff5555,0xffaa00,0xffff55,0x55ff55,0x55ffff,0x5555ff,0xaa00aa,0xff55ff};
 

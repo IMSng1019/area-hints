@@ -33,9 +33,6 @@ import java.util.Objects;
 public class AreashintClient implements ClientModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger(Areashint.MOD_ID + "-client");
 	
-	// 配置文件名
-	private static final String CONFIG_FILE = "config.json";
-	
 	// 区域检测器和渲染管理器实例
 	private static AreaDetector areaDetector;
 	private static AsyncAreaDetector asyncAreaDetector;
@@ -388,7 +385,7 @@ public class AreashintClient implements ClientModInitializer {
 			// 使用FileManager获取配置目录
 			Path configDirPath = FileManager.checkFolderExist();
 			// 创建配置文件
-			FileManager.createDefaultConfigFile(FileManager.getConfigFile(CONFIG_FILE));
+			FileManager.createDefaultConfigFile(getConfigFile());
 			LOGGER.info("配置目录初始化完成：{}", configDirPath);
 		} catch (IOException e) {
 			LOGGER.error("创建配置文件失败: " + e.getMessage());
@@ -613,7 +610,7 @@ public class AreashintClient implements ClientModInitializer {
 	 * @return 配置文件路径
 	 */
 	public static Path getConfigFile() {
-		return FileManager.getConfigFile(CONFIG_FILE);
+		return FileManager.getClientConfigFile();
 	}
 	
 	/**

@@ -1,6 +1,7 @@
 package areahint.dimensional;
 
 import areahint.AreashintClient;
+import areahint.data.ConfigData;
 import areahint.data.DimensionalNameData;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
@@ -16,15 +17,8 @@ import java.util.Map;
 public class ClientDimensionalNameManager {
     private static final Gson GSON = new Gson();
     
-    // 默认维度名称
-    private static final Map<String, String> DEFAULT_DIMENSIONAL_NAMES = Map.of(
-        "minecraft:overworld", "蛮荒大陆",
-        "minecraft:the_nether", "恶堕之域", 
-        "minecraft:the_end", "终末之地"
-    );
-    
     // 当前维度名称配置
-    private static Map<String, String> dimensionalNames = new HashMap<>(DEFAULT_DIMENSIONAL_NAMES);
+    private static Map<String, String> dimensionalNames = new HashMap<>(ConfigData.DEFAULT_DIMENSION_NAMES);
     // 默认维度颜色
     private static final Map<String, String> DEFAULT_DIMENSIONAL_COLORS = Map.of(
         "minecraft:overworld", "#FFFFFF",
@@ -56,7 +50,7 @@ public class ClientDimensionalNameManager {
             dimensionalNames.clear();
             dimensionalColors.clear();
             dimensionalSignatures.clear();
-            dimensionalNames.putAll(DEFAULT_DIMENSIONAL_NAMES);
+            dimensionalNames.putAll(ConfigData.DEFAULT_DIMENSION_NAMES);
             dimensionalColors.putAll(DEFAULT_DIMENSIONAL_COLORS);
 
             for (DimensionalNameData data : dataList) {
@@ -83,7 +77,7 @@ public class ClientDimensionalNameManager {
      */
     public static String getDimensionalName(String dimensionId) {
         return dimensionalNames.getOrDefault(dimensionId, 
-            DEFAULT_DIMENSIONAL_NAMES.getOrDefault(dimensionId, dimensionId));
+            ConfigData.DEFAULT_DIMENSION_NAMES.getOrDefault(dimensionId, dimensionId));
     }
     
     /**
@@ -101,7 +95,7 @@ public class ClientDimensionalNameManager {
      */
     public static boolean hasDimensionalName(String dimensionId) {
         return dimensionalNames.containsKey(dimensionId) &&
-               !dimensionalNames.get(dimensionId).equals(DEFAULT_DIMENSIONAL_NAMES.get(dimensionId));
+               !dimensionalNames.get(dimensionId).equals(ConfigData.DEFAULT_DIMENSION_NAMES.get(dimensionId));
     }
 
     public static String getDimensionalColor(String dimensionId) {
@@ -123,7 +117,7 @@ public class ClientDimensionalNameManager {
 
     public static void resetToDefaults() {
         dimensionalNames.clear();
-        dimensionalNames.putAll(DEFAULT_DIMENSIONAL_NAMES);
+        dimensionalNames.putAll(ConfigData.DEFAULT_DIMENSION_NAMES);
         dimensionalColors.clear();
         dimensionalColors.putAll(DEFAULT_DIMENSIONAL_COLORS);
         dimensionalSignatures.clear();

@@ -63,6 +63,7 @@ final class LegacyEditorClient {
             }
             if ("retry".equals(action)) {
                 busy = false;
+                adjustEasyAdd(parts[3]);
                 continue;
             }
             try {
@@ -138,14 +139,26 @@ final class LegacyEditorClient {
             String next = ClassicEasyAdd.apply(MODEL,args,LegacyClientEvents.player().posY);
             recording = "record".equals(next);
             if (recording) recordOutside();
-            else if ("save".equals(next)) save();
+            else if ("save".equals(next)) save(ClassicEasyAdd.request(MODEL));
             else if ("cancel".equals(next)) close();
             else Minecraft.getMinecraft().displayGuiScreen(new LegacyEasyAddScreen());
         } catch (IllegalArgumentException e) {
             if (Minecraft.getMinecraft().currentScreen instanceof LegacyEasyAddScreen)
                 ((LegacyEasyAddScreen)Minecraft.getMinecraft().currentScreen).error = e.getMessage();
             LegacyClientEvents.status(e.getMessage());
+            adjustEasyAdd(e.getMessage());
         }
+    }
+
+    private static void adjustEasyAdd(String key) {
+        if (ClassicEasyAdd.reselectMissingParent(MODEL, key)) {
+            recording = false;
+            Minecraft.getMinecraft().displayGuiScreen(new LegacyEasyAddScreen());
+            return;
+        }
+        if (!ClassicEasyAdd.needsAdjustment(key)) return;
+        if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.REVIEW) easy("continue");
+        if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD) LegacyClientEvents.status("easyadd.record.adjust");
     }
 
     static void open(boolean select) {
@@ -203,7 +216,9 @@ final class LegacyEditorClient {
                 close();
                 LegacyClientEvents.status("vizedit.message.saved");
             } catch (java.io.IOException | RuntimeException invalid) {
-                LegacyClientEvents.status(ClassicLocalWorld.error(invalid));
+                String key = ClassicLocalWorld.error(invalid);
+                LegacyClientEvents.status(key);
+                adjustEasyAdd(key);
             }
             return;
         }

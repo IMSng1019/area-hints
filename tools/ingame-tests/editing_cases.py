@@ -227,10 +227,31 @@ def _easyadd(game, root):
             game.wait(lambda: game.state().get("easyadd") == "INPUT_SURFACE_NAME", "创建流程等待联合域名")
             game.chat(name + "Surface")
         game.step(root + " level 2")
-        game.step(root + " base IngameTown")
+        parent = "QaRemovedParent" if index == 0 and not game.classic else "IngameTown"
+        game.step(root + " base " + parent)
         game.step(root + " continue")
-        x = 2 + index * 3
-        points = [(x, 25), (x + 2, 25), (x + 2, 28), (x, 28)]
+        if index == 0:
+            # 完全圈进市场后仍可逐点撤回，再绘制同时跨出城界、压进市场的新轮廓。
+            occupied = [(13, 13), (15, 13), (15, 15)]
+            _points(game, root, occupied, classic_commands=False)
+            if not game.classic:
+                game.step(root + " finish")
+                game.wait(lambda: game.state().get("easyadd") == "SELECT_BASE"
+                          and game.state().get("points") == 3, "上级不存在时保留录点并重新选择")
+                game.step(root + " base IngameTown")
+            game.step(root + " finish")
+            if not game.classic:
+                game.wait(lambda: game.state().get("easyadd") == "RECORDING_POINTS"
+                          and game.state().get("points") == 3, "裁剪为空时保留全部录点")
+            for _ in occupied:
+                game.step(root + " undo")
+            z = 13 if root == "easyadd" else 17
+            points = [(-2, z), (14, z), (14, z + 2), (-2, z + 2)]
+            expected = {(0, z), (12, z), (12, z + 2), (0, z + 2)}
+        else:
+            x = (2 if root == "easyadd" else 16) + index * 3
+            points = [(x, 25), (x + 2, 25), (x + 2, 28), (x, 28)]
+            expected = set(points)
         _points(game, root, points, classic_commands=False)
         game.step(root + " finish")
         game.step(root + " altitude " + altitude)
@@ -241,7 +262,7 @@ def _easyadd(game, root):
         game.cmd(root + " save")
         def saved(a):
             vertices = {(p["x"], p["z"]) for p in a.get("vertices", [])}
-            if vertices != set(points) or a.get("base-name") != "IngameTown" or a.get("level") != 2:
+            if vertices != expected or a.get("base-name") != "IngameTown" or a.get("level") != 2:
                 return False
             if str(a.get("color")).upper() != "#62A4C3" or len(a.get("second-vertices", [])) != 4:
                 return False

@@ -147,11 +147,11 @@ public class EasyAddUI {
     /**
      * 显示坐标点记录后的界面
      */
-    public static void showPointRecordedScreen(List<BlockPos> recordedPoints, BlockPos lastPos) {
+    public static void showRecordingActions(int count) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return;
         
-        client.player.sendMessage(Text.of(I18nManager.translate("addhint.message.record") + recordedPoints.size() + I18nManager.translate("easyadd.message.record.point")), false);
+        client.player.sendMessage(Text.of(I18nManager.translate("addhint.message.record") + count + I18nManager.translate("easyadd.message.record.point")), false);
 
         // 显示操作选项
         MutableText continueButton = Text.literal(I18nManager.translate("addhint.button.record.continue"))
@@ -172,25 +172,20 @@ public class EasyAddUI {
                 .withHoverEvent(TextEventCompat.showText(Text.of(I18nManager.translate("easyadd.message.cancel_2"))))
                 .withColor(Formatting.RED));
         
-        if (recordedPoints.size() >= 3) {
-            // 有足够的点，显示完成选项
-            MutableText buttonRow = Text.empty()
-                .append(continueButton)
-                .append(Text.of("  "))
-                .append(finishButton)
-                .append(Text.of("  "))
-                .append(cancelButton);
-            
-            client.player.sendMessage(buttonRow, false);
-        } else {
-            // 点数不够，只显示继续和取消
-            MutableText buttonRow = Text.empty()
-                .append(continueButton)
-                .append(Text.of("  "))
-                .append(cancelButton);
-            
-            client.player.sendMessage(buttonRow, false);
-            client.player.sendMessage(Text.of(I18nManager.translate("easyadd.message.record.finish")), false);
+        MutableText buttonRow = Text.empty().append(continueButton);
+        if (count > 0) {
+            MutableText undoButton = Text.literal(I18nManager.translate("easyadd.record.undo"))
+                .setStyle(Style.EMPTY.withClickEvent(TextEventCompat.runCommand("/areahint easyadd undo"))
+                    .withColor(Formatting.YELLOW));
+            buttonRow.append(Text.literal("  ")).append(undoButton);
+        }
+        if (count >= 3) {
+            buttonRow.append(Text.literal("  ")).append(finishButton);
+        }
+        buttonRow.append(Text.literal("  ")).append(cancelButton);
+        client.player.sendMessage(buttonRow, false);
+        if (count < 3) {
+            client.player.sendMessage(Text.literal(I18nManager.translate("easyadd.message.record.finish")), false);
         }
     }
     
@@ -214,7 +209,11 @@ public class EasyAddUI {
             client.player.sendMessage(Text.of(I18nManager.translate("gui.message.area.parent_3")), false);
         }
         
-        client.player.sendMessage(Text.of(I18nManager.translate("gui.message.vertex") + areaData.getVertices().size() + I18nManager.translate("gui.message.general")), false);
+        // 聊天确认页悬停顶点数可查看与图形核对页相同的贴合坐标。
+        String count = I18nManager.translate("gui.message.vertex") + areaData.getVertices().size() + I18nManager.translate("gui.message.general");
+        var vertexSummary = Text.literal(count).setStyle(Style.EMPTY.withHoverEvent(
+            TextEventCompat.showText(Text.literal(EasyAddConfirmScreen.vertices(areaData.getVertices())))));
+        client.player.sendMessage(vertexSummary, false);
         
         if (areaData.getAltitude() != null) {
             client.player.sendMessage(Text.of(I18nManager.translate("easyadd.message.altitude_12") +

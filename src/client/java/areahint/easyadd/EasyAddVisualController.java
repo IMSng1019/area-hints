@@ -34,6 +34,7 @@ public final class EasyAddVisualController {
             return;
         }
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            EasyAddManager.getInstance().checkSaveTimeout();
             if (!startingFromVisualCommand) {
                 return;
             }

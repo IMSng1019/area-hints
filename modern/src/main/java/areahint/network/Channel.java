@@ -75,6 +75,7 @@ public final class Channel {
     public static final Channel C2S_RENAME_REQUEST = of("c2s_rename_request");
     public static final Channel S2C_RENAME_RESPONSE = of("s2c_rename_response");
     public static final Channel C2S_EASYADD_AREA_DATA = of("c2s_easyadd_area_data");
+    public static final Channel C2S_EASYADD_CHUNK = of("c2s_easyadd_chunk");
     public static final Channel S2C_EASYADD_RESPONSE = of("s2c_easyadd_response");
     public static final Channel C2S_SETHIGH_REQUEST = of("c2s_sethigh_request");
     public static final Channel S2C_SETHIGH_AREA_LIST = of("s2c_sethigh_area_list");
@@ -157,5 +158,6 @@ public final class Channel {
             C2S_DESCRIPTION_QUERY, C2S_DESCRIPTION_CURRENT_QUERY, S2C_DESCRIPTION_QUERY_RESPONSE,
             C2S_DESCRIPTION_LIST_REQUEST, S2C_DESCRIPTION_AREA_LIST, C2S_DESCRIPTION_EDIT_QUERY,
             S2C_DESCRIPTION_EDIT_RESPONSE, C2S_DESCRIPTION_WRITE, C2S_DESCRIPTION_DELETE,
-            S2C_DESCRIPTION_MUTATION_RESPONSE, C2S_APPROVAL_ACTION, C2S_APPROVAL_CHUNK, S2C_APPROVAL_DATA, S2C_APPROVAL_RESULT);
+            S2C_DESCRIPTION_MUTATION_RESPONSE, C2S_APPROVAL_ACTION, C2S_APPROVAL_CHUNK, S2C_APPROVAL_DATA, S2C_APPROVAL_RESULT,
+            C2S_EASYADD_CHUNK);
 }

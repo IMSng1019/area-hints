@@ -24,6 +24,7 @@ public final class ClassicEditor {
     private JsonObject draft = blank();
     private String revision;
     private String selectedRevision;
+    private String easyAddRevision;
     private JsonObject descriptions = new JsonObject(), originalDescriptions = new JsonObject();
     private String editedDescription;
     private boolean loadedDescriptions;
@@ -132,6 +133,7 @@ public final class ClassicEditor {
 
     public void select(String name) {
         editedDescription = null;
+        easyAddRevision = null;
         originalDescriptions = descriptions;
         original = null;
         draft = blank();
@@ -173,7 +175,11 @@ public final class ClassicEditor {
         }
     }
 
-    public String request() {
+    public String request() { return request(null); }
+
+    void restoreEasyAddRevision(String requestId) { easyAddRevision = requestId; }
+
+    String request(JsonArray recordedVertices) {
         JsonObject action = new JsonObject();
         action.add("target", original == null ? JsonNull.INSTANCE : original.get("name"));
         action.add("before", original == null ? JsonNull.INSTANCE : original);
@@ -184,6 +190,9 @@ public final class ClassicEditor {
             if (draft.has(key) || original != null && original.has(key)) fields.add(key, draft.get(key));
         }
         action.add("fields", fields);
+        if (easyAddRevision != null) action.addProperty("easyadd-revision", easyAddRevision);
+        // 附带原始录点用于当前世界复核，旧版服务端仍按 fields 中玩家看过的边界保存。
+        if (recordedVertices != null) action.add(ClassicEasyAddBoundary.RECORDED, recordedVertices);
         if (editedDescription != null || original != null && !Objects.equals(surface(original),surface(draft))) {
             if (editedDescription != null) action.addProperty("description",editedDescription);
             String target = surface(draft), source = surface(original);

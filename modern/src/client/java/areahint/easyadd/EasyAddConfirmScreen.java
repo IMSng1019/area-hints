@@ -14,12 +14,11 @@ import net.minecraft.network.chat.Component;
  * EasyAdd 图形确认页，展示即将保存的域名 JSON 关键字段。
  */
 public class EasyAddConfirmScreen extends CommandWizardScreen {
-    private final AreaData areaData;
     private final List<String> summaryLines;
+    private int firstLine;
 
     public EasyAddConfirmScreen(Screen parent, AreaData areaData) {
         super("commandui.easyadd.confirm.title", parent, () -> EasyAddManager.getInstance().cancelEasyAdd());
-        this.areaData = areaData;
         this.summaryLines = buildSummary(areaData);
     }
 
@@ -53,11 +52,37 @@ public class EasyAddConfirmScreen extends CommandWizardScreen {
             x, y, contentWidth, 0xFFFFFF);
         y += 18;
 
-        int maxLines = Math.max(1, (this.height - 72) / 12);
-        for (int i = 0; i < this.summaryLines.size() && i < maxLines; i++) {
-            drawTrimmed(context, Component.literal(this.summaryLines.get(i)), x, y + i * 12, contentWidth, 0xAAAAAA);
+        int visible = visibleLines();
+        firstLine = Math.min(firstLine, Math.max(0, summaryLines.size() - visible));
+        for (int row = 0; row < visible && firstLine + row < summaryLines.size(); row++) {
+            Component text = Component.literal(summaryLines.get(firstLine + row));
+            drawTrimmed(context, text, x, y + row * 12, contentWidth, 0xAAAAAA);
+            if (mouseX >= x && mouseX < x + contentWidth && mouseY >= y + row * 12 && mouseY < y + row * 12 + 12
+                    && this.font.width(text) > contentWidth) {
+                drawWrappedTooltip(context, text, mouseX, mouseY);
+            }
+        }
+        if (visible < summaryLines.size()) {
+            int track = visible * 12;
+            int thumb = Math.max(4, track * visible / summaryLines.size());
+            int top = y + (track - thumb) * firstLine / (summaryLines.size() - visible);
+            context.fill(x + contentWidth + 2, y, x + contentWidth + 4, y + track, 0x66555555);
+            context.fill(x + contentWidth + 2, top, x + contentWidth + 4, top + thumb, 0xFFAAAAAA);
         }
     }
+
+    private int visibleLines() {
+        return Math.max(1, (height - FOOTER_Y_OFFSET - 56) / 12);
+    }
+
+    // 边界随剪裁可能新增许多交点，所有顶点都可以滚动核对。
+    private boolean scrollSummary(double amount) {
+        int maximum = Math.max(0, summaryLines.size() - visibleLines());
+        firstLine = Math.max(0, Math.min(maximum, firstLine - (int) Math.signum(amount) * 3));
+        return maximum > 0;
+    }
+
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) { return scrollSummary(vertical); }
 
     private static List<String> buildSummary(AreaData areaData) {
         List<String> lines = new ArrayList<>();
@@ -67,21 +92,29 @@ public class EasyAddConfirmScreen extends CommandWizardScreen {
         lines.add("base-name: " + nullText(areaData.getBaseName()));
         lines.add("signature: " + nullText(areaData.getSignature()));
         lines.add("color: " + nullText(areaData.getColor()));
-        lines.add("vertices: " + vertices(areaData.getVertices()));
-        lines.add("second-vertices: " + vertices(areaData.getSecondVertices()));
         lines.add("altitude: " + altitude(areaData.getAltitude()));
+        lines.add("second-vertices: " + vertices(areaData.getSecondVertices()));
+        List<AreaData.Vertex> fitted = areaData.getVertices();
+        lines.add(I18nManager.translate("commandui.add.confirm.vertices", fitted.size()));
+        for (int i = 0; i < fitted.size(); i++) {
+            lines.add("[" + (i + 1) + "] " + vertex(fitted.get(i)));
+        }
         return lines;
     }
 
-    private static String vertices(List<AreaData.Vertex> vertices) {
+    static String vertices(List<AreaData.Vertex> vertices) {
         if (vertices == null || vertices.isEmpty()) {
             return "[]";
         }
         List<String> values = new ArrayList<>();
         for (AreaData.Vertex vertex : vertices) {
-            values.add("{x:" + trim(vertex.getX()) + ",z:" + trim(vertex.getZ()) + "}");
+            values.add(vertex(vertex));
         }
         return "[" + String.join(",", values) + "]";
+    }
+
+    private static String vertex(AreaData.Vertex point) {
+        return "{x:" + trim(point.getX()) + ",z:" + trim(point.getZ()) + "}";
     }
 
     private static String altitude(AreaData.AltitudeData altitude) {

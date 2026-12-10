@@ -21,6 +21,8 @@ public final class ApprovalRequest {
     public List<Change> changes = new ArrayList<>();
     public List<Review> reviews = new ArrayList<>();
     public List<AreaData> previewAreas = new ArrayList<>();
+    // 快速建域在批准时重放原始录点，避免对已裁过的小数斜边做第二次裁剪。
+    public List<AreaData.Vertex> easyAddRecordedVertices;
     // 可视化编辑保留操作身份和依赖快照，旧审批记录不需要补写此可选字段。
     public areahint.vizedit.VizEditMetadata vizEdit;
 

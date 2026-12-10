@@ -651,9 +651,11 @@ public class ServerCommands {
                 .then(argument("baseName", StringArgumentType.greedyString())
                     .executes(context -> executeEasyAddBase(context, StringArgumentType.getString(context, "baseName")))))
             .then(literal("continue")
-                .executes(ServerCommands::executeEasyAddContinue))
+                .executes(context -> forwardEasyAddRecording(context, "continue")))
+            .then(literal("undo")
+                .executes(context -> forwardEasyAddRecording(context, "undo")))
             .then(literal("finish")
-                .executes(ServerCommands::executeEasyAddFinish))
+                .executes(context -> forwardEasyAddRecording(context, "finish")))
             .then(literal("altitude")
                 .then(literal("auto")
                     .executes(ServerCommands::executeEasyAddAltitudeAuto))
@@ -1670,44 +1672,15 @@ public class ServerCommands {
         }
     }
     
-    /**
-     * 处理EasyAdd继续记录命令（仅客户端）
-     */
-    private static int executeEasyAddContinue(CommandContext<ServerCommandSource> context) {
-        ServerCommandSource source = context.getSource();
-        
+    /** 把录点操作发回执行指令的玩家，命令、别名和聊天按钮使用同一组操作。 */
+    private static int forwardEasyAddRecording(CommandContext<ServerCommandSource> context, String step) {
+        var source = context.getSource();
         if (!source.isExecutedByPlayer()) {
             source.sendMessage(Text.translatable("command.error.general_9"));
             return 0;
         }
-        
-        try {
-            sendClientCommand(source, "areahint:easyadd_continue");
-            return Command.SINGLE_SUCCESS;
-        } catch (Exception e) {
-            source.sendMessage(Text.translatable("command.error.record.continue").append(Text.literal(e.getMessage())));
-            return 0;
-        }
-    }
-    
-    /**
-     * 处理EasyAdd完成记录命令（仅客户端）
-     */
-    private static int executeEasyAddFinish(CommandContext<ServerCommandSource> context) {
-        ServerCommandSource source = context.getSource();
-        
-        if (!source.isExecutedByPlayer()) {
-            source.sendMessage(Text.translatable("command.error.general_9"));
-            return 0;
-        }
-        
-        try {
-            sendClientCommand(source, "areahint:easyadd_finish");
-            return Command.SINGLE_SUCCESS;
-        } catch (Exception e) {
-            source.sendMessage(Text.translatable("command.error.record.finish").append(Text.literal(e.getMessage())));
-            return 0;
-        }
+        sendClientCommand(source, "areahint:easyadd_" + step);
+        return Command.SINGLE_SUCCESS;
     }
     
     /**

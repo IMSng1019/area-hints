@@ -3,17 +3,28 @@ package areahint.easyadd;
 import areahint.Areashint;
 import areahint.data.AreaData;
 import areahint.approval.ApprovalManager;
-import areahint.file.FileManager;
 import areahint.file.JsonHelper;
+import areahint.network.AreaDataChunkAssembler;
 import areahint.network.Channel;
 import areahint.network.NetworkBuf;
 import areahint.network.NetworkCompat;
-import areahint.network.Packets;
 import areahint.network.ServerNetworking;
 import areahint.permission.PermissionNodes;
 import areahint.permission.PermissionService;
+import areahint.util.ServerPlayerCompat;
+import areahint.vizedit.VizEditChangeService;
+import areahint.vizedit.VizEditServerService;
+import areahint.vizedit.geometry.VizEditGeometry;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
@@ -21,6 +32,7 @@ import net.minecraft.server.level.ServerPlayer;
  * 处理客户端发送的域名数据
  */
 public class EasyAddServerNetworking {
+    private static final Map<ServerPlayer, AreaDataChunkAssembler> incoming = new HashMap<>();
 
     /**
      * 注册服务端网络接收器
@@ -34,7 +46,7 @@ public class EasyAddServerNetworking {
                     String dimension = buf.readString();
 
                     server.execute(() -> {
-                        handleEasyAddAreaData(player, jsonData, dimension);
+                        if (server.getPlayerList().getPlayer(player.getUUID()) == player) handleEasyAddAreaData(player, jsonData, dimension);
                     });
 
                 } catch (Exception e) {
@@ -42,6 +54,59 @@ public class EasyAddServerNetworking {
                     sendResponseToClient(player, false, "服务端处理域名数据时发生错误: " + e.getMessage());
                 }
             });
+        NetworkCompat.get().registerServerReceiver(Channel.C2S_EASYADD_CHUNK, (server, player, reader) -> {
+            try {
+                String dimension = reader.readString(64);
+                String id = reader.readString(128);
+                int index = reader.readInt();
+                int count = reader.readInt();
+                String part = reader.readString(EasyAddSubmission.CHUNK_SIZE);
+                server.execute(() -> {
+                    if (server.getPlayerList().getPlayer(player.getUUID()) == player) receiveChunk(player, dimension, id, index, count, part);
+                });
+            } catch (RuntimeException failure) {
+                server.execute(() -> {
+                    incoming.remove(player);
+                    sendResponseToClient(player, false, "vizedit.error.invalid");
+                });
+            }
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> incoming.remove(handler.player));
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> incoming.clear());
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            long now = System.currentTimeMillis();
+            incoming.values().removeIf(parts -> {
+                parts.expire(now);
+                return parts.isEmpty();
+            });
+        });
+    }
+
+    private static void receiveChunk(ServerPlayer player, String dimension, String id, int index, int count, String part) {
+        String failure = submissionError(player, dimension);
+        if (failure != null) {
+            incoming.remove(player);
+            if (index == count - 1) sendResponseToClient(player, false, failure);
+            return;
+        }
+        AreaDataChunkAssembler parts = incoming.computeIfAbsent(player, ignored -> new AreaDataChunkAssembler());
+        // 同一连接顺序发片，收齐后才使用与普通提交相同的权限、裁剪和审批流程。
+        String document = parts.accept(dimension.substring("minecraft:".length()), id, index, count, part, System.currentTimeMillis());
+        if (document != null) {
+            incoming.remove(player);
+            handleEasyAddAreaData(player, document, dimension);
+        } else if (index == count - 1) {
+            incoming.remove(player);
+            sendResponseToClient(player, false, "vizedit.error.invalid");
+        }
+    }
+
+    private static String submissionError(ServerPlayer player, String dimension) {
+        if (!PermissionService.hasNodeOr(player, PermissionNodes.EASYADD, () -> true)) return "message.error.permission";
+        // 切换世界后到达的提交不能占用另一份域名文件。
+        if (!dimension.equals(ServerPlayerCompat.world(player).dimension().identifier().toString())) return "vizedit.error.session";
+        if (!dimension.startsWith("minecraft:")) return "vizedit.error.dimension";
+        return null;
     }
 
     /**
@@ -49,13 +114,15 @@ public class EasyAddServerNetworking {
      */
     private static void handleEasyAddAreaData(ServerPlayer player, String jsonData, String dimension) {
         try {
-            if (!PermissionService.hasNodeOr(player, PermissionNodes.EASYADD, () -> true)) {
-                sendResponseToClient(player, false, "message.error.permission");
+            String failure = submissionError(player, dimension);
+            if (failure != null) {
+                sendResponseToClient(player, false, failure);
                 return;
             }
 
             // 反序列化域名数据
-            AreaData areaData = JsonHelper.fromJsonSingle(jsonData);
+            JsonObject payload = JsonParser.parseString(jsonData).getAsJsonObject();
+            AreaData areaData = JsonHelper.fromJsonSingle(payload);
 
             // 验证域名数据
             if (!validateAreaData(areaData)) {
@@ -68,19 +135,11 @@ public class EasyAddServerNetworking {
             // 快捷新增统一从 rural 开始，城市化必须通过专门命令及审批入口。
             areaData.setType(null);
 
-            // 获取维度文件名 - 使用统一的命名规则
-            String dimensionType = convertDimensionIdToType(dimension);
-            String fileName = Packets.getFileNameForDimension(dimensionType);
-            if (fileName == null) {
-                sendResponseToClient(player, false, "无效的维度: " + dimension);
-                return;
-            }
-
-            // 保存域名数据
-            Path areaFile = areahint.world.WorldFolderManager.getWorldDimensionFile(fileName);
+            Path areaFile = VizEditServerService.file(dimension);
 
             // 读取现有域名数据
-            List<AreaData> existingAreas = FileManager.readAreaData(areaFile);
+            JsonArray document = VizEditServerService.readAreas(areaFile);
+            List<AreaData> existingAreas = JsonHelper.fromJson(document);
 
             // 检查域名名称（name字段）是否已存在
             for (AreaData existing : existingAreas) {
@@ -90,29 +149,23 @@ public class EasyAddServerNetworking {
                 }
             }
 
-            // 添加新域名
-            existingAreas.add(areaData);
+            // 从原录点和当前正式数据重算，玩家核对后若有其他建域占用了这里则返回具体原因。
+            List<AreaData.Vertex> recorded = EasyAddSubmission.apply(payload, areaData, existingAreas);
 
             // 新域名完成原有校验后提交审批，管理员和关闭审批时继续直接保存。
-            if (ApprovalManager.submitAreasIfRequired(player, "easyadd", areaFile, existingAreas)) {
+            if (ApprovalManager.submitEasyAddIfRequired(player, dimension, areaFile, areaData, recorded)) {
                 sendResponseToClient(player, true, "approval.message.submitted");
                 return;
             }
 
-            // 保存到文件
-            if (FileManager.writeAreaData(areaFile, existingAreas)) {
-                // 发送成功响应
-                sendResponseToClient(player, true, "easyadd.success.created", areaData.getName());
-
-                // 向所有客户端发送更新
-                ServerNetworking.sendAllAreaDataToAll();
-
-                Areashint.LOGGER.info("玩家 " + player.getName().getString() + " 通过EasyAdd创建了域名: " + areaData.getName());
-
-            } else {
-                sendResponseToClient(player, false, "保存域名数据到文件时失败");
-            }
-
+            // 只添加新域名，邻接域名原有的高精度坐标和扩展字段沿用磁盘中的原始 JSON。
+            document.add(JsonParser.parseString(JsonHelper.toJsonSingle(areaData)));
+            ApprovalManager.writeDocument(areaFile, document);
+            sendResponseToClient(player, true, "easyadd.success.created", areaData.getName());
+            ServerNetworking.sendAllAreaDataToAll();
+            Areashint.LOGGER.info("玩家 " + player.getName().getString() + " 通过EasyAdd创建了域名: " + areaData.getName());
+        } catch (VizEditGeometry.GeometryException | VizEditChangeService.EditException failure) {
+            sendResponseToClient(player, false, failure.getMessage());
         } catch (Exception e) {
             Areashint.LOGGER.error("处理EasyAdd域名数据时发生错误", e);
             sendResponseToClient(player, false, "处理域名数据时发生错误: " + e.getMessage());
@@ -140,22 +193,6 @@ public class EasyAddServerNetworking {
         }
 
         return true;
-    }
-
-    /**
-     * 将维度ID转换为Packets期望的维度类型
-     */
-    private static String convertDimensionIdToType(String dimension) {
-        if (dimension == null) return null;
-
-        if (dimension.contains("overworld")) {
-            return Packets.DIMENSION_OVERWORLD;
-        } else if (dimension.contains("nether")) {
-            return Packets.DIMENSION_NETHER;
-        } else if (dimension.contains("end")) {
-            return Packets.DIMENSION_END;
-        }
-        return null;
     }
 
     /**

@@ -42,6 +42,8 @@ public final class ClassicCommandTreeTest implements ClassicCommandTree.Handler<
         call("replaceareagamemode gui mode \"minecraft:overworld\" creative 城 北","replaceareagamemode","gui","mode","\"minecraft:overworld\"","creative","城 北");
         call("applyurbanarea select custom:moon North Shore","applyurbanarea","select","custom:moon","North Shore");
         call("easyadd altitude custom -10.5 85","easyadd","altitude","custom","-10.5","85");
+        call("easyadd undo","easyadd","undo");
+        call("addarea undo","addarea","undo");
         call("replacesoundevent select minecraft:block.note_block.harp 0.8","replacesoundevent","select","minecraft:block.note_block.harp","0.8");
         call("approval return request1 3 Please  review","approval","return","request1","3","Please  review");
         String input="areahint rename select North Ci";

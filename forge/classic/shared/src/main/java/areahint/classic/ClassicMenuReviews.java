@@ -78,9 +78,10 @@ final class ClassicMenuReviews {
                 if (editable && data.get("owner").getAsBoolean() && "returned".equals(value(item,"status"))) {
                     p.action(t("approval.ui.edit"),() -> ui.request("approval edit "+rev,ignored -> {
                         String op=value(item,"operation");
-                        if ("vizedit".equals(op)) visualRevision=item;
+                        boolean visual = "vizedit".equals(op) || "easyadd".equals(op);
+                        if (visual) visualRevision=item;
                         // 可视化请求复用原有编辑入口，签名和修订号仍在服务端校验。
-                        ui.command("vizedit".equals(op)?"editviz":op);
+                        ui.command(visual?"editviz":op);
                     }));
                     p.action(t("approval.ui.resubmit"),() -> decide("resubmit",rev));
                 }
@@ -107,6 +108,7 @@ final class ClassicMenuReviews {
         }
         // 只有目标记录在原快照中时才修改现有域名；新建申请继续作为新建草稿。
         editor.select(original!=null || before.size()==0 && after.size()==0 ? subject : null);
+        if ("easyadd".equals(value(request, "operation"))) editor.restoreEasyAddRevision(value(request, "id"));
         if (draft!=null) for (String key:ClassicEditor.EDITABLE) {
             if (draft.has(key)) editor.draft().add(key,ClassicAreas.copy(draft.get(key)));
             else editor.draft().remove(key);

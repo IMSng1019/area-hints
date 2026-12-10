@@ -9,12 +9,75 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class LocalVizEditTest {
     private static final String OVERWORLD = "minecraft:overworld";
     @TempDir Path folder;
+
+    @Test void easyAddFitsBetweenExistingEdgesWithoutRoundingThemOrChangingOtherRecords() throws Exception {
+        JsonObject parent = rectangle("上级", 1, -2, -2, 8.671234, 12);
+        JsonObject peer = rectangle("同级", 2, -2, -2, 3.23456, 12);
+        peer.add("vertices", JsonParser.parseString("[[-2,-2],[3.23456,-2],[3.23456,12],[-2,12]]"));
+        peer.add("second-vertices", JsonParser.parseString("[{\"x\":-2,\"y\":12},{\"x\":3.23456,\"y\":12}]"));
+        peer.addProperty("base-name", "上级");
+        peer.addProperty("custom-field", "保留");
+        JsonArray original = new JsonArray();
+        original.add(parent);
+        original.add(peer);
+        Path file = folder.resolve("overworld.json");
+        Files.writeString(file, original.toString());
+
+        JsonObject recording = rectangle("新地块", 2, 0, 0, 10, 10);
+        recording.addProperty("base-name", "上级");
+        LocalVizEdit.createEasyAdd(folder, OVERWORLD, "主世界", recording, "Alice");
+        var result = VizEditChangeService.index(JsonParser.parseString(Files.readString(file)).getAsJsonArray());
+        assertEquals(parent, result.get("上级"));
+        assertEquals(peer, result.get("同级"));
+        JsonObject fitted = result.get("新地块");
+        for (String key : new String[]{"vertices", "second-vertices"}) {
+            JsonArray points = fitted.getAsJsonArray(key);
+            assertEquals(4, points.size());
+            Set<Double> xs = new HashSet<>();
+            for (var point : points) xs.add(point.getAsJsonObject().get("x").getAsDouble());
+            assertEquals(Set.of(3.23456, 8.671234), xs);
+        }
+    }
+
+    @Test void changedPeerRequiresReviewBeforeSavingTheNewOutline() throws Exception {
+        JsonObject peer = rectangle("同级", 1, 5, -2, 12, 12);
+        LocalVizEdit.create(folder, OVERWORLD, "主世界", peer, "Alice");
+        JsonObject preview = rectangle("新地块", 1, 0, 0, 7, 10);
+        var recorded = rectangle("原始", 1, 0, 0, 10, 10).get("vertices");
+        preview.add("easyadd-recorded-vertices", recorded);
+        Path file = folder.resolve("overworld.json");
+        String before = Files.readString(file);
+        var failure = assertThrows(VizEditChangeService.EditException.class,
+            () -> LocalVizEdit.createEasyAdd(folder, OVERWORLD, "主世界", preview, "Alice"));
+        assertEquals("vizedit.error.conflict", failure.getMessage());
+        assertEquals(before, Files.readString(file));
+        preview.add("vertices", rectangle("重新核对", 1, 0, 0, 5, 10).get("vertices"));
+        LocalVizEdit.createEasyAdd(folder, OVERWORLD, "主世界", preview, "Alice");
+        var saved = VizEditChangeService.index(JsonParser.parseString(Files.readString(file)).getAsJsonArray());
+        assertFalse(saved.get("新地块").has("easyadd-recorded-vertices"));
+    }
+
+    private static JsonObject rectangle(String name, int level, double x0, double z0, double x1, double z1) {
+        JsonObject area = area(name);
+        area.addProperty("level", level);
+        JsonArray points = new JsonArray();
+        for (double[] coordinate : new double[][]{{x0, z0}, {x1, z0}, {x1, z1}, {x0, z1}}) {
+            JsonObject point = new JsonObject();
+            point.addProperty("x", coordinate[0]);
+            point.addProperty("z", coordinate[1]);
+            points.add(point);
+        }
+        area.add("vertices", points);
+        return area;
+    }
 
     @Test void quickCreationCanBeEditedAfterRejoiningAndRemainsPrivateToItsFolderAndDimension() throws Exception {
         JsonObject input = area("北岸");

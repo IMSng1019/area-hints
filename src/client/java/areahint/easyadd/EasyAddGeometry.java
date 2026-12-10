@@ -1,7 +1,6 @@
 package areahint.easyadd;
 
 import areahint.data.AreaData;
-import areahint.detection.RayCasting;
 import areahint.debug.ClientDebugManager;
 import net.minecraft.util.math.BlockPos;
 
@@ -78,37 +77,8 @@ public class EasyAddGeometry {
         return new AreaData.AltitudeData((double)maxY, (double)minY);
     }
     
-    /**
-     * 验证子域名是否完全包含在父域名内
-     * @param childArea 子域名
-     * @param parentArea 父域名
-     * @return 是否有效包含
-     */
-    public static boolean validateAreaInParent(AreaData childArea, AreaData parentArea) {
-        // 1. 验证高度范围
-        if (!validateAltitudeInParent(childArea, parentArea)) {
-            ClientDebugManager.sendDebugInfo(ClientDebugManager.DebugCategory.EASY_ADD,
-                "高度验证失败: 子域名高度超出父域名范围");
-            return false;
-        }
-        
-        // 2. 验证所有一级顶点是否在父域名内
-        if (!validateVerticesInParent(childArea, parentArea)) {
-            ClientDebugManager.sendDebugInfo(ClientDebugManager.DebugCategory.EASY_ADD,
-                "顶点验证失败: 子域名顶点超出父域名边界");
-            return false;
-        }
-        
-        ClientDebugManager.sendDebugInfo(ClientDebugManager.DebugCategory.EASY_ADD,
-            "域名验证成功: " + childArea.getName() + " 完全包含在 " + parentArea.getName() + " 内");
-        
-        return true;
-    }
-    
-    /**
-     * 验证高度范围是否在父域名内
-     */
-    private static boolean validateAltitudeInParent(AreaData childArea, AreaData parentArea) {
+    /** 贴合处理水平边界，高度仍按录点向导既有的上下限校验。 */
+    static boolean validateAltitudeInParent(AreaData childArea, AreaData parentArea) {
         AreaData.AltitudeData childAlt = childArea.getAltitude();
         AreaData.AltitudeData parentAlt = parentArea.getAltitude();
         
@@ -139,32 +109,6 @@ public class EasyAddGeometry {
         return true;
     }
     
-    /**
-     * 验证所有顶点是否在父域名内
-     */
-    private static boolean validateVerticesInParent(AreaData childArea, AreaData parentArea) {
-        List<AreaData.Vertex> childVertices = childArea.getVertices();
-        List<AreaData.Vertex> parentVertices = parentArea.getVertices();
-        
-        if (childVertices == null || parentVertices == null) {
-            return false;
-        }
-        
-        // 检查每个子域名顶点是否在父域名内
-        for (AreaData.Vertex childVertex : childVertices) {
-            double x = childVertex.getX();
-            double z = childVertex.getZ();
-            
-            // 使用RayCasting类的多边形包含检测方法
-            if (!RayCasting.isPointInPolygon(x, z, parentVertices)) {
-                ClientDebugManager.sendDebugInfo(ClientDebugManager.DebugCategory.EASY_ADD,
-                    "顶点 (" + x + "," + z + ") 不在父域名内");
-                return false;
-            }
-        }
-        
-        return true;
-    }
     
     /**
      * 计算多边形的质心（中心点）
@@ -214,4 +158,4 @@ public class EasyAddGeometry {
         
         return Math.abs(area) / 2.0;
     }
-} 
+}

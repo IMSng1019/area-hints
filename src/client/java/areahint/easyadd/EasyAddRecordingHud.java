@@ -68,10 +68,11 @@ public final class EasyAddRecordingHud {
         context.drawTextWithShadow(client.textRenderer,
             Text.literal(trim(client, I18nManager.translate("commandui.easyadd.record.action_hint", keyName), panelWidth - 20)),
             x + 10, y + 46, 0xFF00FF00);
+        String error = manager.getRecordingErrorKey();
+        String status = error != null ? error : (points.size() >= 3 ? "commandui.easyadd.record.ready" : "commandui.easyadd.record.need_more");
         context.drawTextWithShadow(client.textRenderer,
-            Text.literal(trim(client, I18nManager.translate(points.size() >= 3
-                ? "commandui.easyadd.record.ready"
-                : "commandui.easyadd.record.need_more"), panelWidth - 20)), x + 10, y + 58, 0xFF55FFFF);
+            Text.literal(trim(client, I18nManager.translate(status), panelWidth - 20)),
+            x + 10, y + 58, error != null ? 0xFFFFAA55 : 0xFF55FFFF);
     }
 
     private static String trim(MinecraftClient client, String value, int maxWidth) {

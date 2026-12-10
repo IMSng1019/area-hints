@@ -52,7 +52,7 @@ final class ClassicCommandTree<S> {
         declare("adddescription replacedescription adddimensionalitydescription replacedimensionalitydescription",
                 "|search|search <query>|select <area>|text|text <text>|confirm|cancel");
         declare("deletedescription deletedimensionalitydescription","|search|search <query>|select <area>|confirm|confirm2|cancel");
-        declare("easyadd addarea","|name <name>|surface <surface>|level <level>|base <area>|continue|finish|"
+        declare("easyadd addarea","|name <name>|surface <surface>|level <level>|base <area>|continue|undo|finish|"
                 +"altitude auto|altitude unlimited|altitude custom|altitude custom <min> <max>|color <color>|save|cancel");
         declare("expandarea shrinkarea","|<area>|select <area>|point <x> <z>|continue|save|cancel");
         declare("dividearea","|select <area>|continue|point <x> <z>|name <name>|surface <surface>|level <value>|base <area>|color <color>|save|cancel");

@@ -37,8 +37,12 @@ public final class VizEditGeometry {
 
     // 原域名只做矢量转换，绝不对已有小数顶点、斜边或整个布尔运算结果重新方块化。
     public static Area fromVertices(List<Vertex> vertices) {
-        if (vertices == null || vertices.isEmpty()) return new Area();
+        return new Area(vertexPath(vertices));
+    }
+
+    private static Path2D.Double vertexPath(List<Vertex> vertices) {
         Path2D.Double path = new Path2D.Double(Path2D.WIND_NON_ZERO);
+        if (vertices == null || vertices.isEmpty()) return path;
         for (int i = 0; i < vertices.size(); i++) {
             Vertex v = vertices.get(i);
             checkCoordinate(v);
@@ -46,7 +50,34 @@ public final class VizEditGeometry {
             else path.lineTo(v.getX(), v.getZ());
         }
         path.closePath();
-        return new Area(path);
+        return path;
+    }
+
+    /** EasyAdd 对整圈录点裁剪一次，保留小数斜边与交点，完成全部布尔运算后才校验单环。 */
+    public static List<Vertex> fitRecordedBoundary(List<Vertex> recorded, List<Vertex> parent, List<List<Vertex>> peers) {
+        Validation input = validate(recorded);
+        if (!input.valid()) throw new GeometryException(input.errorKey());
+        Area original = fromVertices(input.vertices());
+        Area fitted = new Area(original);
+        if (parent != null) fitted.intersect(fromVertices(parent));
+        Rectangle2D bounds = fitted.getBounds2D();
+        for (List<Vertex> peer : peers) {
+            if (fitted.isEmpty()) break;
+            // 包围盒只用于跳过远处域名，实际裁剪始终按一级顶点形成的精确轮廓进行。
+            Path2D.Double path = vertexPath(peer);
+            if (bounds.intersects(path.getBounds2D())) fitted.subtract(new Area(path));
+        }
+        // 仅共点或共边时保留原来的顶点顺序，方便玩家核对录点。
+        if (fitted.equals(original)) return input.vertices();
+        Validation result = validate(fitted);
+        if (result.valid()) return result.vertices();
+        // 录点纠错提示说明是裁剪造成的，玩家可撤回或补点绕开同级域名。
+        switch (result.errorKey()) {
+            case "vizedit.error.geometry_empty": throw new GeometryException("easyadd.record.empty");
+            case "vizedit.error.geometry_holes": throw new GeometryException("easyadd.record.holes");
+            case "vizedit.error.geometry_disconnected": throw new GeometryException("easyadd.record.disconnected");
+            default: throw new GeometryException(result.errorKey());
+        }
     }
 
     public static Area union(Area first, Area second) {

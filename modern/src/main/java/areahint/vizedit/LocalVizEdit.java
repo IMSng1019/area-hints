@@ -1,7 +1,11 @@
 package areahint.vizedit;
 
 import areahint.approval.JsonDocumentTransaction;
+import areahint.data.AreaData;
+import areahint.easyadd.EasyAddSubmission;
+import areahint.file.JsonHelper;
 import areahint.network.Packets;
+import areahint.vizedit.geometry.VizEditGeometry;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -13,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 // 个人域名会话固定到打开时的服务器目录与维度，所有读写只使用该目录。
@@ -48,6 +53,12 @@ public final class LocalVizEdit {
         return local.fileName();
     }
 
+    public static String createEasyAdd(Path folder, String dimension, String dimensionalName, JsonObject area, String author) throws IOException {
+        LocalVizEdit local = open(folder, dimension, dimensionalName);
+        local.save("create", null, VizEditChangeService.fields(area), author, area);
+        return local.fileName();
+    }
+
     JsonObject snapshot() {
         JsonObject snapshot = new JsonObject();
         snapshot.addProperty("dimensionId", dimension);
@@ -67,12 +78,28 @@ public final class LocalVizEdit {
     }
 
     void save(String operation, String target, JsonObject fields, String author) throws IOException {
+        save(operation, target, fields, author, null);
+    }
+
+    private void save(String operation, String target, JsonObject fields, String author, JsonObject recording) throws IOException {
         access(folder, journal -> {
             // 重新读取落盘数据，在保留无关改动的同时校验同一目标、后代和共享描述的基线。
             var context = new VizEditChangeService.DescriptionContext(descriptionFolder, descriptions,
                 VizEditFiles.readDescriptions(descriptionFolder), System.currentTimeMillis());
-            var prepared = VizEditChangeService.prepare(baseline, VizEditFiles.readAreas(areaFile), operation, target,
-                fields, dimension, dimensionalName, author, (action, area) -> true, context);
+            JsonArray current = VizEditFiles.readAreas(areaFile);
+            List<AreaData.Vertex> fitted = null;
+            if (recording != null) {
+                // 在个人目录的写锁内按最新邻域重新裁剪，其他客户端刚保存的域名也参与本次贴合。
+                AreaData area = JsonHelper.fromJsonSingle(recording);
+                try {
+                    EasyAddSubmission.apply(recording, area, JsonHelper.fromJson(current));
+                } catch (VizEditGeometry.GeometryException failure) {
+                    throw new VizEditChangeService.EditException(failure.errorKey());
+                }
+                fitted = area.getVertices();
+            }
+            var prepared = VizEditChangeService.prepare(baseline, current, operation, target, fields, dimension,
+                dimensionalName, author, (action, area) -> true, context, fitted);
             Map<Path, JsonElement> files = new LinkedHashMap<>();
             files.put(areaFile, prepared.document());
             var change = prepared.descriptionChange();

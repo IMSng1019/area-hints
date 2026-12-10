@@ -247,12 +247,22 @@ public final class ClassicAreas {
             JsonObject action = new JsonParser().parse(request).getAsJsonObject();
             if (createOnly && (ClassicArea.string(action,"target")!=null || action.has("delete") && action.get("delete").getAsBoolean()))
                 throw new IOException("vizedit.error.denied");
-            String name = change.apply(action);
+            JsonObject revision = revisions.get(playerId);
+            // 打回的快捷创建申请也能沿用已有的可视化草稿修改流程，提交时按原申请类型重新贴边。
+            boolean revisingEasyAdd = revision != null && "easyadd".equals(ClassicArea.string(revision,"operation"))
+                    && dimensionId.equals(ClassicArea.string(revision,"dimension"))
+                    && revision.get("id").equals(action.get("easyadd-revision"))
+                    && ClassicArea.string(action,"target") == null;
+            boolean easyAdd = createOnly || revisingEasyAdd;
+            String name = change.apply(action, easyAdd);
             JsonArray updated = change.document();
             JsonObject description = editDescription(dimensionId,playerId,playerName,operator,action,
                     ClassicCommands.find(updated,"name",name));
             String subject = ClassicArea.string(action,"target");
-            return save(current.file, "name", entries, updated, playerId, playerName, operator, "vizedit", dimensionId, name,description,subject==null ? name : subject);
+            JsonArray recorded = easyAdd ? (action.has(ClassicEasyAddBoundary.RECORDED)
+                    ? action.getAsJsonArray(ClassicEasyAddBoundary.RECORDED) : action.getAsJsonObject("fields").getAsJsonArray("vertices")) : null;
+            return save(current.file, "name", entries, updated, playerId, playerName, operator,
+                    easyAdd ? "easyadd" : "vizedit", dimensionId, name, description, subject==null ? name : subject, recorded);
         } catch (RuntimeException failure) {
             throw new IOException("vizedit.error.invalid", failure);
         }
@@ -322,11 +332,12 @@ public final class ClassicAreas {
 
     synchronized String save(Path path, String key, JsonElement before, JsonElement after, UUID id, String player,
                              boolean operator, String operation, String dimension, String name) throws IOException {
-        return save(path,key,before,after,id,player,operator,operation,dimension,name,null,name);
+        return save(path,key,before,after,id,player,operator,operation,dimension,name,null,name,null);
     }
 
     private String save(Path path, String key, JsonElement before, JsonElement after, UUID id, String player,
-                        boolean operator, String operation, String dimension, String name, JsonObject related,String subject) throws IOException {
+                        boolean operator, String operation, String dimension, String name, JsonObject related,String subject,
+                        JsonArray recorded) throws IOException {
         if (!ClassicDocuments.read(path).equals(before)) throw new IOException("approval.error.conflict");
         validateDocument(path, after);
         boolean urban = "applyurbanarea".equals(operation);
@@ -335,7 +346,8 @@ public final class ClassicAreas {
             JsonObject edit = revisions.get(id);
             boolean revising = edit != null && operation.equals(ClassicArea.string(edit,"operation")) &&
                     dimension.equals(ClassicArea.string(edit,"dimension"));
-            String requestId = documents.submit(path, key, before, after, id, player, operation, dimension, revising ? edit : null,related,subject);
+            String requestId = documents.submit(path, key, before, after, id, player, operation, dimension,
+                    revising ? edit : null,related,subject,recorded);
             if (revising) revisions.remove(id);
             return requestId;
         }

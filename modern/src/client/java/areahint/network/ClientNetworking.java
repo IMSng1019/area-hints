@@ -595,6 +595,8 @@ public class ClientNetworking {
             } else if (action.equals("easyadd_continue")) {
                 AreashintClient.LOGGER.info("执行easyadd_continue");
                 // 继续记录的逻辑在按键处理中，这里不需要做特殊处理
+            } else if (action.equals("easyadd_undo")) {
+                manager.undoLastPoint();
             } else if (action.equals("easyadd_finish")) {
                 AreashintClient.LOGGER.info("执行easyadd_finish");
                 manager.finishPointRecording();

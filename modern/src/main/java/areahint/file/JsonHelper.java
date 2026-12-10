@@ -45,12 +45,25 @@ public class JsonHelper {
         Type listType = new TypeToken<List<AreaData>>(){}.getType();
         return gson.fromJson(json, listType);
     }
+
+    public static List<AreaData> fromJson(JsonArray areas) {
+        return gson.fromJson(areas, new TypeToken<List<AreaData>>() {}.getType());
+    }
     
     /**
      * 将JSON字符串反序列化为单个AreaData对象
      */
     public static AreaData fromJsonSingle(String json) {
         return gson.fromJson(json, AreaData.class);
+    }
+
+    // 提交包同时携带核对轮廓和原始录点，沿用域名文件支持的顶点格式。
+    public static AreaData fromJsonSingle(JsonObject json) {
+        return gson.fromJson(json, AreaData.class);
+    }
+
+    public static List<Vertex> readVertices(JsonElement vertices) {
+        return gson.fromJson(vertices, new TypeToken<List<Vertex>>() {}.getType());
     }
     
     /**
@@ -92,23 +105,29 @@ public class JsonHelper {
                                     }
             
             // 反序列化vertices
-            if (jsonObject.has("vertices")) {
+            if (jsonObject.has("vertices") && !jsonObject.get("vertices").isJsonNull()) {
                 JsonArray verticesArray = jsonObject.getAsJsonArray("vertices");
                 List<Vertex> vertices = context.deserialize(verticesArray, new TypeToken<List<Vertex>>(){}.getType());
                 areaData.setVertices(vertices);
                 }
                 
             // 反序列化second-vertices
-            if (jsonObject.has("second-vertices")) {
+            if (jsonObject.has("second-vertices") && !jsonObject.get("second-vertices").isJsonNull()) {
                 JsonArray secondVerticesArray = jsonObject.getAsJsonArray("second-vertices");
-                // 旧格式只在二级顶点中用 y 表示 Z 轴，读取时保留显式 z 的优先级。
+                JsonArray normalized = new JsonArray();
+                // 旧二级顶点的 y 表示 Z 轴，补全时不能修改稍后用于写盘的原始对象。
                 for (JsonElement element : secondVerticesArray) {
                     if (element.isJsonObject()) {
                         JsonObject vertex = element.getAsJsonObject();
-                        if (!vertex.has("z") && vertex.has("y")) vertex.add("z", vertex.get("y"));
+                        if (!vertex.has("z") && vertex.has("y")) {
+                            vertex = vertex.deepCopy();
+                            vertex.add("z", vertex.get("y"));
+                            element = vertex;
+                        }
                     }
+                    normalized.add(element);
                 }
-                List<Vertex> secondVertices = context.deserialize(secondVerticesArray, new TypeToken<List<Vertex>>(){}.getType());
+                List<Vertex> secondVertices = context.deserialize(normalized, new TypeToken<List<Vertex>>(){}.getType());
                 areaData.setSecondVertices(secondVertices);
             }
             
@@ -202,7 +221,6 @@ public class JsonHelper {
                 if (array.size() >= 2) {
                     double x = array.get(0).getAsDouble();
                     double z = array.get(1).getAsDouble();
-                    System.out.println("JsonHelper: 转换数组格式顶点 [" + x + ", " + z + "] 为对象格式");
                     return new Vertex(x, z);
                 }
             } else if (json.isJsonObject()) {

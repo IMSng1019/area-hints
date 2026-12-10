@@ -19,6 +19,7 @@ public final class ClassicAreasTest {
         Path game = Files.createTempDirectory("areas-hint-classic");
         try {
             if (Arrays.equals(args,new String[]{"--menus"})) { ClassicMenuTest.verify(game); return; }
+            ClassicEasyAddTest.verify(game);
             verifyMobSettings(game);
             verifyMobBoundaries(game);
             verify(game);

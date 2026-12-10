@@ -19,8 +19,8 @@ public class EasyAddRecordingActionScreen extends CommandUiScreen {
 
     @Override
     protected void init() {
-        int buttonWidth = 90;
-        int totalWidth = buttonWidth * 2 + 8;
+        int buttonWidth = Math.min(106, (this.width - 26) / 3);
+        int totalWidth = buttonWidth * 3 + 16;
         int x = (this.width - totalWidth) / 2;
         int y = Math.min(this.height - FOOTER_Y_OFFSET, this.height / 2 + 22);
 
@@ -31,13 +31,23 @@ public class EasyAddRecordingActionScreen extends CommandUiScreen {
         finishButton.active = EasyAddManager.getInstance().getRecordedPoints().size() >= 3;
         this.addRenderableWidget(finishButton);
 
+        Button undoButton = Button.builder(Component.literal(t("easyadd.record.undo")), button -> {
+            EasyAddManager manager = EasyAddManager.getInstance();
+            manager.undoLastPoint();
+            int remaining = manager.getRecordedPoints().size();
+            finishButton.active = remaining >= 3;
+            button.active = remaining > 0;
+        }).bounds(x + buttonWidth + 8, y, buttonWidth, BUTTON_HEIGHT).build();
+        undoButton.active = !EasyAddManager.getInstance().getRecordedPoints().isEmpty();
+        this.addRenderableWidget(undoButton);
+
         this.addRenderableWidget(Button.builder(Component.literal(t("commandui.button.cancel")), button -> {
             this.handled = true;
             EasyAddManager.getInstance().cancelEasyAdd();
             if (this.minecraft != null) {
                 areahint.util.ClientScreenCompat.setScreen(this.minecraft, null);
             }
-        }).bounds(x + buttonWidth + 8, y, buttonWidth, BUTTON_HEIGHT).build());
+        }).bounds(x + 2 * (buttonWidth + 8), y, buttonWidth, BUTTON_HEIGHT).build());
     }
 
     @Override
@@ -62,14 +72,15 @@ public class EasyAddRecordingActionScreen extends CommandUiScreen {
         int contentWidth = Math.min(300, this.width - 40);
         int x = (this.width - contentWidth) / 2;
         int y = Math.max(34, this.height / 2 - 28);
-        int count = EasyAddManager.getInstance().getRecordedPoints().size();
+        EasyAddManager manager = EasyAddManager.getInstance();
+        int count = manager.getRecordedPoints().size();
         drawTrimmed(context, Component.literal(t("commandui.easyadd.record.panel.prompt")),
             x, y, contentWidth, 0xFFFFFF);
         drawTrimmed(context, Component.literal(I18nManager.translate("commandui.easyadd.record.count", count)),
             x, y + 14, contentWidth, BRIGHT_YELLOW);
-        drawTrimmed(context, Component.literal(t(count >= 3
-                ? "commandui.easyadd.record.panel.ready"
-                : "commandui.easyadd.record.panel.need_more")),
-            x, y + 28, contentWidth, count >= 3 ? BRIGHT_GREEN : 0xFFAA55);
+        String error = manager.getRecordingErrorKey();
+        String status = error != null ? error : (count >= 3 ? "commandui.easyadd.record.panel.ready" : "commandui.easyadd.record.panel.need_more");
+        drawTrimmed(context, Component.literal(t(status)), x, y + 28, contentWidth,
+            error == null && count >= 3 ? BRIGHT_GREEN : 0xFFAA55);
     }
 }

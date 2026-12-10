@@ -61,7 +61,8 @@ public final class ClassicEasyAddPage {
                 gui.text(gui.tr("commandui.easyadd.record.count").replace("{0}",String.valueOf(count)), x, 55, w);
                 gui.text(gui.tr(prefix+(count>=3 ? ".ready" : ".need_more")), x, 71, w);
                 gui.button(gui.tr("commandui.button.finish"),x,y,w/2-2,count>=3,() -> gui.execute("finish"));
-                gui.button(gui.tr("commandui.button.continue"),x,92,w,true,() -> gui.execute("continue"));
+                gui.button(gui.tr("commandui.button.continue"),x,92,w/2-2,true,() -> gui.execute("continue"));
+                gui.button(gui.tr("easyadd.record.undo"),x+w/2+2,92,w/2-2,count>0,() -> gui.execute("undo"));
                 return;
             case REVIEW:
                 int row = 49;

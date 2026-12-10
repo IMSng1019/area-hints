@@ -6,6 +6,7 @@ import java.util.Set;
 
 // 正式域名同步按维度组包；完整性验证通过前不能覆盖客户端正式数据。
 public final class AreaDataChunkAssembler {
+    public static final int MAX_DOCUMENT_LENGTH = 8_000_000;
     private static final Set<String> DIMENSIONS = Set.of("overworld", "the_nether", "the_end");
     private final Map<String, Transfer> transfers = new HashMap<>();
 
@@ -29,7 +30,7 @@ public final class AreaDataChunkAssembler {
             transfer.length += part.length();
             transfer.received++;
         }
-        if (transfer.length > 8_000_000) {
+        if (transfer.length > MAX_DOCUMENT_LENGTH) {
             transfers.remove(dimension);
             return null;
         }
@@ -39,6 +40,7 @@ public final class AreaDataChunkAssembler {
     }
 
     public synchronized void expire(long now) { transfers.values().removeIf(value -> now - value.started > 30_000L); }
+    public synchronized boolean isEmpty() { return transfers.isEmpty(); }
     public synchronized void discard(String dimension) { transfers.remove(dimension); }
     public synchronized void clear() { transfers.clear(); }
 

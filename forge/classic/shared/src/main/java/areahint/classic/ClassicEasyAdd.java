@@ -1,11 +1,13 @@
 package areahint.classic;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -19,31 +21,52 @@ public final class ClassicEasyAdd {
     }
 
     private static Step step;
-    private static int minY, maxY, lastY;
-    private static boolean hasHeight;
+    private static final List<Integer> heights = new ArrayList<>();
+    private static JsonArray recordedVertices;
     private ClassicEasyAdd() {}
 
     public static Step step() { return step; }
-    public static void reset() { step = null; hasHeight = false; }
-
-    public static void recordHeight(double y) {
-        lastY = (int) Math.floor(y);
-        minY = hasHeight ? Math.min(minY,lastY) : lastY;
-        maxY = hasHeight ? Math.max(maxY,lastY) : lastY;
-        hasHeight = true;
-    }
+    public static void reset() { step = null; recordedVertices = null; heights.clear(); }
 
     public static void recordBlock(ClassicEditor model, double x, double y, double z) {
         if (step != Step.RECORD) return;
         model.record(Math.floor(x),Math.floor(z));
-        recordHeight(y);
+        heights.add((int) Math.floor(y));
     }
 
     public static String lastPoint(ClassicEditor model) {
         int count = model.draft().getAsJsonArray("vertices").size();
-        if (count == 0 || !hasHeight) return "";
+        if (count == 0 || heights.isEmpty()) return "";
         JsonObject last = model.draft().getAsJsonArray("vertices").get(count - 1).getAsJsonObject();
-        return last.get("x").getAsInt() + ", " + lastY + ", " + last.get("z").getAsInt();
+        return last.get("x").getAsInt() + ", " + heights.get(heights.size() - 1) + ", " + last.get("z").getAsInt();
+    }
+
+    /** 返回录点时恢复原始步行路线，不能把裁剪新产生的交点当成玩家录下的点。 */
+    private static void restoreRecorded(ClassicEditor model) {
+        if (recordedVertices != null) model.draft().add("vertices", recordedVertices);
+        recordedVertices = null;
+    }
+
+    private static String resume(ClassicEditor model) {
+        restoreRecorded(model);
+        return show(Step.RECORD);
+    }
+
+    /** 上级在录点或核对期间被移走时，重新选上级或等级，保留原始录点及高度。 */
+    public static boolean reselectMissingParent(ClassicEditor model, String key) {
+        if (!"vizedit.error.parent".equals(key) || (step != Step.RECORD && step != Step.REVIEW)
+                || model.draft().get("level").getAsInt() <= 1) return false;
+        restoreRecorded(model);
+        model.draft().add("base-name", JsonNull.INSTANCE);
+        show(parents(model).isEmpty() ? Step.LEVEL : Step.BASE);
+        return true;
+    }
+
+    public static String request(ClassicEditor model) { return model.request(recordedVertices); }
+
+    public static boolean needsAdjustment(String key) {
+        return key != null && (key.startsWith("easyadd.record.") || key.startsWith("vizedit.error.geometry_") || "vizedit.error.parent".equals(key)
+                || "vizedit.error.conflict".equals(key));
     }
 
     private static String show(Step next) { step = next; return next == Step.RECORD ? "record" : "show"; }
@@ -71,12 +94,23 @@ public final class ClassicEasyAdd {
         if (step == null) throw invalid("vizedit.client.invalid_session");
         switch (args[0]) {
             case "save":
-                if (step != Step.REVIEW) throw invalid("vizedit.client.invalid_fields");
+                if (step != Step.REVIEW || recordedVertices == null) throw invalid("vizedit.client.invalid_fields");
                 return "save";
-            case "continue": return show(Step.RECORD);
+            case "continue": return resume(model);
+            case "undo":
+                if (step != Step.RECORD) throw invalid("vizedit.client.invalid_fields");
+                model.undo();
+                if (!heights.isEmpty()) heights.remove(heights.size() - 1);
+                return show(Step.RECORD);
             case "finish":
-                if (draft.getAsJsonArray("vertices").size() < 3) throw invalid("easyadd.error.record");
-                try { ClassicPolygon.validate(draft.getAsJsonArray("vertices")); }
+                if (step != Step.RECORD) throw invalid("vizedit.client.invalid_fields");
+                JsonArray recorded = draft.getAsJsonArray("vertices");
+                if (recorded.size() < 3) throw invalid("easyadd.error.record");
+                try {
+                    JsonArray fitted = ClassicEasyAddBoundary.fit(draft, recorded, model.areas());
+                    recordedVertices = recorded;
+                    draft.add("vertices", fitted);
+                }
                 catch (IOException e) { throw invalid(e.getMessage()); }
                 return show(Step.ALTITUDE);
             case "name":
@@ -96,11 +130,11 @@ public final class ClassicEasyAdd {
                 if (level < 1) throw invalid("vizedit.error.level");
                 draft.addProperty("level",level);
                 draft.add("base-name", JsonNull.INSTANCE);
-                return show(level == 1 ? Step.RECORD : Step.BASE);
+                return level == 1 ? resume(model) : show(Step.BASE);
             case "base":
                 if (!parents(model).contains(value)) throw invalid("vizedit.error.parent");
                 draft.addProperty("base-name",value);
-                return show(Step.RECORD);
+                return resume(model);
             case "altitude":
                 if ("custom".equals(value)) return show(Step.HEIGHTS);
                 JsonObject altitude = new JsonObject();
@@ -114,7 +148,8 @@ public final class ClassicEasyAdd {
                         altitude.addProperty("max", max);
                     } catch (NumberFormatException e) { throw invalid("commandui.easyadd.error.number"); }
                 } else if ("auto".equals(value)) {
-                    if (!hasHeight) recordHeight(playerY);
+                    int minY = heights.isEmpty() ? (int)Math.floor(playerY) : Collections.min(heights);
+                    int maxY = heights.isEmpty() ? (int)Math.floor(playerY) : Collections.max(heights);
                     altitude.addProperty("min",minY - 5);
                     altitude.addProperty("max",maxY + 10);
                 } else if ("unlimited".equals(value)) {

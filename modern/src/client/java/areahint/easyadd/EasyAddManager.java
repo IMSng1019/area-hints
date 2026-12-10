@@ -1,17 +1,22 @@
 package areahint.easyadd;
 
+import areahint.boundviz.BoundVizManager;
 import areahint.command.ClientCommands;
 import areahint.data.AreaData;
 import areahint.debug.ClientDebugManager;
-import areahint.file.FileManager;
 import areahint.file.JsonHelper;
 import areahint.i18n.I18nManager;
+import areahint.network.Packets;
+import areahint.vizedit.VizEditChangeService;
+import areahint.vizedit.geometry.VizEditGeometry;
 import areahint.world.ClientWorldFolderManager;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,7 +40,8 @@ public class EasyAddManager {
         HEIGHT_SELECTION, // 高度选择
         COLOR_SELECTION, // 颜色选择（新增）
         COLOR_INPUT,    // 自定义颜色输入（新增）
-        CONFIRM_SAVE    // 确认保存
+        CONFIRM_SAVE,   // 确认保存
+        AWAITING_SAVE   // 保留草稿，等待服务端确认
     }
     
     // 单例实例
@@ -49,11 +55,15 @@ public class EasyAddManager {
     private String surfaceName = null;  // 联合域名
     private int areaLevel = 1;
     private String baseName = null;
-    private List<BlockPos> recordedPoints = new ArrayList<>();
+    private final List<BlockPos> recordedPoints = new ArrayList<>();
+    private List<AreaData.Vertex> fittedVertices = List.of();
+    private String recordingErrorKey;
+    private long reviewStartedAt;
+    private long submittedAt;
     private String currentDimension = null;
     private ClientPacketListener startConnection;
     private Path personalFolder;
-    private List<AreaData> availableParentAreas = new ArrayList<>();
+    private final List<AreaData> availableParentAreas = new ArrayList<>();
     private AreaData.AltitudeData customAltitudeData = null; // 自定义高度数据
     private String selectedColor = "#FFFFFF"; // 选择的颜色（新增）
     private AreaData previewAreaData = null; // 图形确认页使用的预览数据
@@ -230,7 +240,15 @@ public class EasyAddManager {
         areaName = trimmed;
 
         // 检查域名名称是否已存在（不检查联合域名）
-        if (checkAreaNameExists(areaName)) {
+        boolean nameExists;
+        try {
+            nameExists = readDimensionAreas().stream().anyMatch(area -> trimmed.equals(area.getName()));
+        } catch (VizEditChangeService.EditException failure) {
+            if (visualMode || fromVisual) EasyAddVisualController.showNameScreen(failure.getMessage());
+            else message(failure.getMessage());
+            return;
+        }
+        if (nameExists) {
             if (visualMode || fromVisual) {
                 EasyAddVisualController.showNameScreen("commandui.easyadd.error.name_duplicate");
             } else {
@@ -272,6 +290,10 @@ public class EasyAddManager {
             }
         }
 
+        showLevelSelection();
+    }
+
+    private void showLevelSelection() {
         currentState = EasyAddState.INPUT_LEVEL;
         if (visualMode) {
             EasyAddVisualController.showLevelScreen();
@@ -294,28 +316,9 @@ public class EasyAddManager {
             client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate("easyadd.message.area.level") + level));
         }
         
-        if (level == 1) {
-            // 顶级域名，直接开始记录坐标
-            baseName = null;
-            currentState = EasyAddState.RECORDING_POINTS;
-            if (visualMode) {
-                EasyAddVisualController.showRecordingHud();
-            } else if (client.player != null) {
-                client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate("easyadd.message.coordinate.record_2") + EasyAddConfig.getRecordKey() + I18nManager.translate("easyadd.message.record_2")));
-            }
-        } else {
-            // 需要选择上级域名
-            loadAvailableParentAreas();
-            if (currentState == EasyAddState.IDLE) {
-                return;
-            }
-            currentState = EasyAddState.SELECT_BASE;
-            if (visualMode) {
-                EasyAddVisualController.showBaseSelectScreen(availableParentAreas);
-            } else {
-                EasyAddUI.showBaseSelectScreen(availableParentAreas);
-            }
-        }
+        baseName = null;
+        if (level == 1) beginRecording();
+        else showParentSelection();
     }
     
     /**
@@ -337,60 +340,65 @@ public class EasyAddManager {
             client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate("easyadd.prompt.area.parent") + baseName));
         }
         
-        // 开始记录坐标点
+        beginRecording();
+    }
+
+    private void beginRecording() {
+        recordingErrorKey = null;
         currentState = EasyAddState.RECORDING_POINTS;
         if (visualMode) {
             EasyAddVisualController.showRecordingHud();
-        } else if (client.player != null) {
-            client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate("easyadd.message.coordinate.record_2") + EasyAddConfig.getRecordKey() + I18nManager.translate("easyadd.message.record_2")));
+        } else {
+            Minecraft client = Minecraft.getInstance();
+            if (client.player != null) client.player.sendSystemMessage(Component.literal(
+                I18nManager.translate("easyadd.message.coordinate.record_2") + EasyAddConfig.getRecordKey()
+                    + I18nManager.translate("easyadd.message.record_2")));
         }
+        if (!recordedPoints.isEmpty()) updateRecordingDisplay();
     }
 
     /**
      * 加载可选的上级域名
      */
-    private void loadAvailableParentAreas() {
-        availableParentAreas.clear();
-        
+    private void showParentSelection() {
+        baseName = null;
         try {
-            String fileName = getFileNameForCurrentDimension();
-            if (fileName != null) {
-                List<AreaData> allAreas = FileManager.readAreaData(areahint.world.ClientWorldFolderManager.getWorldDimensionFile(fileName));
-                
-                // 筛选出等级为当前等级-1的域名
-                int targetLevel = areaLevel - 1;
-                for (AreaData area : allAreas) {
-                    if (area.getLevel() == targetLevel) {
-                        availableParentAreas.add(area);
-                    }
-                }
-            }
-        } catch (Exception e) {
-            ClientDebugManager.sendDebugInfo(ClientDebugManager.DebugCategory.EASY_ADD, 
-                "加载上级域名失败: " + e.getMessage());
-        }
-        
-        if (availableParentAreas.isEmpty()) {
-            Minecraft.getInstance().player.sendSystemMessage(
-                Component.nullToEmpty(I18nManager.translate("easyadd.error.level") + (areaLevel - 1) + I18nManager.translate("easyadd.message.area.parent")));
-            boolean wasVisualMode = visualMode;
-            cancelEasyAdd();
-            if (wasVisualMode && Minecraft.getInstance() != null) {
-                areahint.util.ClientScreenCompat.setScreen(Minecraft.getInstance(), null);
-            }
+            updateParentAreas(readDimensionAreas());
+        } catch (VizEditChangeService.EditException failure) {
+            message(failure.getMessage());
+            showLevelSelection();
             return;
         }
+        if (availableParentAreas.isEmpty()) {
+            Minecraft.getInstance().player.sendSystemMessage(
+                Component.literal(I18nManager.translate("easyadd.error.level") + (areaLevel - 1) + I18nManager.translate("easyadd.message.area.parent")));
+            showLevelSelection();
+            return;
+        }
+        currentState = EasyAddState.SELECT_BASE;
+        if (visualMode) EasyAddVisualController.showBaseSelectScreen(availableParentAreas);
+        else EasyAddUI.showBaseSelectScreen(availableParentAreas);
     }
     
-    /**
-     * 开始坐标点记录
-     */
-    private void startPointRecording() {
-        recordedPoints.clear();
-        Minecraft.getInstance().player.sendSystemMessage(
-            Component.nullToEmpty(I18nManager.translate("easyadd.message.area.vertex.record") + EasyAddConfig.getRecordKey() + I18nManager.translate("easyadd.message.record_2")));
-        Minecraft.getInstance().player.sendSystemMessage(
-            Component.nullToEmpty(I18nManager.translate("easyadd.message.record_3")));
+    private void updateParentAreas(List<AreaData> areas) {
+        availableParentAreas.clear();
+        for (AreaData area : areas) {
+            if (area.getLevel() == areaLevel - 1) availableParentAreas.add(area);
+        }
+    }
+
+    // 录点、裁剪和保存都绑定在开始向导时的世界、维度和个人目录。
+    private boolean inStartingWorld() {
+        Minecraft client = Minecraft.getInstance();
+        return client.level != null && startConnection == client.getConnection()
+            && currentDimension.equals(client.level.dimension().identifier().toString())
+            && (personalFolder != null) == ClientWorldFolderManager.isLocalEditing()
+            && (personalFolder == null || personalFolder.equals(ClientWorldFolderManager.getCurrentWorldFolder()));
+    }
+
+    private static void message(String key) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player != null) client.player.sendSystemMessage(Component.literal(I18nManager.translate(key)));
     }
     
     /**
@@ -406,7 +414,12 @@ public class EasyAddManager {
             return;
         }
 
+        if (!inStartingWorld()) {
+            message("vizedit.error.session");
+            return;
+        }
         BlockPos pos = client.player.blockPosition();
+        recordingErrorKey = null;
         recordedPoints.add(pos);
 
         if (!visualMode) {
@@ -414,38 +427,62 @@ public class EasyAddManager {
                 pos.getX() + ", " + pos.getY() + ", " + pos.getZ() + ")"));
         }
 
-        // 显示当前状态和选项
-        if (!visualMode) {
-            EasyAddUI.showPointRecordedScreen(recordedPoints, pos);
-        }
-
-        // 更新边界可视化的临时顶点
-        areahint.boundviz.BoundVizManager.getInstance().setTemporaryVertices(recordedPoints, true);
+        updateRecordingDisplay();
 
         ClientDebugManager.sendDebugInfo(ClientDebugManager.DebugCategory.EASY_ADD,
             "记录坐标点: " + pos + ", 总计: " + recordedPoints.size());
     }
     
-    /**
-     * 完成坐标记录，进入高度选择阶段
-     */
-    public void finishPointRecording() {
-        if (currentState != EasyAddState.RECORDING_POINTS) {
+    // 撤回原始录点后，边界预览和后续计算高度都使用剩余的点。
+    public void undoLastPoint() {
+        if (currentState != EasyAddState.RECORDING_POINTS || recordedPoints.isEmpty()) return;
+        if (!inStartingWorld()) {
+            message("vizedit.error.session");
             return;
         }
-        
-        if (recordedPoints.size() < 3) {
-            if (!visualMode) {
-                Minecraft.getInstance().player.sendSystemMessage(
-                    Component.nullToEmpty(I18nManager.translate("easyadd.error.record")));
-            }
-            return;
-        }
-        
-        // 清除临时顶点（记录完成后不再显示）
-        areahint.boundviz.BoundVizManager.getInstance().clearTemporaryVertices();
+        recordingErrorKey = null;
+        recordedPoints.remove(recordedPoints.size() - 1);
+        updateRecordingDisplay();
+    }
 
-        // 进入高度选择状态
+    private void updateRecordingDisplay() {
+        BoundVizManager.getInstance().setTemporaryVertices(recordedPoints, !recordedPoints.isEmpty());
+        if (!visualMode) EasyAddUI.showRecordingActions(recordedPoints.size());
+    }
+
+    private List<AreaData.Vertex> recordedVertices() {
+        List<AreaData.Vertex> vertices = new ArrayList<>(recordedPoints.size());
+        for (BlockPos pos : recordedPoints) vertices.add(new AreaData.Vertex(pos.getX(), pos.getZ()));
+        return vertices;
+    }
+
+    /** 完成录点后按当前维度的实际边界裁剪，只有单个无洞区域才能进入高度选择。 */
+    public void finishPointRecording() {
+        if (currentState != EasyAddState.RECORDING_POINTS) return;
+        if (!inStartingWorld()) {
+            message("vizedit.error.session");
+            return;
+        }
+        if (recordedPoints.size() < 3) {
+            message("easyadd.error.record");
+            return;
+        }
+        try {
+            List<AreaData> areas = readDimensionAreas();
+            fittedVertices = EasyAddBoundary.fit(recordedVertices(), areaLevel, baseName, areas);
+            updateParentAreas(areas);
+        } catch (VizEditGeometry.GeometryException failure) {
+            message(failure.errorKey());
+            resumeRecording(failure.errorKey());
+            return;
+        } catch (VizEditChangeService.EditException failure) {
+            recordingErrorKey = failure.getMessage();
+            message(recordingErrorKey);
+            return;
+        }
+        BoundVizManager.getInstance().clearTemporaryVertices();
+
+        // 高度始终来自玩家在世界中录下的点。
         currentState = EasyAddState.HEIGHT_SELECTION;
 
         // 开始高度选择流程
@@ -490,31 +527,30 @@ public class EasyAddManager {
         // 进入确认保存状态
         currentState = EasyAddState.CONFIRM_SAVE;
         
-        // 计算二级顶点和其他数据
-        try {
-            AreaData areaData = buildAreaData();
-            previewAreaData = areaData;
-            
-            // 验证域名有效性
-            if (validateAreaData(areaData)) {
-                if (visualMode) {
-                    EasyAddVisualController.showConfirmScreen(areaData);
-                } else {
-                    EasyAddUI.showConfirmSaveScreen(areaData);
-                }
-            } else {
-                if (!visualMode) {
-                    Minecraft.getInstance().player.sendSystemMessage(
-                        Component.nullToEmpty(I18nManager.translate("easyadd.error.area.coordinate")));
-                }
-                cancelEasyAdd();
+        previewAreaData = buildAreaData();
+        reviewStartedAt = System.nanoTime();
+        if (baseName != null) {
+            AreaData parent = findParentArea();
+            if (parent == null) {
+                message("vizedit.error.parent");
+                resumeRecording("vizedit.error.parent");
+                return;
             }
-        } catch (Exception e) {
-            if (!visualMode) {
-                Minecraft.getInstance().player.sendSystemMessage(
-                    Component.nullToEmpty(I18nManager.translate("easyadd.error.area_2") + e.getMessage()));
+            if (!EasyAddGeometry.validateAltitudeInParent(previewAreaData, parent)) {
+                message("easyadd.error.area.altitude");
+                currentState = EasyAddState.HEIGHT_SELECTION;
+                EasyAddAltitudeManager.startAltitudeSelection(recordedPoints);
+                return;
             }
-                cancelEasyAdd();
+        }
+        showConfirmation();
+    }
+
+    private void showConfirmation() {
+        if (visualMode) {
+            EasyAddVisualController.showConfirmScreen(previewAreaData);
+        } else {
+            EasyAddUI.showConfirmSaveScreen(previewAreaData);
         }
     }
     
@@ -582,15 +618,9 @@ public class EasyAddManager {
      * 构建AreaData对象
      */
     private AreaData buildAreaData() {
-        // 计算二级顶点（AABB包围盒）
-        List<AreaData.Vertex> secondVertices = EasyAddGeometry.calculateBoundingBox(recordedPoints);
-        
-        // 转换一级顶点
-        List<AreaData.Vertex> vertices = new ArrayList<>();
-        for (BlockPos pos : recordedPoints) {
-            vertices.add(new AreaData.Vertex(pos.getX(), pos.getZ()));
-        }
-        
+        // 核对页中的两组顶点都来自贴合后的多边形。
+        List<AreaData.Vertex> secondVertices = VizEditGeometry.bounds(fittedVertices);
+
         // 选择高度数据：自定义优先，否则自动计算
         AreaData.AltitudeData altitude;
         if (customAltitudeData != null) {
@@ -602,27 +632,29 @@ public class EasyAddManager {
         // 获取玩家名字作为签名
         String signature = Minecraft.getInstance().player.getName().getString();
         
-        return new AreaData(areaName, vertices, secondVertices, altitude, areaLevel, baseName, signature, selectedColor, surfaceName);
+        return new AreaData(areaName, fittedVertices, secondVertices, altitude, areaLevel, baseName, signature, selectedColor, surfaceName);
     }
     
-    /**
-     * 验证域名数据的有效性
-     */
-    private boolean validateAreaData(AreaData areaData) {
-        if (baseName != null) {
-            // 查找上级域名
-            AreaData parentArea = findParentArea();
-            if (parentArea != null) {
-                return EasyAddGeometry.validateAreaInParent(areaData, parentArea);
-            } else {
-                Minecraft client = Minecraft.getInstance();
-                if (client.player != null) {
-                    client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate("easyadd.error.area.parent") + baseName));
-                }
-                return false;
-            }
+    private void resumeRecording(String errorKey) {
+        currentState = EasyAddState.RECORDING_POINTS;
+        recordingErrorKey = errorKey;
+        fittedVertices = List.of();
+        previewAreaData = null;
+        if (!inStartingWorld()) return;
+        if ("vizedit.error.parent".equals(errorKey)) {
+            // 上级可能在录点期间改名或被删除，保留录点并按当前数据重新选择。
+            showParentSelection();
+            return;
         }
-        return true; // 顶级域名无需验证
+        message("easyadd.record.adjust");
+        if (visualMode) EasyAddVisualController.showRecordingHud();
+        updateRecordingDisplay();
+    }
+
+    // 保存阶段可能碰到其他玩家刚创建的同级域名，需要用原始录点重新核对。
+    private static boolean needsNewBoundary(String key) {
+        return key.startsWith("easyadd.record.") || key.startsWith("vizedit.error.geometry_")
+            || key.equals("vizedit.error.conflict") || key.equals("vizedit.error.parent");
     }
     
     /**
@@ -649,31 +681,33 @@ public class EasyAddManager {
         Minecraft client = Minecraft.getInstance();
         if (client.player == null) return false;
         try {
-            // 草稿只能保存在开始记录时的连接、维度和目录中。
-            if (client.level == null || startConnection != client.getConnection()
-                    || !currentDimension.equals(client.level.dimension().identifier().toString())
-                    || (personalFolder != null) != ClientWorldFolderManager.isLocalEditing()
-                    || (personalFolder != null && !personalFolder.equals(ClientWorldFolderManager.getCurrentWorldFolder()))) {
-                areahint.vizedit.VizEditClientManager.report("vizedit.error.session");
+            if (!inStartingWorld()) {
+                message("vizedit.error.session");
                 return false;
             }
-            AreaData areaData = buildAreaData();
+            // vertices 保留玩家核对的边界，单独附带录点供新版服务端或个人目录用最新数据复算。
+            var submission = VizEditChangeService.GSON.toJsonTree(previewAreaData).getAsJsonObject();
+            submission.add(EasyAddSubmission.RECORDED_VERTICES, VizEditChangeService.GSON.toJsonTree(recordedVertices()));
             if (personalFolder != null) {
-                if (!ClientCommands.createLocalArea(JsonHelper.toJsonSingle(areaData))) return false;
+                if (!ClientCommands.createLocalEasyAdd(submission)) return false;
                 resetState();
                 return true;
             }
-            // 提交失败时保留确认页和已记录的顶点。
-            if (!EasyAddNetworking.sendAreaDataToServer(areaData, currentDimension)) {
+            long attempt = System.nanoTime();
+            if (!EasyAddNetworking.sendAreaDataToServer(submission, currentDimension, attempt)) {
                 return false;
             }
             
             Minecraft.getInstance().player.sendSystemMessage(
                 Component.nullToEmpty(I18nManager.translate("easyadd.message.area_3") + areaName + I18nManager.translate("easyadd.message.general")));
             
-            resetState();
+            currentState = EasyAddState.AWAITING_SAVE;
+            submittedAt = attempt;
             return true;
-            
+        } catch (VizEditChangeService.EditException failure) {
+            message(failure.getMessage());
+            if (needsNewBoundary(failure.getMessage())) resumeRecording(failure.getMessage());
+            return false;
         } catch (Exception e) {
             Minecraft.getInstance().player.sendSystemMessage(
                 Component.nullToEmpty(I18nManager.translate("easyadd.error.area.save") + e.getMessage()));
@@ -683,6 +717,34 @@ public class EasyAddManager {
         }
     }
     
+    // 服务端确认或审批入队后才清除录点，几何冲突时可直接撤回或补点。
+    public void handleSaveResponse(long attempt, boolean success, String key) {
+        if (currentState != EasyAddState.AWAITING_SAVE && currentState != EasyAddState.CONFIRM_SAVE) return;
+        // 超时重发的是同一份核对稿；任一提交成功都可结束，旧失败回执只影响对应的尝试。
+        if (attempt - reviewStartedAt < 0 || (!success && attempt != submittedAt)) return;
+        submittedAt = 0;
+        if (success) {
+            Minecraft client = Minecraft.getInstance();
+            if (areahint.util.ClientScreenCompat.getScreen(client) instanceof EasyAddConfirmScreen) {
+                areahint.util.ClientScreenCompat.setScreen(client, null);
+            }
+            resetState();
+        } else if (needsNewBoundary(key)) {
+            resumeRecording(key);
+        } else {
+            currentState = EasyAddState.CONFIRM_SAVE;
+            if (inStartingWorld()) showConfirmation();
+        }
+    }
+
+    public void checkSaveTimeout() {
+        if (currentState != EasyAddState.AWAITING_SAVE || System.nanoTime() - submittedAt < java.util.concurrent.TimeUnit.SECONDS.toNanos(30)) return;
+        if (!inStartingWorld()) return;
+        currentState = EasyAddState.CONFIRM_SAVE;
+        message("vizedit.client.timeout");
+        showConfirmation();
+    }
+
     /**
      * 取消EasyAdd流程
      */
@@ -705,6 +767,9 @@ public class EasyAddManager {
         areaLevel = 1;
         baseName = null;
         recordedPoints.clear();
+        fittedVertices = List.of();
+        recordingErrorKey = null;
+        submittedAt = 0;
         currentDimension = null;
         availableParentAreas.clear();
         customAltitudeData = null;
@@ -714,50 +779,27 @@ public class EasyAddManager {
         EasyAddVisualController.clear();
 
         // 清除边界可视化的临时顶点
-        areahint.boundviz.BoundVizManager.getInstance().clearTemporaryVertices();
+        BoundVizManager.getInstance().clearTemporaryVertices();
 
         // 重置高度管理器
         EasyAddAltitudeManager.reset();
     }
     
-    /**
-     * 检查域名名称是否已存在于当前维度
-     * 注意：只检查域名名称（name字段），不检查联合域名（surfacename字段）
-     * @param areaName 要检查的域名名称
-     * @return 如果域名名称已存在返回true，否则返回false
-     */
-    private boolean checkAreaNameExists(String areaName) {
+    // 使用完整维度快照并兼容 [x,z] 顶点，读取失败时保留向导以便原地重试。
+    private List<AreaData> readDimensionAreas() {
+        if (!inStartingWorld()) throw new VizEditChangeService.EditException("vizedit.error.session");
+        String fileName = getFileNameForCurrentDimension();
+        if (fileName == null) throw new VizEditChangeService.EditException("vizedit.error.dimension");
+        if (!ClientWorldFolderManager.isAreaDataReady(fileName)) throw new VizEditChangeService.EditException("easyadd.record.syncing");
+        Path path = ClientWorldFolderManager.getWorldDimensionFile(fileName);
         try {
-            String fileName = getFileNameForCurrentDimension();
-            if (fileName == null) {
-                ClientDebugManager.sendDebugInfo(ClientDebugManager.DebugCategory.EASY_ADD,
-                    "无法确定当前维度文件名，跳过查重");
-                return false;
-            }
-
-            // 读取当前维度的所有域名数据
-            List<AreaData> existingAreas = FileManager.readAreaData(
-                areahint.world.ClientWorldFolderManager.getWorldDimensionFile(fileName));
-
-            // 检查是否存在相同的域名名称（name字段）
-            for (AreaData area : existingAreas) {
-                if (area.getName().equals(areaName)) {
-                    ClientDebugManager.sendDebugInfo(ClientDebugManager.DebugCategory.EASY_ADD,
-                        "发现重复域名名称: " + areaName);
-                    return true;
-                }
-            }
-
-            ClientDebugManager.sendDebugInfo(ClientDebugManager.DebugCategory.EASY_ADD,
-                "域名名称 \"" + areaName + "\" 未重复，可以使用");
-            return false;
-
-        } catch (Exception e) {
-            ClientDebugManager.sendDebugInfo(ClientDebugManager.DebugCategory.EASY_ADD,
-                "检查域名名称时发生错误: " + e.getMessage());
-            // 发生错误时，为了安全起见，允许继续（返回false）
-            // 服务端还会再次检查
-            return false;
+            if (Files.notExists(path)) return List.of();
+            List<AreaData> areas = JsonHelper.fromJson(Files.readString(path));
+            if (areas == null || areas.contains(null)) throw new IOException("域名列表为空或含无效记录");
+            return areas;
+        } catch (IOException | RuntimeException failure) {
+            ClientDebugManager.sendDebugInfo(ClientDebugManager.DebugCategory.EASY_ADD, "读取域名边界失败: " + failure.getMessage());
+            throw new VizEditChangeService.EditException("vizedit.error.storage");
         }
     }
 
@@ -765,16 +807,8 @@ public class EasyAddManager {
      * 获取当前维度的文件名
      */
     private String getFileNameForCurrentDimension() {
-        if (currentDimension == null) return null;
-
-        if (currentDimension.contains("overworld")) {
-            return areahint.Areashint.OVERWORLD_FILE;
-        } else if (currentDimension.contains("nether")) {
-            return areahint.Areashint.NETHER_FILE;
-        } else if (currentDimension.contains("end")) {
-            return areahint.Areashint.END_FILE;
-        }
-        return null;
+        if (currentDimension == null || !currentDimension.startsWith("minecraft:")) return null;
+        return Packets.getFileNameForDimension(currentDimension.substring("minecraft:".length()));
     }
     
     // Getters
@@ -783,6 +817,7 @@ public class EasyAddManager {
     public int getAreaLevel() { return areaLevel; }
     public String getBaseName() { return baseName; }
     public List<BlockPos> getRecordedPoints() { return new ArrayList<>(recordedPoints); }
+    public String getRecordingErrorKey() { return recordingErrorKey; }
     public String getCurrentDimension() { return currentDimension; }
     public String getSelectedColor() { return selectedColor; }
     public String getSurfaceName() { return surfaceName; }

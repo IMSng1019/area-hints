@@ -45,6 +45,12 @@ public final class VizEditChangeService {
     public static Prepared prepare(JsonArray baseline, JsonArray current, String operation, String target,
             JsonObject fields, String dimensionId, String dimensionalName, String author, PermissionCheck permissions,
             DescriptionContext descriptions) {
+        return prepare(baseline, current, operation, target, fields, dimensionId, dimensionalName, author, permissions, descriptions, null);
+    }
+
+    static Prepared prepare(JsonArray baseline, JsonArray current, String operation, String target,
+            JsonObject fields, String dimensionId, String dimensionalName, String author, PermissionCheck permissions,
+            DescriptionContext descriptions, List<AreaData.Vertex> fittedBoundary) {
         if (!Set.of("create", "update", "delete").contains(operation) || fields == null) throw error("invalid");
         if (!EDITABLE_FIELDS.containsAll(fields.keySet())) throw error("invalid");
         Map<String, JsonObject> old = index(baseline);
@@ -69,7 +75,7 @@ public final class VizEditChangeService {
             fields.entrySet().stream().filter(entry -> !"description".equals(entry.getKey()))
                 .forEach(entry -> proposed.add(entry.getKey(), entry.getValue().deepCopy()));
             normalizeSubtitle(proposed, fields);
-            normalize(proposed);
+            normalize(proposed, fittedBoundary);
             if (original != null) preserveEquivalentFields(original, proposed);
         }
         String newName = deleting ? target : text(proposed, "name", false);
@@ -189,7 +195,7 @@ public final class VizEditChangeService {
         return result;
     }
 
-    private static void normalize(JsonObject object) {
+    private static void normalize(JsonObject object, List<AreaData.Vertex> fittedBoundary) {
         object.addProperty("name", text(object, "name", false));
         object.addProperty("level", level(object));
         for (String key : List.of("surfacename", "base-name")) {
@@ -208,6 +214,12 @@ public final class VizEditChangeService {
             if (min != null && max != null && min > max) throw error("altitude");
             object.add("altitude", min == null && max == null ? JsonNull.INSTANCE
                 : GSON.toJsonTree(new AreaData.AltitudeData(max, min)));
+        }
+        // 快捷录点已在当前目录写锁内校验并贴合，小数交点直接保存才能和相邻旧域名准确共边。
+        if (fittedBoundary != null) {
+            object.add("vertices", GSON.toJsonTree(fittedBoundary));
+            object.add("second-vertices", GSON.toJsonTree(VizEditGeometry.bounds(fittedBoundary)));
+            return;
         }
         JsonElement vertices = object.get("vertices");
         // 顶点数量不设固定上限，后续仍逐点验证坐标并检查完整多边形的合法性。

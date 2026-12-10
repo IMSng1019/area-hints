@@ -19,6 +19,7 @@ class CommandCoverageTest(unittest.TestCase):
         paths = expected_paths(FABRIC)
         for name in ("easyadd", "addarea"):
             self.assertIn(f"{name} altitude custom", paths)
+            self.assertIn(f"{name} undo", paths)
         self.assertIn("replacesoundevent category <> <>", paths)
         self.assertIn("replaceareagamemode gui mode <> <> <>", paths)
         self.assertNotIn("approval list", paths)

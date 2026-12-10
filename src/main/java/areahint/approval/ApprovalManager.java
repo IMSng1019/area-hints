@@ -4,7 +4,10 @@ import areahint.Areashint;
 import areahint.config.ServerConfig;
 import areahint.data.AreaData;
 import areahint.data.DimensionalNameData;
+import areahint.easyadd.EasyAddSubmission;
+import areahint.vizedit.geometry.VizEditGeometry;
 import areahint.file.FileManager;
+import areahint.file.JsonHelper;
 import areahint.management.AreaManagementCapabilityService;
 import areahint.network.DimensionalNameNetworking;
 import areahint.network.Packets;
@@ -115,6 +118,30 @@ public final class ApprovalManager {
         request.previewAreas = toAreas(added.isEmpty() ? removed : added);
         saveNew(request);
         return true;
+    }
+
+    public static boolean submitEasyAddIfRequired(ServerPlayerEntity player, String dimension, Path file,
+                                                  AreaData area, List<AreaData.Vertex> recorded) throws IOException {
+        if (!requiresApproval(player, "easyadd")) return false;
+        ApprovalRequest request = create(player, "easyadd", dimension);
+        JsonArray addition = canonicalAreas(singleton(GSON.toJsonTree(area)));
+        request.changes.add(change("areas", file, new JsonArray(), addition));
+        request.easyAddRecordedVertices = recorded;
+        request.previewAreas.add(area);
+        // 确认包超时后的重试复用同一份待审，不会重复进入管理员队列。
+        if (REQUESTS.values().stream().noneMatch(existing -> samePendingEasyAdd(existing, request))) saveNew(request);
+        return true;
+    }
+
+    static boolean samePendingEasyAdd(ApprovalRequest existing, ApprovalRequest candidate) {
+        if (!"pending".equals(existing.status) || !"easyadd".equals(existing.operation)
+                || !Objects.equals(existing.applicantId, candidate.applicantId)
+                || !Objects.equals(existing.dimensionId, candidate.dimensionId)
+                || !Objects.equals(existing.worldKey, candidate.worldKey) || existing.changes.size() != 1) return false;
+        ApprovalRequest.Change previous = existing.changes.get(0);
+        ApprovalRequest.Change submitted = candidate.changes.get(0);
+        return Objects.equals(previous.path, submitted.path) && Objects.equals(previous.after, submitted.after)
+            && GSON.toJsonTree(existing.easyAddRecordedVertices).equals(GSON.toJsonTree(candidate.easyAddRecordedVertices));
     }
 
     public static boolean submitDocumentIfRequired(ServerPlayerEntity player, String operation, Path file,
@@ -310,6 +337,7 @@ public final class ApprovalManager {
     public static void saveDraft(ServerPlayerEntity player, JsonObject action) throws IOException, ApprovalException {
         ApprovalRequest request = editable(player, string(action, "id"), integer(action, "revision"));
         applyDraft(player, request, action.get("areas"));
+        refreshEasyAddDraft(request);
         update(request);
         ApprovalNetworking.sendResult(player, true, "approval.message.saved", "draft", request.id);
         ApprovalNetworking.broadcast(request, false);
@@ -377,6 +405,7 @@ public final class ApprovalManager {
         validateResubmitPermission(player, request);
         applyDraft(player, request, action.get("areas"));
         rebase(request);
+        refreshEasyAddDraft(request);
         if ("applyurbanarea".equals(request.operation)) {
             // 重提以最新正式记录为基线，再次核验类型变化，已被其他申请城市化的域名不能重复提交。
             for (ApprovalRequest.Change change : request.changes) validateUrbanChange(change);
@@ -448,6 +477,7 @@ public final class ApprovalManager {
                 if (!Objects.equals(GSON.toJsonTree(original.getVertices()), draft.get("vertices"))) {
                     validateGeometry(updated);
                     validateDraftPermission(player, request, original, updated);
+                    if ("easyadd".equals(request.operation)) request.easyAddRecordedVertices = updated.getVertices();
                 } else {
                     updated.setSecondVertices(original.getSecondVertices());
                 }
@@ -649,6 +679,7 @@ public final class ApprovalManager {
             if ("areas".equals(change.kind)) {
                 // 审批只批准原操作允许的属性变化，不能把历史申请中的夹带字段转成模式授权。
                 validateGamemodeChange(request.operation, change);
+                if ("easyadd".equals(request.operation)) fitEasyAddChange(request, change, current, true);
                 validateAreaTypeChange(request.operation, change);
                 JsonArray merged = "applyurbanarea".equals(request.operation)
                     ? mergeUrbanAreas(change, current) : mergeAreas(change, current, request.operation);
@@ -725,6 +756,36 @@ public final class ApprovalManager {
                 DimensionalNameNetworking.sendDimensionalNamesToClient(online);
             }
         }
+    }
+
+    // 保存或重提草稿时展示本轮的实际轮廓；正式批准前必须和已展示的轮廓一致。
+    private static void refreshEasyAddDraft(ApprovalRequest request) throws IOException, ApprovalException {
+        if (!"easyadd".equals(request.operation)) return;
+        for (ApprovalRequest.Change change : request.changes) {
+            fitEasyAddChange(request, change, readDocument(resolve(change.path)), false);
+        }
+    }
+
+    static void fitEasyAddChange(ApprovalRequest request, ApprovalRequest.Change change, JsonElement current,
+                                 boolean requireReviewedShape) throws IOException, ApprovalException {
+        if (request.changes.size() != 1 || !"areas".equals(change.kind) || !change.before.isJsonArray()
+                || change.before.getAsJsonArray().size() != 0 || !change.after.isJsonArray()
+                || change.after.getAsJsonArray().size() != 1) throw error("invalid");
+        JsonObject item = change.after.getAsJsonArray().get(0).getAsJsonObject();
+        AreaData proposal = JsonHelper.fromJsonSingle(item);
+        List<AreaData> existing = toAreas(canonicalAreas(current));
+        if (AreaPermissionUtil.findByName(existing, proposal.getName()) != null) throw error("conflict");
+        // 旧申请未存原始录点，从其已展示轮廓开始；更新草稿后也保存这份原始边界。
+        List<AreaData.Vertex> recorded = request.easyAddRecordedVertices == null ? proposal.getVertices() : request.easyAddRecordedVertices;
+        try {
+            EasyAddSubmission.fit(proposal, recorded, existing, requireReviewedShape);
+        } catch (VizEditGeometry.GeometryException failure) {
+            throw new ApprovalException(failure.errorKey());
+        }
+        item.add("vertices", GSON.toJsonTree(proposal.getVertices()));
+        item.add("second-vertices", GSON.toJsonTree(proposal.getSecondVertices()));
+        request.easyAddRecordedVertices = recorded;
+        request.previewAreas = new ArrayList<>(List.of(proposal));
     }
 
     private static JsonArray mergeAreas(ApprovalRequest.Change change, JsonElement current, String operation)
@@ -1115,7 +1176,7 @@ public final class ApprovalManager {
         }
         JsonArray result = new JsonArray();
         for (JsonElement item : data.getAsJsonArray()) {
-            AreaData area = GSON.fromJson(item, AreaData.class);
+            AreaData area = item.isJsonNull() ? null : JsonHelper.fromJsonSingle(item.getAsJsonObject());
             if (area == null) {
                 throw new IOException("无效的域名数据");
             }

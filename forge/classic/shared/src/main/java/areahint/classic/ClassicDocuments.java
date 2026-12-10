@@ -50,7 +50,7 @@ final class ClassicDocuments {
     }
 
     String submit(Path target, String key, JsonElement before, JsonElement after, UUID player, String name,
-                  String operation, String dimension, JsonObject editing, JsonObject related,String subject) throws IOException {
+                  String operation, String dimension, JsonObject editing, JsonObject related,String subject, JsonArray recorded) throws IOException {
         if (before.equals(after) && related == null) throw new IOException("approval.error.no_changes");
         String id = UUID.randomUUID().toString();
         JsonObject request = new JsonObject();
@@ -80,6 +80,7 @@ final class ClassicDocuments {
         request.addProperty("key", key);
         request.add("history", new JsonArray());
         if (related != null) request.add("related",related);
+        if (recorded != null) request.add(ClassicEasyAddBoundary.RECORDED, recorded);
         if (key == null) {
             request.add("before", before);
             request.add("after", after);
@@ -140,6 +141,21 @@ final class ClassicDocuments {
         for (String name : next.keySet()) {
             if (!old.containsKey(name) && live.containsKey(name)) throw new IOException("approval.error.conflict");
         }
+        if ("easyadd".equals(ClassicArea.string(request, "operation"))) {
+            if (!old.isEmpty() || next.size() != 1) throw new IOException("approval.error.invalid");
+            JsonObject draft = next.values().iterator().next().getAsJsonObject();
+            JsonArray preview = draft.getAsJsonArray("vertices");
+            JsonArray recorded = request.has(ClassicEasyAddBoundary.RECORDED)
+                    ? request.getAsJsonArray(ClassicEasyAddBoundary.RECORDED) : preview;
+            // 审批只写已经核对过的轮廓，新邻区或上级变更造成差异时保留申请供打回。
+            JsonArray fitted;
+            try {
+                fitted = ClassicEasyAddBoundary.fit(draft, recorded, current.getAsJsonArray());
+            } catch (IOException invalid) {
+                throw new IOException("approval.error.conflict", invalid);
+            }
+            if (!ClassicEasyAddBoundary.sameBoundary(fitted, preview)) throw new IOException("approval.error.conflict");
+        }
         for (String name : old.keySet()) if (!next.containsKey(name)) live.remove(name);
         live.putAll(next);
         JsonArray merged = new JsonArray();
@@ -151,6 +167,14 @@ final class ClassicDocuments {
         Path path = requestFile(ClassicArea.string(request,"id"));
         JsonObject current = read(path).getAsJsonObject();
         if (current.get("revision").getAsInt()!=revision) throw new IOException("approval.error.stale");
+        if ("easyadd".equals(ClassicArea.string(request, "operation"))) {
+            // 申请的临时边界被加点或删点时，以调整后的轮廓作为下一次审批的录点基线。
+            JsonObject draft = request.getAsJsonArray("after").get(0).getAsJsonObject();
+            JsonArray recorded = draft.getAsJsonArray("vertices");
+            draft.add("vertices", ClassicEasyAddBoundary.fit(draft, recorded, read(target(request)).getAsJsonArray()));
+            draft.add("second-vertices", new ClassicArea(draft).bounds());
+            request.add(ClassicEasyAddBoundary.RECORDED, recorded);
+        }
         request.addProperty("revision",revision+1);
         write(path,request);
     }

@@ -224,8 +224,7 @@ public final class ClientEditor {
                 break;
             case EditorChannel.ERROR:
                 busy = false;
-                message = value;
-                notify(value);
+                editError(value);
                 break;
             case "boundviz":
                 ClientPresentation.setBounds(!boundaries);
@@ -254,12 +253,24 @@ public final class ClientEditor {
                 mc.displayGuiScreen(null);
                 if (recording) notifyRecording();
             } else if ("save".equals(action)) {
-                submit(EDITOR.request());
+                submit(ClassicEasyAdd.request(EDITOR));
             } else mc.displayGuiScreen(new EasyAddScreen());
         } catch (IllegalArgumentException invalid) {
-            message = invalid.getMessage();
-            notify(message);
+            editError(invalid.getMessage());
         }
+    }
+
+    private static void editError(String key) {
+        message = key;
+        notify(key);
+        if (ClassicEasyAdd.reselectMissingParent(EDITOR, key)) {
+            recording = false;
+            Minecraft.getInstance().displayGuiScreen(new EasyAddScreen());
+            return;
+        }
+        if (!ClassicEasyAdd.needsAdjustment(key)) return;
+        if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.REVIEW) easy("continue");
+        if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD) notify("easyadd.record.adjust");
     }
 
     static boolean submit(String request) {
@@ -281,8 +292,7 @@ public final class ClientEditor {
                 notify("vizedit.message.saved");
                 return true;
             } catch (java.io.IOException | RuntimeException invalid) {
-                message=areahint.classic.ClassicLocalWorld.error(invalid);
-                notify(message);
+                editError(areahint.classic.ClassicLocalWorld.error(invalid));
                 return false;
             }
         }

@@ -33,7 +33,7 @@ final class ClassicChanges {
         }
     }
 
-    String apply(JsonObject message) throws IOException {
+    String apply(JsonObject message, boolean easyAdd) throws IOException {
         String target = text(message, "target");
         JsonObject original = target == null ? null : byName.get(target);
         if (target != null && (original == null || !original.equals(message.get("before")))) throw error("conflict");
@@ -57,7 +57,15 @@ final class ClassicChanges {
             if (!ClassicEditor.EDITABLE.contains(field.getKey())) throw error("invalid");
             edited.add(field.getKey(), field.getValue());
         }
-        if (fields.has("vertices")) ClassicPolygon.validate(edited.getAsJsonArray("vertices"));
+        if (easyAdd) {
+            JsonArray preview = edited.getAsJsonArray("vertices");
+            boolean reviewed = message.has(ClassicEasyAddBoundary.RECORDED);
+            JsonArray recorded = reviewed ? message.getAsJsonArray(ClassicEasyAddBoundary.RECORDED) : preview;
+            JsonArray fitted = ClassicEasyAddBoundary.fit(edited, recorded, byName.values());
+            // 新客户端确认过的边界已经改变时，让玩家用原录点重算一次；旧客户端直接采用裁剪结果。
+            if (reviewed && !ClassicEasyAddBoundary.sameBoundary(fitted, preview)) throw error("conflict");
+            edited.add("vertices", fitted);
+        } else if (fields.has("vertices")) ClassicPolygon.validate(edited.getAsJsonArray("vertices"));
         ClassicArea result = new ClassicArea(edited);
         String name = result.name;
         if (name.length() > 256 || name.codePoints().anyMatch(Character::isISOControl)) throw error("invalid");

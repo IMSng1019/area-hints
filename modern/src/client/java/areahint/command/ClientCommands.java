@@ -12,6 +12,7 @@ import areahint.vizedit.VizEditChangeService;
 import areahint.vizedit.VizEditClientManager;
 import areahint.world.ClientWorldFolderManager;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -94,7 +95,7 @@ public final class ClientCommands {
         String step = parts[0];
         String value = parts.length > 1 ? parts[1] : "";
         // 沿用服务端转发后的处理入口，个人域名和共享域名的向导步骤保持一致。
-        if (value.isEmpty() && Set.of("cancel", "continue", "finish", "save").contains(step)) {
+        if (value.isEmpty() && Set.of("cancel", "continue", "undo", "finish", "save").contains(step)) {
             ClientNetworking.handleEasyAddCommand("easyadd_" + step);
         } else if ("altitude".equals(step) && Set.of("auto", "custom", "unlimited").contains(value)) {
             ClientNetworking.handleEasyAddCommand("easyadd_altitude_" + value);
@@ -106,32 +107,48 @@ public final class ClientCommands {
         }
     }
 
-    /** 使用当前个人目录的编辑规则保存，磁盘提交完成后才提示创建成功。 */
+    /** 导入 JSON 与录点向导分别使用各自的几何保存规则。 */
     public static boolean createLocalArea(String json) {
-        Minecraft client = Minecraft.getInstance();
-        if (client.player == null || client.level == null || !ClientWorldFolderManager.isLocalEditing()) return false;
-        String dimension = client.level.dimension().identifier().toString();
         try {
             JsonElement data = JsonParser.parseString(json);
             if (!data.isJsonObject()) {
                 message("command.error.general_6");
                 return false;
             }
-            var area = data.getAsJsonObject();
-            String file = LocalVizEdit.create(ClientWorldFolderManager.getCurrentWorldFolder(), dimension,
-                ClientDimensionalNameManager.getDimensionalName(dimension), area, areahint.util.ProfileCompat.name(client.player.getGameProfile()));
-            ClientWorldFolderManager.reloadLocalAreas(file);
-            message("easyadd.success.created", area.get("name").getAsString());
-            return true;
+            return writeLocalArea(data.getAsJsonObject(), false);
         } catch (JsonParseException failure) {
             message("command.error.general_6");
         } catch (VizEditChangeService.EditException failure) {
             message(failure.getMessage());
+        }
+        return false;
+    }
+
+    /** 保留快捷建域的具体几何错误，由录点向导决定退回录点或留在核对页。 */
+    public static boolean createLocalEasyAdd(JsonObject submission) {
+        return writeLocalArea(submission, true);
+    }
+
+    private static boolean writeLocalArea(JsonObject area, boolean easyAdd) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || client.level == null || !ClientWorldFolderManager.isLocalEditing()) return false;
+        String dimension = client.level.dimension().identifier().toString();
+        var folder = ClientWorldFolderManager.getCurrentWorldFolder();
+        String dimensionalName = ClientDimensionalNameManager.getDimensionalName(dimension);
+        String author = areahint.util.ProfileCompat.name(client.player.getGameProfile());
+        try {
+            String file = easyAdd ? LocalVizEdit.createEasyAdd(folder, dimension, dimensionalName, area, author)
+                : LocalVizEdit.create(folder, dimension, dimensionalName, area, author);
+            ClientWorldFolderManager.reloadLocalAreas(file);
+            message("easyadd.success.created", area.get("name").getAsString());
+            return true;
+        } catch (VizEditChangeService.EditException failure) {
+            throw failure;
         } catch (IOException | RuntimeException failure) {
             AreashintClient.LOGGER.error("保存个人域名失败", failure);
             message("vizedit.error.storage");
+            return false;
         }
-        return false;
     }
 
     private static void message(String key, Object... args) {

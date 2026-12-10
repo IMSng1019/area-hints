@@ -94,8 +94,10 @@ final class LegacyEditing {
                 } catch (IOException | IllegalArgumentException e) {
                     // 编辑失败继续保留客户端草稿，包括并发修改和权限拒绝。
                     String key = e.getMessage();
-                    LegacyForge.reply(player, key != null && key.startsWith("vizedit.") ? key : "vizedit.error.invalid", "");
-                    LegacyChannel.send(player, "retry\n" + dimension + "\n" + session.token + "\n");
+                    LegacyForge.reply(player, key != null && (key.startsWith("vizedit.") || key.startsWith("easyadd.record."))
+                            ? key : "vizedit.error.invalid", "");
+                    LegacyChannel.send(player, "retry\n" + dimension + "\n" + session.token + "\n" +
+                            (session.createOnly && ClassicEasyAdd.needsAdjustment(key) ? key : ""));
                 }
             } else {
                 LegacyForge.reply(player, "vizedit.client.invalid_session", "");

@@ -133,3 +133,5 @@ jar { from(new File(repo, 'LICENSE')) }
 if (oldForge) {
     jar.manifest.attributes('MixinConfigs': 'areas-hint.mixins.json,areas-hint.client.mixins.json,areas-hint.neoforge-client.mixins.json')
 }
+
+apply from: new File(repo, 'api/sources.gradle')

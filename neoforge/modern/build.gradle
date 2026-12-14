@@ -61,6 +61,7 @@ def platformTypes = [
     'FabricLoader.getInstance().getGameDir()': 'ModPlatform.gameDir()',
     'FabricLoader.getInstance().isModLoaded': 'ModPlatform.isModLoaded',
     'FabricLoader.getInstance().getModContainer': 'ModPlatform.container',
+    'container.getMetadata().getId()': 'container.getModId()',
     'FabricLoader loader = FabricLoader.getInstance();': '',
     'loader.isModLoaded': 'ModPlatform.isModLoaded',
     'loader.getModContainer': 'ModPlatform.container',
@@ -113,3 +114,5 @@ processResources {
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 test { useJUnitPlatform() }
 jar { from(new File(repo,'LICENSE')) }
+
+apply from: new File(repo, 'api/sources.gradle')

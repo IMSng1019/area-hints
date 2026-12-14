@@ -21,6 +21,7 @@ final class LegacyEditorClient {
     private static long submitted;
 
     static void tick(NetworkManager current, Entity player) {
+        LegacyPersonal.API.connection(current);
         String dim = player == null ? null : ClassicAreas.dimension(player.dimension);
         if (connection != current || !java.util.Objects.equals(dim, currentDimension)) {
             if (connection != current) ClassicMenuFlow.clearPreview();

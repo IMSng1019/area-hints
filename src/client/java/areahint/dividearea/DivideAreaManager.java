@@ -756,6 +756,7 @@ public class DivideAreaManager {
         config.setGamemode(selectedArea.getGamemode());
         // 临时分割预览同步保留类型，正式写入仍由服务端复核。
         config.setType(selectedArea.getExplicitType());
+        config.setExtensions(areahint.api.internal.Extensions.split(selectedArea.getExtensions()));
         return config;
     }
 

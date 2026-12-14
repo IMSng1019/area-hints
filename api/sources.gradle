@@ -1,0 +1,20 @@
+// 所有加载器都直接编译同一套接口和运行时，避免映射转换更改公开签名。
+def base = buildscript.sourceFile.parentFile
+def contracts = new File(base, 'src/main/java')
+sourceSets.main.java.srcDirs(contracts, new File(base, 'src/runtime/java'))
+if (!project.hasProperty('classicAreaSources')) sourceSets.test.java.srcDir(new File(base, 'src/test/java'))
+
+// 独立编译联动模组所需的接口，不带游戏、加载器和内部实现。
+def compileApi = tasks.register('compileAreaHintsApi', JavaCompile) {
+    source = fileTree(contracts) { include '**/*.java' }
+    classpath = files()
+    options.encoding = 'UTF-8'
+    options.release = 8
+    destinationDirectory = layout.buildDirectory.dir('classes/area-hints-api')
+}
+def apiJar = tasks.register('areaHintsApiJar', Jar) {
+    archiveFileName = 'area-hints-api-1.0.0.jar'
+    destinationDirectory = layout.buildDirectory.dir('api')
+    from(compileApi)
+}
+tasks.named('assemble') { dependsOn(apiJar) }

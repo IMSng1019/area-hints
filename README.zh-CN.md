@@ -1278,6 +1278,7 @@ areas-hint/
 
 如果你想查看更细的使用或开发信息，可以继续阅读以下文档：
 
+- [域名 Java API](./api/README.md) —— 查询、进出事件、自定义字段、权限与审批
 - [`COMMAND_USAGE.md`](./COMMAND_USAGE.md) —— 命令使用说明
 - [`LOG_FEATURE.md`](./LOG_FEATURE.md) —— 日志功能说明
 - [`RECOLOR_REFACTOR_SUMMARY.md`](./RECOLOR_REFACTOR_SUMMARY.md) —— 重新着色相关重构说明

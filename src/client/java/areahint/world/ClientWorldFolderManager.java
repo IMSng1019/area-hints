@@ -38,8 +38,14 @@ public class ClientWorldFolderManager {
     private static long worldFolderReadyAt;
     private static final long SYNC_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(30);
 
+    // API 不允许将超时后恢复显示的旧缓存视为本连接已完成同步。
+    public static boolean apiReady(String fileName) {
+        return isInitialized && (personal || fileName == null || syncedAreaFiles.contains(fileName));
+    }
+
     public static void markAreaDataReady(String fileName) {
         syncedAreaFiles.add(fileName);
+        areahint.integration.ClientAreaApi.invalidate();
     }
 
     public static boolean isAreaDataReady(String fileName) {

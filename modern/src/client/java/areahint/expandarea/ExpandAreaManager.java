@@ -665,6 +665,7 @@ public class ExpandAreaManager {
         expandedArea.setGamemode(selectedArea.getGamemode());
         // 预览保留城市化状态，避免几何重建把类型恢复为 rural。
         expandedArea.setType(selectedArea.getExplicitType());
+        expandedArea.setExtensions(selectedArea.getExtensions());
         return expandedArea;
     }
     

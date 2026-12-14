@@ -19,6 +19,7 @@ public final class ClassicEditor {
             "name", "vertices", "level", "base-name", "altitude", "color", "surfacename", "subtitle", "subtitlecolor"));
     private String dimension;
     private ClassicAreas.Dimension detector;
+    private boolean invalidSnapshot;
     private List<JsonObject> areas = Collections.emptyList();
     private JsonObject original;
     private JsonObject draft = blank();
@@ -50,6 +51,8 @@ public final class ClassicEditor {
     }
 
     public String dimension() { return dimension; }
+    String snapshot() { return detector.snapshot; }
+    boolean invalidSnapshot() { return invalidSnapshot; }
     public List<JsonObject> areas() { return areas; }
     public JsonObject draft() { return draft; }
 
@@ -105,6 +108,16 @@ public final class ClassicEditor {
     }
 
     public void load(String dimension, String json) {
+        try {
+            loadSnapshot(dimension,json);
+            invalidSnapshot = false;
+        } catch (RuntimeException failure) {
+            invalidSnapshot = true;
+            throw failure;
+        }
+    }
+
+    private void loadSnapshot(String dimension, String json) {
         JsonArray array = new JsonParser().parse(json).getAsJsonArray();
         List<JsonObject> next = new ArrayList<>();
         for (JsonElement entry : array) next.add(entry.getAsJsonObject());
@@ -123,6 +136,7 @@ public final class ClassicEditor {
     public void reset() {
         dimension = null;
         detector = null;
+        invalidSnapshot = false;
         descriptions = new JsonObject();
         loadedDescriptions = false;
         revision = null;

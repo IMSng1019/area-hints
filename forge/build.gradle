@@ -91,3 +91,5 @@ java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaV
 tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }
 test { useJUnitPlatform() }
 jar { from(new File(repo, 'LICENSE')) }
+
+apply from: new File(repo, 'api/sources.gradle')

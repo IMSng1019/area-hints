@@ -65,7 +65,8 @@ public final class VizEditServerService {
         response.addProperty("dimensionId", dimension);
         response.addProperty("dimensionalName", DimensionalNameManager.getDimensionalName(dimension));
         response.addProperty("canCreate", canCreate(player));
-        response.add("areas", current.deepCopy());
+        // 会话基线保留服务端原文，只有发给编辑器的副本参与字段过滤。
+        response.add("areas", areahint.api.internal.Extensions.outbound(current));
         response.add("descriptions", session.descriptions.deepCopy());
         AreaData creation = new AreaData();
         creation.setName("");

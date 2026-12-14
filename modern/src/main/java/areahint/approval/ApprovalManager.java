@@ -121,6 +121,18 @@ public final class ApprovalManager {
         return true;
     }
 
+    // 联动编辑只提交目标域名的一条前后差异，返回持久化的申请编号供调用方追踪。
+    public static String submitPresentationIfRequired(ServerPlayer player, String operation, Path file,
+                                                      JsonObject before, JsonObject after) throws IOException {
+        if (!requiresApproval(player, operation)) return null;
+        ApprovalRequest request = create(player, operation, areahint.util.ServerPlayerCompat.world(player).dimension().identifier().toString());
+        JsonArray proposed = canonicalAreas(singleton(after));
+        request.changes.add(change("areas", file, canonicalAreas(singleton(before)), proposed));
+        request.previewAreas = toAreas(proposed);
+        saveNew(request);
+        return request.id;
+    }
+
     public static boolean submitShrinkIfRequired(ServerPlayer player, String dimension, Path file,
                                                  JsonObject before, JsonObject after, JsonArray retained) throws IOException {
         if (!requiresApproval(player, "shrinkarea")) return false;
@@ -432,11 +444,13 @@ public final class ApprovalManager {
     }
 
     // 临时编辑只允许调整已申请域名的顶点，不能借顶点包改写署名、级别、颜色或审批内容。
-    private static void applyDraft(ServerPlayer player, ApprovalRequest request, JsonElement incoming)
+    static void applyDraft(ServerPlayer player, ApprovalRequest request, JsonElement incoming)
         throws IOException, ApprovalException {
         if ("vizedit".equals(request.operation)) {
             // 可视化审批只能经专用会话修改，通用顶点编辑通道只允许原封不动的预览用于审批回复。
-            if (incoming != null && !incoming.isJsonNull() && !GSON.toJsonTree(request.previewAreas).equals(incoming)) {
+            if (incoming != null && !incoming.isJsonNull()
+                    && !areahint.api.internal.Extensions.outbound(GSON.toJsonTree(request.previewAreas))
+                        .equals(areahint.api.internal.Extensions.outbound(incoming))) {
                 throw error("invalid");
             }
             return;
@@ -471,6 +485,8 @@ public final class ApprovalManager {
                 throw error("invalid");
             }
             JsonObject expected = GSON.toJsonTree(original).getAsJsonObject();
+            // 客户端的回传只包含公开字段，草稿始终从服务端预览恢复完整的扩展值。
+            draft.add("extensions", expected.get("extensions"));
             JsonObject attributes = draft.deepCopy();
             expected.remove("vertices");
             expected.remove("second-vertices");
@@ -825,7 +841,7 @@ public final class ApprovalManager {
         request.previewAreas = new ArrayList<>(List.of(proposal));
     }
 
-    private static JsonArray mergeAreas(ApprovalRequest.Change change, JsonElement current, String operation)
+    static JsonArray mergeAreas(ApprovalRequest.Change change, JsonElement current, String operation)
             throws IOException, ApprovalException {
         JsonArray merged = mergeCollection(change, current, canonicalAreas(current), "name");
         Map<String, JsonObject> rawAreas = current.isJsonNull() ? Map.of() : index(current.getAsJsonArray());
@@ -849,9 +865,17 @@ public final class ApprovalManager {
                 merged.set(i, preserved);
                 continue;
             }
-            if (!after.containsKey(name) || !AreaData.RURAL_TYPE.equals(typeValue(area))) continue;
+            if (!after.containsKey(name)) continue;
             JsonObject original = rawAreas.get(name);
             if (original == null && inheritedName != null) original = rawAreas.get(inheritedName);
+            // 普通审批不授予扩展字段写权限，改名继承当前原文，划分再次核对允许复制的字段。
+            area.remove("extensions");
+            if (original != null && original.has("extensions") && original.get("extensions").isJsonObject()) {
+                JsonObject extensions = original.getAsJsonObject("extensions");
+                if ("dividearea".equals(operation)) extensions = areahint.api.internal.Extensions.split(extensions);
+                if (extensions != null) area.add("extensions", extensions.deepCopy());
+            }
+            if (!AreaData.RURAL_TYPE.equals(typeValue(area))) continue;
             JsonElement explicitType = original == null ? null : original.get("type");
             // 快照为冲突校验补齐的 rural 只存在于审批记录，正式新域名及原本省略类型的域名继续不写 type。
             if (explicitType == null || explicitType.isJsonNull() || explicitType.getAsString().isBlank()) {
@@ -1212,7 +1236,7 @@ public final class ApprovalManager {
         return path;
     }
 
-    private static JsonArray canonicalAreas(JsonElement data) throws IOException {
+    static JsonArray canonicalAreas(JsonElement data) throws IOException {
         if (data == null || data.isJsonNull()) {
             return new JsonArray();
         }
@@ -1331,6 +1355,7 @@ public final class ApprovalManager {
             if (!element.isJsonObject()) continue;
             JsonObject area = element.getAsJsonObject();
             if (!area.has("gamemode")) area.add("gamemode", JsonNull.INSTANCE);
+            if (!area.has("extensions")) area.add("extensions", JsonNull.INSTANCE);
             // 历史申请缺失或空白的 type 都补为农村类型，与当前模型规范化后的快照保持一致。
             area.addProperty("type", typeValue(area));
         }

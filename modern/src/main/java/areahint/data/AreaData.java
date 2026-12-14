@@ -4,6 +4,12 @@ import java.util.List;
 import java.util.ArrayList;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.annotations.JsonAdapter;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonElement;
+import com.google.gson.TypeAdapter;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonWriter;
+import java.io.IOException;
 
 /**
  * 区域数据模型
@@ -29,6 +35,9 @@ public class AreaData {
     @JsonAdapter(GamemodeAdapter.class)
     private String gamemode;               // 域名要求的游戏模式；未设置时使用服务端默认值
     private String type;                   // 域名类型；旧文件缺失时按 rural 处理，城市化后为 urban
+    // 存盘始终保留完整命名空间，只有对外同步时才按注册字段过滤。
+    @JsonAdapter(ExtensionAdapter.class)
+    private JsonObject extensions;
 
     // 预计算缓存（transient确保Gson序列化时忽略）
     private transient double cachedMinX, cachedMaxX, cachedMinZ, cachedMaxZ;
@@ -244,6 +253,37 @@ public class AreaData {
 
     public void setGamemode(String gamemode) {
         this.gamemode = gamemode;
+    }
+
+    // 审批预览和几何副本不与正式域名共享可变的 JSON 对象。
+    public JsonObject getExtensions() {
+        return extensions == null ? null : extensions.deepCopy();
+    }
+
+    public void setExtensions(JsonObject value) {
+        extensions = value == null || value.size() == 0 ? null : value.deepCopy();
+    }
+
+    // 仅扩展对象内部保留未知模组写入的显式 null，不影响旧记录的缺省字段。
+    public static final class ExtensionAdapter extends TypeAdapter<JsonObject> {
+        private static final TypeAdapter<JsonElement> JSON = new com.google.gson.Gson().getAdapter(JsonElement.class);
+
+        @Override
+        public JsonObject read(JsonReader reader) throws IOException {
+            JsonElement value = JSON.read(reader);
+            return value.isJsonObject() ? value.getAsJsonObject() : null;
+        }
+
+        @Override
+        public void write(JsonWriter writer, JsonObject value) throws IOException {
+            boolean previous = writer.getSerializeNulls();
+            try {
+                writer.setSerializeNulls(true);
+                JSON.write(writer, value);
+            } finally {
+                writer.setSerializeNulls(previous);
+            }
+        }
     }
 
     // 缺省类型只在读取语义上视为 rural，不因为查询或复制就给旧文件补写字段。

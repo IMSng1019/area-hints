@@ -85,6 +85,7 @@ public class ExpandAreaServerNetworking {
             expandedArea.setGamemode(existingArea.getGamemode());
             // 扩展范围不能修改类型，避免通过几何上传跳过城市化审批。
             expandedArea.setType(existingArea.getExplicitType());
+            expandedArea.setExtensions(existingArea.getExtensions());
 
             // 验证域名数据
             if (!validateAreaData(expandedArea)) {

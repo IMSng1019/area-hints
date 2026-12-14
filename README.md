@@ -954,6 +954,7 @@ The following detailed guides and development notes are currently in **Simplifie
 
 | Document | Topic |
 |---|---|
+| [Java API v1](./api/README.md) | Queries, area events, custom fields and edits (Simplified Chinese) |
 | [COMMAND_USAGE.md](./COMMAND_USAGE.md) | Editing commands, approvals, urbanization, and game modes |
 | [LOG_FEATURE.md](./LOG_FEATURE.md) | Logging |
 | [TITLESIZE_GUIDE.md](./TITLESIZE_GUIDE.md) | Title sizes |

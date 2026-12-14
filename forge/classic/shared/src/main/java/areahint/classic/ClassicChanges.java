@@ -36,7 +36,9 @@ final class ClassicChanges {
     String apply(JsonObject message, boolean easyAdd) throws IOException {
         String target = text(message, "target");
         JsonObject original = target == null ? null : byName.get(target);
-        if (target != null && (original == null || !original.equals(message.get("before")))) throw error("conflict");
+        // 客户端持有过滤后的快照，服务端仍从未过滤的原记录复制全部私有字段。
+        if (target != null && (original == null || !areahint.api.internal.Extensions.outbound(original).equals(message.get("before"))))
+            throw error("conflict");
         if (message.has("delete") && message.get("delete").getAsBoolean()) {
             if (original == null) throw error("invalid");
             require("delete",operator || signed(original));
@@ -84,7 +86,7 @@ final class ClassicChanges {
         int delta = original == null ? 0 : result.level-original.get("level").getAsInt();
         if (original != null && (!name.equals(target) || delta != 0)) {
             // 改名或调整层级会影响子域名，此时按编辑器打开时的完整维度快照检查冲突。
-            if (!revision(records).equals(text(message,"revision"))) throw error("conflict");
+            if (!revision(areahint.api.internal.Extensions.outbound(records).getAsJsonArray()).equals(text(message,"revision"))) throw error("conflict");
             updateChildren(target, name, delta);
         }
         // 顺序影响重叠区域的命中；替换原位，新增记录排在末尾。

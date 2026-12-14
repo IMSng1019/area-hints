@@ -1,6 +1,8 @@
 package areahint.classic;
 
 import areahint.data.ConfigData;
+import areahint.api.internal.Extensions;
+import areahint.api.internal.PathLookup;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -40,6 +42,20 @@ public final class ClassicAreas {
     private final Map<UUID,String> reviewReplies = new HashMap<>();
     private final Map<String,String> descriptionSnapshots = new HashMap<>();
     private long dataVersion;
+    // 只为当前服务端世界安装回调，个人目录与临时解析器不会修改服务端快照。
+    private ClassicApiServer<?> api;
+
+    synchronized void bind(ClassicApiServer<?> live) {
+        api = live;
+        publishAll();
+    }
+
+    private void publishAll() {
+        if (api == null) return;
+        LinkedHashSet<String> ids = new LinkedHashSet<>(dimensions.keySet());
+        ids.addAll(dimensionInfo.keySet());
+        for (String id : ids) api.publish(id, dimensionName(id), dimensions.get(id));
+    }
 
     /** 维度名称、描述或域名几何变化均触发在线客户端重新读取当前维度。 */
     public synchronized long dataVersion() {
@@ -168,6 +184,15 @@ public final class ClassicAreas {
     }
 
     public synchronized void reload() throws IOException {
+        try {
+            loadDocuments();
+        } catch (IOException e) {
+            if (api != null) api.failed();
+            throw e;
+        }
+    }
+
+    private void loadDocuments() throws IOException {
         Map<String, Dimension> loaded = new HashMap<>();
         for (String path : PATHS) {
             Path file = directory.resolve(path + ".json");
@@ -198,6 +223,7 @@ public final class ClassicAreas {
         descriptionSnapshots.clear();
         dataVersion++;
         ClassicIntegrations.changed();
+        publishAll();
     }
 
     public synchronized Hint hint(String dimensionId, double x, double y, double z) {
@@ -226,7 +252,7 @@ public final class ClassicAreas {
 
     public synchronized String snapshot(String dimensionId) {
         Dimension current = dimensions.get(dimensionId);
-        return current == null ? "[]" : current.snapshot;
+        return current == null ? "[]" : Extensions.outbound(current.snapshot);
     }
 
     public synchronized String edit(String dimensionId, String request, String playerName, boolean operator) throws IOException {
@@ -282,6 +308,8 @@ public final class ClassicAreas {
         ClassicArea area;
         try {
             object = new JsonParser().parse(json).getAsJsonObject();
+            // 原始 JSON 指令也必须经过字段注册方写入，不允许代写其他模组的配置。
+            object.remove("extensions");
             area = new ClassicArea(object);
         } catch (RuntimeException e) {
             throw new IOException("域名 JSON 无效: " + e.getMessage(), e);
@@ -391,9 +419,19 @@ public final class ClassicAreas {
             if (entry.getValue().file.equals(path)) {
                 entry.setValue(new Dimension(path, read(path)));
                 ClassicIntegrations.changed();
+                if (api != null) api.publish(entry.getKey(), dimensionName(entry.getKey()), entry.getValue());
                 return;
             }
         }
+    }
+
+    // 写盘后先刷新本地检测，再通知 API 监听器；私有字段变动不触发客户端全量同步。
+    synchronized void fieldSaved(String id, boolean sync) throws IOException {
+        Path file = areaFile(id);
+        Dimension data = new Dimension(file, read(file));
+        dimensions.put(id, data);
+        if (sync) dataVersion++;
+        if (api != null) api.publish(id, dimensionName(id), data);
     }
 
     public synchronized JsonObject area(String dimension, String name) {
@@ -583,6 +621,20 @@ public final class ClassicAreas {
         return doc.isJsonObject() ? ClassicArea.string(doc.getAsJsonObject(),"description") : null;
     }
 
+    // API 与提示沿用同一个查找实现；序号对应文件顺序，不依赖名称回查父级。
+    public static PathLookup apiIndex(String json) {
+        try {
+            Dimension dimension = new Dimension(java.nio.file.Paths.get("snapshot"),new JsonParser().parse(json).getAsJsonArray());
+            return (x,y,z) -> {
+                List<Integer> path = new ArrayList<>();
+                dimension.find(x,y,z,path);
+                return path.stream().mapToInt(Integer::intValue).toArray();
+            };
+        } catch (IOException e) {
+            throw new IllegalArgumentException("vizedit.error.invalid",e);
+        }
+    }
+
     static final class Dimension {
         final Path file;
         final String snapshot;
@@ -590,6 +642,7 @@ public final class ClassicAreas {
         final List<ClassicArea> roots = new ArrayList<>();
         final Map<String, List<ClassicArea>> children = new HashMap<>();
         final Map<String, ClassicArea> byName = new HashMap<>();
+        final Map<ClassicArea, Integer> ordinals = new java.util.IdentityHashMap<>();
         // 仅保存近期活动区块的候选，超大域名的占用不随覆盖的区块数膨胀。
         private final Map<Long, List<ClassicArea>> mobChunks = new LinkedHashMap<Long, List<ClassicArea>>(32, 0.75f, true) {
             @Override protected boolean removeEldestEntry(Map.Entry<Long, List<ClassicArea>> eldest) { return size() > 256; }
@@ -605,6 +658,7 @@ public final class ClassicAreas {
             for (JsonElement item : entries) {
                 try {
                     ClassicArea area = new ClassicArea(item.getAsJsonObject());
+                    ordinals.put(area, ordinals.size());
                     highest = Math.max(highest, area.level);
                     if (byName.put(area.name, area) != null) throw new IllegalArgumentException("duplicate: " + area.name);
                     records.put(area.name, item.getAsJsonObject());
@@ -639,6 +693,10 @@ public final class ClassicAreas {
         }
 
         ClassicArea find(double x, double y, double z) {
+            return find(x,y,z,null);
+        }
+
+        ClassicArea find(double x, double y, double z, List<Integer> path) {
             List<ClassicArea> candidates = roots;
             int level = 1;
             ClassicArea parent = null;
@@ -654,6 +712,7 @@ public final class ClassicAreas {
                     }
                 }
                 if (selected == null) break;
+                if (path != null) path.add(ordinals.get(selected));
                 // 与默认 mixed 标题一致，二级显示父子路径，三级及以下显示自身。
                 parent = selected;
                 candidates = children.get(selected.name);

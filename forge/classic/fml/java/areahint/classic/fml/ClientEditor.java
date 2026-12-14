@@ -151,6 +151,7 @@ public final class ClientEditor {
         if (connection != mc.getConnection()) boundaries = ClassicClientSettings.get().isBoundVizEnabled();
         if (connection != mc.getConnection()) areahint.classic.ClassicMenuFlow.clearPreview();
         connection = mc.getConnection();
+        ClientPresentation.API.connection(connection);
         current = dim;
         recording = false;
         ClassicEasyAdd.reset();
@@ -205,7 +206,12 @@ public final class ClientEditor {
                 break;
             case EditorChannel.SYNC:
                 boolean first = !current.equals(EDITOR.dimension());
-                EDITOR.load(current, value);
+                try {
+                    EDITOR.load(current, value);
+                } catch (RuntimeException invalid) {
+                    notify("vizedit.client.invalid_data");
+                    break;
+                }
                 ClientPresentation.CACHE.areas(current,value);
                 if (first) ClientPresentation.sendFrequency();
                 break;

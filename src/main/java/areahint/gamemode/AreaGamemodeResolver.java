@@ -69,10 +69,16 @@ public final class AreaGamemodeResolver {
     }
 
     public AreaData findArea(double x, double y, double z) {
+        return findArea(x, y, z, null);
+    }
+
+    // 同一次空间查询即可得到实际命中的全路径，游戏模式检测无需额外分配列表。
+    public AreaData findArea(double x, double y, double z, List<AreaData> path) {
         AreaData current = nearestContaining(levelOneIndex, 1, x, y, z);
         if (current == null) {
             return null;
         }
+        if (path != null) path.add(current);
         for (Map.Entry<Integer, List<AreaData>> entry : byLevel.entrySet()) {
             int level = entry.getKey();
             if (level <= 1) {
@@ -88,6 +94,7 @@ public final class AreaGamemodeResolver {
                 continue;
             }
             current = child;
+            if (path != null) path.add(child);
         }
         return current;
     }

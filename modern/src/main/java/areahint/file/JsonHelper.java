@@ -90,6 +90,9 @@ public class JsonHelper {
             JsonObject jsonObject = json.getAsJsonObject();
             
             AreaData areaData = new AreaData();
+            if (jsonObject.has("extensions") && jsonObject.get("extensions").isJsonObject()) {
+                areaData.setExtensions(jsonObject.getAsJsonObject("extensions"));
+            }
             
             // 反序列化基本字段
                 if (jsonObject.has("name")) {

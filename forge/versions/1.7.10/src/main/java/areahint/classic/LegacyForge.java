@@ -7,6 +7,8 @@ import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.event.FMLServerStoppedEvent;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
+import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedInEvent;
+import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerRespawnEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -84,7 +86,20 @@ public final class LegacyForge {
 
     @SubscribeEvent
     public void serverTick(TickEvent.ServerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END) ClassicIntegrations.tick();
+        if (event.phase == TickEvent.Phase.END) {
+            ClassicIntegrations.tick();
+            state.api.tick();
+        }
+    }
+
+    @SubscribeEvent
+    public void login(PlayerLoggedInEvent event) {
+        if (event.player instanceof EntityPlayerMP) state.api.join(event.player.getUniqueID(),(EntityPlayerMP)event.player,false);
+    }
+
+    @SubscribeEvent
+    public void respawn(PlayerRespawnEvent event) {
+        if (event.player instanceof EntityPlayerMP) state.api.join(event.player.getUniqueID(),(EntityPlayerMP)event.player,true);
     }
 
     static String dimension(World world) {

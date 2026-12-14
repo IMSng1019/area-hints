@@ -29,6 +29,7 @@ import java.io.IOException;
 final class ClientPresentation {
     private static final ClassicHud HUD=new ClassicHud();
     static final ClassicLocalWorld LOCAL=new ClassicLocalWorld();
+    static final areahint.classic.ClassicApiClient API = new areahint.classic.ClassicApiClient();
     static final areahint.classic.ClassicWorldCache CACHE=new areahint.classic.ClassicWorldCache();
     private static String title="";
     private static long started, waitSince;
@@ -127,6 +128,8 @@ final class ClientPresentation {
                 org.apache.logging.log4j.LogManager.getLogger("areas_hint").warn("读取本地域名失败",e);
             }
         }
+        API.tick(mc.player.getUniqueID(),mc.player,dimension,local ? LOCAL.title() : fallbackTitle,local,
+                ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc));
         if (!(local || policy && enabled) || !ClassicClientSettings.get().isEnabled()
                 || !dimension.equals(model.dimension()) || !HUD.due(now)) return;
         String name=model.areaNameAt(ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc));

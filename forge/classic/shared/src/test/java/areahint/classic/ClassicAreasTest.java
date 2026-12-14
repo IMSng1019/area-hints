@@ -23,6 +23,7 @@ public final class ClassicAreasTest {
             verifyMobSettings(game);
             verifyMobBoundaries(game);
             verify(game);
+            areahint.api.internal.ClassicFieldsTest.verify(game);
             ClassicCommandsTest.verify(game);
             ClassicServerParityTest.verify(game);
             ClassicMenuTest.verify(game);

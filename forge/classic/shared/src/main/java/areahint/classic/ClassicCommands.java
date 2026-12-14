@@ -1,5 +1,9 @@
 package areahint.classic;
 
+import areahint.api.v1.AreaEdit;
+import areahint.api.v1.EditResult;
+import areahint.api.v1.EditStatus;
+
 import com.google.gson.*;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -50,6 +54,34 @@ public final class ClassicCommands {
             }
         }
         return true;
+    }
+
+    // 使用独立会话执行与聊天命令相同的校验和提交，不消费玩家正在编辑的打回草稿。
+    static EditResult edit(ClassicAreas areas, UUID id, String player, boolean operator, AreaEdit edit) {
+        synchronized (areas) {
+            String dim = edit.target().dimensionId();
+            String target = edit.target().name();
+            JsonObject original = areas.area(dim,target);
+            if (original == null) return EditResult.of(EditStatus.CONFLICT);
+            String op = edit.kind() == AreaEdit.Kind.RECOLOR ? "recolor" : "addsubtitle";
+            Session session = new Session(op,dim,target,original);
+            Action action = new Action(areas,dim,id,player,operator,new String[]{op},ignored -> {});
+            JsonObject draft = areas.revisions.remove(id);
+            try {
+                if (edit.kind() == AreaEdit.Kind.RECOLOR) session.color = normalizeColor(edit.value());
+                else session.value = edit.value();
+                String receipt = action.areaChange(session);
+                return receipt.equals(target) ? EditResult.of(EditStatus.APPLIED) : EditResult.pending(receipt);
+            } catch (IOException failure) {
+                String key = String.valueOf(failure.getMessage());
+                if (key.endsWith(".denied")) return EditResult.of(EditStatus.DENIED);
+                if (key.endsWith(".conflict")) return EditResult.of(EditStatus.CONFLICT);
+                if (key.startsWith("vizedit.error.") || key.startsWith("approval.error.")) return EditResult.of(EditStatus.INVALID);
+                return EditResult.of(EditStatus.IO_ERROR);
+            } finally {
+                if (draft != null) areas.revisions.put(id,draft);
+            }
+        }
     }
 
     public static boolean record(ClassicAreas areas, String dim, UUID playerId, double x, double z) {
@@ -258,6 +290,7 @@ public final class ClassicCommands {
                 return;
             }
             if ("show".equals(step)) {
+                request = areahint.api.internal.Extensions.outbound(request).getAsJsonObject();
                 for (String key : Arrays.asList("applicant","operation","dimension","status","before","after","history"))
                     reply.accept(key + " = " + request.get(key));
                 if (request.has("related")) reply.accept("description = " + request.get("related"));

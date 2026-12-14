@@ -92,6 +92,7 @@ public class DimensionalNameManager {
             String json = GSON.toJson(dataList);
             Files.writeString(configFile, json, StandardCharsets.UTF_8);
             
+            areahint.integration.ServerAreaApi.refreshAll(Areashint.getServer());
             Areashint.LOGGER.info("维度域名配置已保存");
             return true;
             

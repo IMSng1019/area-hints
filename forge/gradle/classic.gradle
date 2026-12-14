@@ -194,3 +194,6 @@ if (classicFml) {
     }
     check.dependsOn testClassicFrames
 }
+
+ext.classicAreaSources = true
+apply from: new File(repo, 'api/sources.gradle')

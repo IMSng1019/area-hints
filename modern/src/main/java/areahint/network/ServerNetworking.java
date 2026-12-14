@@ -86,8 +86,8 @@ public class ServerNetworking {
                 return;
             }
             
-            // 读取文件内容
-            String fileContent = Files.readString(filePath);
+            // 普通包、分片和调试日志共用过滤后的数据，不能将服务端私有字段发给玩家。
+            String fileContent = areahint.api.internal.Extensions.outbound(Files.readString(filePath));
             if (fileContent.length() > 32767) {
                 AreaDataChunkNetworking.send(player, dimensionName, fileContent);
                 return;
@@ -131,6 +131,7 @@ public class ServerNetworking {
             sendAreaDataToClient(player, dimensionName);
         }
 
+        areahint.integration.ServerAreaApi.refresh(dimensionName);
         areahint.mob.MobAreaProtection.reloadDimension(dimensionName);
         BlueMapCompat.requestDimensionSync(dimensionName);
     }
@@ -441,7 +442,7 @@ public class ServerNetworking {
             buffer.writeInt(deletableAreas.size());
 
             for (areahint.data.AreaData area : deletableAreas) {
-                String json = areahint.file.JsonHelper.toJsonSingle(area);
+                String json = areahint.api.internal.Extensions.outbound(areahint.file.JsonHelper.toJsonSingle(area));
                 buffer.writeString(json);
             }
 

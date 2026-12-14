@@ -1,0 +1,86 @@
+package areahint.integration;
+
+import areahint.Areashint;
+import areahint.api.internal.ApiRuntime;
+import areahint.api.internal.Host;
+import areahint.api.internal.Position;
+import areahint.api.v1.*;
+import areahint.dimensional.DimensionalNameManager;
+import areahint.network.Packets;
+import areahint.network.ServerNetworking;
+import areahint.util.ServerPlayerCompat;
+import areahint.world.WorldFolderManager;
+import net.minecraft.server.MinecraftServer;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+public final class ServerAreaApi implements Host {
+    private static final ApiRuntime API = ApiRuntime.SERVER;
+    private final MinecraftServer server;
+
+    private ServerAreaApi(MinecraftServer server) {
+        this.server = server;
+    }
+
+    public static void start(MinecraftServer server) {
+        API.start(DataSource.SERVER, new ServerAreaApi(server));
+        refreshAll(server);
+    }
+
+    public static void refreshAll(MinecraftServer server) {
+        if (server == null) return;
+        for (String type : List.of("overworld", "the_nether", "the_end")) refresh(type);
+        for (var world : server.getAllLevels()) {
+            String id = world.dimension().identifier().toString();
+            if (fileName(id) == null) API.publish(id, DimensionalNameManager.getDimensionalName(id), null, null, false);
+        }
+    }
+
+    // 路径相同而命名空间不同的维度不能共享正式域名。
+    public static String fileName(String id) {
+        return switch (id) {
+            case "minecraft:overworld", "minecraft:the_nether", "minecraft:the_end" ->
+                    Packets.getFileNameForDimension(id.substring("minecraft:".length()));
+            default -> null;
+        };
+    }
+
+    public static void refresh(String type) {
+        String id = "minecraft:" + type;
+        String fileName = fileName(id);
+        if (fileName == null) return;
+        Path file = WorldFolderManager.getWorldDimensionFile(fileName);
+        try {
+            API.publish(id, DimensionalNameManager.getDimensionalName(id), Files.readString(file), file, false);
+        } catch (IOException failure) {
+            API.failed(id);
+            Areashint.LOGGER.warn("读取服务端域名快照失败: {}", file, failure);
+        }
+    }
+
+    public Position position(UUID id) {
+        var player = id == null ? null : server.getPlayerList().getPlayer(id);
+        if (player == null) return null;
+        return new Position(player, ServerPlayerCompat.world(player).dimension().identifier().toString(),
+                player.getX(), player.getY(), player.getZ());
+    }
+
+    public Iterable<UUID> online() {
+        List<UUID> ids = new ArrayList<>();
+        for (var player : server.getPlayerList().getPlayers()) ids.add(player.getUUID());
+        return ids;
+    }
+
+    public void saved(String dimension, boolean sync) {
+        if (sync) ServerNetworking.sendAreaDataToAll(dimension.substring("minecraft:".length()));
+    }
+
+    public EditResult edit(UUID actor, AreaEdit edit) {
+        return ApiEdits.submit(actor, edit);
+    }
+}

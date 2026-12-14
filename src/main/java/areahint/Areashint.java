@@ -91,6 +91,8 @@ public class Areashint implements ModInitializer {
 			LuckPermsCompat.shutdown();
 			onServerStopped(server);
 		});
+		ServerLifecycleEvents.SERVER_STARTED.register(areahint.integration.ServerAreaApi::refreshAll);
+		ServerTickEvents.END_SERVER_TICK.register(server -> areahint.api.internal.ApiRuntime.SERVER.tick());
 		ServerTickEvents.END_SERVER_TICK.register(server -> BlueMapCompat.onServerTick(System.currentTimeMillis()));
 
 		// 初始化服务端网络处理
@@ -203,6 +205,7 @@ public class Areashint implements ModInitializer {
 		areahint.dimensional.DimensionalNameManager.loadDimensionalNames();
 
 		// 初始化 BlueMap 服务端同步
+		areahint.integration.ServerAreaApi.start(minecraftServer);
 		BlueMapCompat.onServerStarted(minecraftServer);
 	}
 	
@@ -212,6 +215,7 @@ public class Areashint implements ModInitializer {
 	 */
 	private void onServerStopped(MinecraftServer minecraftServer) {
 		areahint.mob.MobAreaProtection.clear();
+		areahint.api.internal.ApiRuntime.SERVER.stop();
 		BlueMapCompat.onServerStopped();
 		areahint.approval.ApprovalManager.reset();
 		server = null;

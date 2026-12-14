@@ -217,3 +217,5 @@ test { useJUnitPlatform() }
 // 同时向开发启动器和发布包清单登记 Mixin。
 loom.getForge().mixinConfigs('areas-hint.mixins.json', 'areas-hint.client.mixins.json', 'areas-hint.forge-client.mixins.json')
 jar { from(new File(repo, 'LICENSE')) }
+
+apply from: new File(repo, 'api/sources.gradle')

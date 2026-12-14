@@ -28,6 +28,9 @@ final class LegacyServer {
     private File worldRoot;
     private String defaultMode;
     private final LegacyEditing editing = new LegacyEditing();
+    final ClassicApiServer<EntityPlayerMP> api = new ClassicApiServer<>(
+            p -> new areahint.api.internal.Position(p,ClassicAreas.dimension(p.dimension),p.posX,p.posY,p.posZ),
+            p -> p.getGameProfile().getName(),LegacyForge::isOperator);
     private ClassicAreas areas;
     private ClassicAreaLog activity;
     private File configDir;
@@ -40,6 +43,7 @@ final class LegacyServer {
     LegacyServer(boolean supportsSpectator) { this.supportsSpectator = supportsSpectator; }
 
     void start(net.minecraft.server.MinecraftServer server, File configDir, String levelName, String motd, File worldRoot, String defaultMode) {
+        api.start();
         this.server = server;
         this.configDir = configDir;
         this.worldRoot = worldRoot;
@@ -51,6 +55,7 @@ final class LegacyServer {
         try {
             reload();
         } catch (IOException e) {
+            api.failed();
             // 保留目录上下文，服主可修复 JSON 后执行 reload 恢复检测。
             LOG.error("无法读取域名文件", e);
         }
@@ -62,6 +67,7 @@ final class LegacyServer {
             // 1.7–1.12 的局域网标记只存在于物理客户端的集成服务端类。
             boolean integrated = !server.isDedicatedServer();
             areas = ClassicAreas.open(configDir, worldName, () -> integrated && LegacyPersonal.isPrivateServer(server), integrated);
+            api.bind(areas);
         } else {
             areas.reload();
         }
@@ -74,6 +80,7 @@ final class LegacyServer {
     }
 
     void stop() {
+        api.stop();
         if (activity != null) activity.close();
         activity = null;
         ClassicIntegrations.stop();
@@ -122,6 +129,7 @@ final class LegacyServer {
     }
 
     void logout(EntityPlayerMP player) {
+        api.leave(player.getUniqueID());
         if (activity != null) activity.leave(player.getUniqueID());
         if (areas != null) ClassicCommands.logout(areas,player.getUniqueID());
         lastModes.remove(player.getUniqueID());
@@ -221,6 +229,7 @@ final class LegacyServer {
                 LegacyForge.reply(sender,"",ClassicLanguage.server("command.success.serverlanguage",args[1]));
             } else if ("reload".equals(command) && args.length == 1) {
                 reload();
+                areahint.api.internal.ApiRuntime.SERVER.reloaded();
                 LegacyForge.reply(sender, "command.message.area.dimension", "");
             } else if ("help".equals(command) || args.length == 0) {
                 if (args.length == 0 && sender instanceof EntityPlayerMP && LegacyPeers.connected(LegacyChannel.connection((EntityPlayerMP)sender))) {

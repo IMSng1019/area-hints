@@ -89,6 +89,7 @@ public class DeleteHintServerNetworking {
             updatedArea.setGamemode(existingArea.getGamemode());
             // 删除顶点后仍保留服务端确认的城市化状态。
             updatedArea.setType(existingArea.getExplicitType());
+            updatedArea.setExtensions(existingArea.getExtensions());
 
             boolean found = false;
             for (int i = 0; i < areas.size(); i++) {

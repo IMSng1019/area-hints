@@ -116,7 +116,7 @@ public final class ClassicMenuServer {
             if (e.getCause() instanceof ShrinkAreaBoundary.DetachedChildException) answer.addProperty("error", key);
             else answer.addProperty("error",key!=null && key.matches("[a-z][a-z0-9_.]+") ? key : "vizedit.error.invalid");
         }
-        return answer.toString();
+        return areahint.api.internal.Extensions.outbound(answer).toString();
     }
 
     static String value(JsonObject object,String key) {

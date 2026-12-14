@@ -97,3 +97,5 @@ tasks.withType(JavaCompile).configureEach {
 }
 test { useJUnitPlatform() }
 jar { from(new File(repo, 'LICENSE')) }
+
+apply from: new File(repo, 'api/sources.gradle')

@@ -37,6 +37,8 @@ public class AreaDataConverter {
         }
         jsonObject.addProperty("color", areaData.getColor());
         jsonObject.addProperty("surfacename", areaData.getSurfacename());
+        JsonObject extensions = areaData.getExtensions();
+        if (extensions != null) jsonObject.add("extensions", extensions);
         // 显式类型随编辑保留，旧记录和新建农村域名继续省略 type 字段。
         if (areaData.getExplicitType() != null) {
             jsonObject.addProperty("type", areaData.getExplicitType());
@@ -96,6 +98,9 @@ public class AreaDataConverter {
         }
         
         AreaData areaData = new AreaData();
+        if (jsonObject.has("extensions") && jsonObject.get("extensions").isJsonObject()) {
+            areaData.setExtensions(jsonObject.getAsJsonObject("extensions"));
+        }
         
         // 基本字段
         if (jsonObject.has("name") && !jsonObject.get("name").isJsonNull()) {

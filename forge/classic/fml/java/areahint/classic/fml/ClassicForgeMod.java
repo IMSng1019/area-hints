@@ -55,6 +55,9 @@ public final class ClassicForgeMod {
     private ClassicAreaLog activity;
     private final EditorChannel editor = new EditorChannel(this);
     private final GameActions game = new GameActions();
+    private final areahint.classic.ClassicApiServer<ServerPlayerEntity> api = new areahint.classic.ClassicApiServer<>(
+            p -> new areahint.api.internal.Position(p,ClassicPlatform.dimension(p),ClassicPlatform.x(p),ClassicPlatform.y(p),ClassicPlatform.z(p)),
+            p -> p.getGameProfile().getName(),p -> p.hasPermissionLevel(2));
     private final java.util.Set<UUID> debug = new java.util.HashSet<>();
     private final Map<UUID,Integer> intervals = new HashMap<>();
     private final Map<UUID, String> subscribers = new HashMap<>();
@@ -67,15 +70,18 @@ public final class ClassicForgeMod {
 
     @SubscribeEvent
     public void starting(FMLServerStartingEvent event) {
+        api.start();
         try {
             loadAreas(event.getServer());
         } catch (IOException failure) {
+            api.failed();
             LOGGER.error("无法读取域名配置，可在修正文件后执行 /areahint reload", failure);
         }
     }
 
     @SubscribeEvent
     public void stopped(FMLServerStoppedEvent event) {
+        api.stop();
         if (activity != null) activity.close();
         activity = null;
         areas = null;
@@ -90,7 +96,17 @@ public final class ClassicForgeMod {
     }
 
     @SubscribeEvent
-    public void join(PlayerEvent.PlayerLoggedInEvent event) { registerDimension(event); }
+    public void join(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getPlayer() instanceof ServerPlayerEntity)
+            api.join(event.getPlayer().getUniqueID(),(ServerPlayerEntity)event.getPlayer(),false);
+        registerDimension(event);
+    }
+
+    @SubscribeEvent
+    public void respawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getPlayer() instanceof ServerPlayerEntity)
+            api.join(event.getPlayer().getUniqueID(),(ServerPlayerEntity)event.getPlayer(),true);
+    }
 
     @SubscribeEvent
     public void changeDimension(PlayerEvent.PlayerChangedDimensionEvent event) { registerDimension(event); }
@@ -157,6 +173,7 @@ public final class ClassicForgeMod {
     @SubscribeEvent
     public void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getPlayer() instanceof ServerPlayerEntity) {
+            api.leave(event.getPlayer().getUniqueID());
             if (activity != null) activity.leave(event.getPlayer().getUniqueID());
             lastTitle.remove(event.getPlayer().getUniqueID());
             subscribers.remove(event.getPlayer().getUniqueID());
@@ -339,6 +356,7 @@ public final class ClassicForgeMod {
             if (name == null || name.trim().isEmpty()) name = "Server";
             boolean integrated = !server.isDedicatedServer();
             areas = ClassicAreas.open(FMLPaths.CONFIGDIR.get().toFile(), name, () -> integrated && !server.getPublic(), integrated);
+            api.bind(areas);
         } else {
             areas.reload();
         }
@@ -350,6 +368,7 @@ public final class ClassicForgeMod {
     private int reload(CommandSource source) {
         try {
             loadAreas(source.getServer());
+            areahint.api.internal.ApiRuntime.SERVER.reloaded();
             broadcast(source.getServer(), null);
             source.sendFeedback(new TranslationTextComponent("message.message.general_51"), false);
             LOGGER.info(ClassicLanguage.server("message.message.general_51"));
@@ -455,7 +474,10 @@ public final class ClassicForgeMod {
     }
 
     @SubscribeEvent public void serverTick(TickEvent.ServerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END && areas != null) ClassicIntegrations.tick();
+        if (event.phase == TickEvent.Phase.END && areas != null) {
+            ClassicIntegrations.tick();
+            api.tick();
+        }
     }
 
     private static boolean permitted(CommandSource source,String cmd,boolean restricted) {

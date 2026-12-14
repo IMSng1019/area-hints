@@ -13,6 +13,7 @@ import org.lwjgl.opengl.GL11;
 
 /** 已安装客户端的标题、音效、原版书本与个人设置。 */
 final class LegacyPersonal {
+    static final ClassicApiClient API = new ClassicApiClient();
     static final areahint.classic.xaero.ClassicXaero.Text MAP_TEXT = new areahint.classic.xaero.ClassicXaero.Text() {
         public int width(String text) { return LegacyClientEvents.font().getStringWidth(text); }
         public int height() { return LegacyClientEvents.font().FONT_HEIGHT; }
@@ -181,6 +182,7 @@ final class LegacyPersonal {
         } else if (peer && local) {
             leavePersonal();
         }
+        API.tick(player.getUniqueID(),player,dimension,local ? LOCAL.title() : fallbackTitle,local,player.posX,player.posY,player.posZ);
         if (!(local || enabled) || !ClassicClientSettings.get().isEnabled() || !dimension.equals(model.dimension())) return;
         long now=System.nanoTime();
         if (!HUD.due(now)) return;

@@ -136,3 +136,5 @@ tasks.withType(JavaCompile).configureEach { options.release = 21; options.encodi
 java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
 test { useJUnitPlatform() }
 jar { from(new File(repo,'LICENSE')) }
+
+apply from: new File(repo, 'api/sources.gradle')

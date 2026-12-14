@@ -244,7 +244,7 @@ public class SubtitleCommand {
             buf.writeInt(areas.size());
 
             for (AreaData area : areas) {
-                buf.writeString(JsonHelper.toJsonSingle(area));
+                buf.writeString(areahint.api.internal.Extensions.outbound(JsonHelper.toJsonSingle(area)));
             }
 
             NetworkCompat.get().sendToPlayer(player, Channel.S2C_SUBTITLE_RESPONSE, buf);
@@ -266,7 +266,7 @@ public class SubtitleCommand {
         }
     }
 
-    private static String normalizeSubtitle(String subtitle) {
+    public static String normalizeSubtitle(String subtitle) {
         if (subtitle == null) {
             return null;
         }

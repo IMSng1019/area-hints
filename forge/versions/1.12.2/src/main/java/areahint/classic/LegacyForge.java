@@ -7,6 +7,8 @@ import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppedEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
+import net.minecraftforge.fml.common.gameevent.PlayerEvent.PlayerLoggedInEvent;
+import net.minecraftforge.fml.common.gameevent.PlayerEvent.PlayerRespawnEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.common.MinecraftForge;
@@ -78,7 +80,20 @@ public final class LegacyForge {
 
     @SubscribeEvent
     public void serverTick(TickEvent.ServerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END) ClassicIntegrations.tick();
+        if (event.phase == TickEvent.Phase.END) {
+            ClassicIntegrations.tick();
+            state.api.tick();
+        }
+    }
+
+    @SubscribeEvent
+    public void login(PlayerLoggedInEvent event) {
+        if (event.player instanceof EntityPlayerMP) state.api.join(event.player.getUniqueID(),(EntityPlayerMP)event.player,false);
+    }
+
+    @SubscribeEvent
+    public void respawn(PlayerRespawnEvent event) {
+        if (event.player instanceof EntityPlayerMP) state.api.join(event.player.getUniqueID(),(EntityPlayerMP)event.player,true);
     }
 
     static String dimension(World world) {

@@ -709,6 +709,7 @@ public class ShrinkGeometryCalculator {
         shrunkArea.setGamemode(originalArea.getGamemode());
         // 收缩预览完整继承原域名类型。
         shrunkArea.setType(originalArea.getExplicitType());
+        shrunkArea.setExtensions(originalArea.getExtensions());
         
         return shrunkArea;
     }

@@ -430,6 +430,7 @@ public class AreashintClient implements ClientModInitializer {
 				}
 
 				LOGGER.info("检测到断开连接,清理世界文件夹管理器状态");
+				areahint.integration.ClientAreaApi.stop();
 				areahint.world.ClientWorldFolderManager.resetState();
 				areahint.approval.ApprovalClientManager.reset();
 
@@ -524,6 +525,7 @@ public class AreashintClient implements ClientModInitializer {
 				clearPendingFirstName();
 			}
 
+			areahint.integration.ClientAreaApi.tick(connection, dimension.toString());
 			// 首次命名以当前连接收到的维度名单为准，兼容晚于进服首帧的握手。
 			if (dimensionNamesConnection != null && dimensionNamesConnection == connection
 					&& (dimensionNamesUpdated || dimensionChanged || justEnteredWorld || serverChanged)) {
@@ -630,6 +632,7 @@ public class AreashintClient implements ClientModInitializer {
 	// 数据包、配置或世界信息替换索引时，丢弃仍基于旧索引计算的异步结果。
 	public static void reloadAreaIndex(String fileName) {
 		asyncAreaDetector.reset();
+		areahint.integration.ClientAreaApi.invalidate();
 		areaDetector.loadAreaData(fileName);
 	}
 

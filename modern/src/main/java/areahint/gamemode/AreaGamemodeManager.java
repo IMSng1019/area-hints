@@ -57,11 +57,15 @@ public final class AreaGamemodeManager {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> refreshPlayer(handler.player));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID id = handler.player.getUUID();
+            areahint.api.internal.ApiRuntime.SERVER.disconnect(id);
             PLAYERS.remove(id);
             PENDING.remove(id);
             SUBSCRIBERS.remove(id);
         });
-        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> refreshPlayer(newPlayer));
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+            areahint.api.internal.ApiRuntime.SERVER.respawn(newPlayer.getUUID());
+            refreshPlayer(newPlayer);
+        });
         ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register(
             (player, origin, destination) -> refreshPlayer(player));
         ServerTickEvents.END_SERVER_TICK.register(AreaGamemodeManager::tick);

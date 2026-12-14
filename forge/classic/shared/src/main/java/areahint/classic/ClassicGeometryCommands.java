@@ -183,6 +183,14 @@ final class ClassicGeometryCommands {
         for (int i=(int)Math.ceil(start.along); i<=Math.floor(end.along); i++)
             if (ClassicEditor.hit(record,coord(s.points.get(i),"x"),coord(s.points.get(i),"z"))) append(second,s.points.get(i));
         JsonObject[] result = {ClassicAreas.copy(record).getAsJsonObject(),ClassicAreas.copy(record).getAsJsonObject()};
+        // 分割新建两个域名，只允许声明了可继承的字段进入新记录。
+        for (JsonObject part : result) {
+            JsonElement old = part.remove("extensions");
+            if (old != null && old.isJsonObject()) {
+                JsonObject inherited = areahint.api.internal.Extensions.split(old.getAsJsonObject());
+                if (inherited != null && !inherited.entrySet().isEmpty()) part.add("extensions", inherited);
+            }
+        }
         for (int i=0; i<2; i++) {
             for (Map.Entry<String,JsonElement> entry : s.parts[i].entrySet()) result[i].add(entry.getKey(),entry.getValue());
             setVertices(result[i],i==0 ? first : second);

@@ -90,6 +90,7 @@ public class AddHintServerNetworking {
             updatedArea.setGamemode(existingArea.getGamemode());
             // 普通顶点编辑只能继承服务端类型，不能借上传 JSON 绕过城市化审批。
             updatedArea.setType(existingArea.getExplicitType());
+            updatedArea.setExtensions(existingArea.getExtensions());
 
             boolean found = false;
             for (int i = 0; i < areas.size(); i++) {

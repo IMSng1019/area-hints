@@ -206,3 +206,5 @@ publishing {
         }
     }
 }
+
+apply from: new File(rootProject.projectDir, 'api/sources.gradle')

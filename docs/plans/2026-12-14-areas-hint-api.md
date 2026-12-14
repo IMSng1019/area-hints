@@ -2,15 +2,16 @@
 
 基于仓库 `4.9.0`。以下是拟议的 Java 接口，尚未发布。首版面向与 Areas Hint 运行在同一游戏进程的第三方模组。
 
-## 从三个联动场景确定首版范围
+## 首版联动场景
 
 | 联动 | 调用方需要知道什么 | 建议入口 |
 | --- | --- | --- |
 | 任务模组 | 玩家刚进入王都，还是从王都内的王宫走到码头？ | 服务端订阅 `onPlayerChange`，检查本次新进入的域名 |
 | 传送点、商店 | 指定坐标属于哪个域名？它的上级有哪些？ | 服务端按坐标或在线玩家 UUID 查询完整路径 |
 | 地图、HUD、背景音乐 | 当前该显示什么名字？边界或颜色更新了吗？ | 客户端读取当前域名、订阅本地变化，地图按快照版本刷新 |
+| 自定义玩法 | 音乐模组怎样为王宫设置曲目，任务模组怎样独立维护入场条件？ | 注册各自的扩展字段，在指定域名上增、查、改、删 |
 
-**建议先发布只读查询和事件。** 这三类联动都能在不改存档、不新增网络协议的前提下工作。编辑域名还需要处理发起人身份、审批和并发冲突，单独设计为第二阶段。HTTP、脚本绑定和插件桥接可作为后续独立适配器。
+**建议首版提供查询、事件和自定义字段。** 普通域名的内置字段保持只读，联动模组可以独立维护自己的扩展字段。内置字段的编辑需要处理玩家身份、权限和审批，放到第二阶段。HTTP、脚本绑定和插件桥接可作为后续独立适配器。
 
 ## 接入示例
 
@@ -39,6 +40,11 @@ static Subscription watchCapital(Consumer<UUID> onArrival) {
 // 客户端显示“皇城”。没有命中普通域名时显示维度域名，等待同步时暂不绘制。
 static Optional<String> hudLabel() {
     return AreasHintApi.client().current().value().map(AreaLocation::displayName);
+}
+
+// 音乐模组初始化时登记一次曲目字段，保存返回的句柄供后续读写。
+static AreaField<String> registerTrack(FieldRegistry music) {
+    return music.register("track", String.class, FieldVisibility.SYNCED);
 }
 ```
 
@@ -111,6 +117,25 @@ public enum ChangeCause {
 }
 
 public enum DataSource { SERVER, SYNCED, PERSONAL }
+
+public interface FieldRegistry {
+    default <T> AreaField<T> register(String key, Class<T> type) {
+        return register(key, type, FieldVisibility.SERVER_ONLY);
+    }
+    <T> AreaField<T> register(String key, Class<T> type, FieldVisibility visibility);
+}
+
+public interface AreaField<T> {
+    Optional<T> get(AreaView area);
+    FieldWriteStatus set(AreaView area, T value);
+    FieldWriteStatus remove(AreaView area);
+}
+
+public enum FieldVisibility { SERVER_ONLY, SYNCED }
+
+public enum FieldWriteStatus {
+    CREATED, UPDATED, REMOVED, UNCHANGED, CONFLICT, DENIED, INVALID, IO_ERROR
+}
 ```
 
 ### 查询结果与身份
@@ -132,6 +157,50 @@ public enum DataSource { SERVER, SYNCED, PERSONAL }
 | `AreaLocation` 显示 | `displayName()` 取最深命中项的显示名或维度域名。标题样式、动画、隐藏上级标题等客户端设置不改变路径和事件 |
 
 可选文本用 `Optional<String>`，可选高度用 `OptionalDouble`。对象和嵌套列表均不可修改，禁止直接返回内部 `AreaData`、可变顶点、Gson 对象或世界目录。地图批量查询时只取一次 `snapshot`，在同一版本上反复调用 `locate`。
+
+## 自定义域名字段
+
+以“王宫”的域名 JSON 片段为例。音乐和任务模组可以使用相同的字段名 `enabled`，也可以独立删除自己的字段。
+
+```json
+{
+  "name": "王宫",
+  "level": 2,
+  "base-name": "王都",
+  "extensions": {
+    "palace_music": { "enabled": true, "track": "palace_music:royal_hall" },
+    "city_quests": { "enabled": true, "required_rank": 3 }
+  }
+}
+```
+
+### 注册与读写
+
+1. **登记定义。** 模组在初始化时通过 `AreasHintApi.fields(owner)` 获取自己的 `FieldRegistry`。`owner` 由加载器适配层依据注册方身份提供，一个命名空间对应一个模组。重复登记相同定义返回原句柄，类型或可见性冲突时报错。登记本身不改任何域名文件。
+2. **读写单个域名。** `track` 是上例登记的 `AreaField<String>`，表中每一行的 `palace` 均指服务端新查询到的王宫。操作仅影响这个域名的 `extensions.palace_music.track`，其他共享联合域名的区域保持原样。
+
+| 操作 | 调用 | 结果 |
+| --- | --- | --- |
+| 新增 | `track.set(palace, "palace_music:royal_hall")` | 字段不存在时返回 `CREATED` |
+| 读取 | `track.get(palace)` | 返回该快照上的值，缺省时为 `Optional.empty()` |
+| 修改 | `track.set(palace, "palace_music:evening")` | 已有值改变时返回 `UPDATED` |
+| 删除 | `track.remove(palace)` | 返回 `REMOVED`，保留 `enabled` 和任务模组的全部数据 |
+
+3. **明确删除范围。** 删除只移除指定域名上的值。最后一个字段被删后清理空的模组对象，最后一个模组对象被删后省略 `extensions`。写入相同值或重复删除返回 `UNCHANGED`。`false`、`0` 和空字符串都是有效值，禁止用 `null` 表示删除。卸载模组不会清除存档数据。
+4. **限制可写内容。** 首版接受 `String`、`Boolean`、`Integer`、`Long` 和有限的 `Double`，按字段类型及大小校验。键名只表示单个字段，不解析为 JSON 路径。新增字段无需修改 Areas Hint 源码。内置的 `name`、`vertices`、`level`、`signature` 等字段以及其他模组的命名空间无法通过这个接口改写。命名空间防止联动误写，同进程模组仍需相互信任。
+
+### 持久化与同步
+
+- **写入以服务端为准。** 服务端主线程只接受本会话的正式 `AreaView`，核对所属维度、唯一真实名称和快照版本。过期、重名或目标消失时返回 `CONFLICT`，调用方重新查询后决定是否重试。每次写入成功后都应获取新视图。联动模组负责验证玩家发起的业务请求，客户端没有直接写入通道。
+- **保留其他数据。** 在最新正式记录上只合并目标字段，原子保存成功后更新快照并通知 `onSnapshotChanged`，不触发玩家进出事件。保存失败返回 `IO_ERROR`，旧值继续生效。拒绝越权写入返回 `DENIED`，非法值返回 `INVALID`。旧审批、可视化编辑和客户端提交的整条记录均不能覆盖其间新写入的扩展字段。
+- **默认仅服务端可见。** 仅已注册、类型合法且声明为 `SYNCED` 的字段可下发，如曲目 ID。任务条件、未注册字段和类型不匹配的旧值留在服务端。客户端只读。同步按各端可见的内容计算版本，服务端私有字段更新无需向客户端广播。高频计数、逐玩家进度和密钥不适合写入域名文件。
+- **跟随真实域名。** 改名、改色、调整边界保留扩展字段。删除域名同时删除其字段，重建同名域名从空数据开始。分割产生多个新域名时，建议默认不复制奖励等配置，允许字段所有者显式声明可复制。旧文件不含 `extensions` 仍可读取。
+
+### 现有代码需要配合的地方
+
+[FileManager](../../src/main/java/areahint/file/FileManager.java) 会将域名列表读入 `AreaData` 再写出，[JsonHelper](../../src/main/java/areahint/file/JsonHelper.java) 和 [AreaDataConverter](../../src/main/java/areahint/util/AreaDataConverter.java) 还有显式字段转换。各路径都必须保留完整 `extensions`，包括暂时卸载的模组和未知类型的原始数据。不能依赖已注册字段列表重建存档。
+
+[ServerNetworking](../../src/main/java/areahint/network/ServerNetworking.java) 目前会发送文件原文。实现前要统一过滤普通同步、分片、审批预览及编辑响应中的扩展数据，并在 `modern/src/` 和经典 Forge 对应路径执行相同规则。集成服要区分服务端原始记录与客户端可见视图，即使双方共用同一个文件。降级到没有扩展字段支持的旧模组可能丢字段或发送原文，降级前需备份并移出私有数据。
 
 ## 玩家进出事件
 
@@ -174,7 +243,7 @@ public enum DataSource { SERVER, SYNCED, PERSONAL }
 
 开发者使用单独的 `area-hints-api` JAR 作为 `compileOnly` 依赖。运行时由模组本体携带同一份 API，联动模组不要重复打包。可选联动先检查模组 ID（Fabric 为 `areas-hint`，Forge 和 NeoForge 为 `areas_hint`）和支持 v1 的最低模组版本，再加载联动类。API 单独版本化，v1 保留已发布方法签名与含义，破坏兼容的改动进入新包。
 
-## 第二阶段的编辑接口
+## 第二阶段的内置字段编辑接口
 
 建议先开放 `submit(EditContext actor, AreaEdit edit)`，支持改色和设置副字幕。`EditContext` 由服务端适配层从真实操作上下文创建。`AreaEdit` 携带会话、维度、真实名称、预期版本和具体操作参数。调用方不能指定权限等级或跳过审批。
 
@@ -185,3 +254,4 @@ public enum DataSource { SERVER, SYNCED, PERSONAL }
 1. 对照 [AreaGamemodeResolverTest](../../src/test/java/areahint/gamemode/AreaGamemodeResolverTest.java) 验证高度上下界、凹多边形、边界点、重叠同距和上级选择。对有效域名，同一位置的 `leaf()` 应和原检测一致。分别保留经典版与主线对异常旧文件的既有规则。
 2. 把上表转为事件测试，追加同名联合域名、标题关闭、静止改边界、重复重载、审批驳回、断线重连、空数据与损坏文件恢复。验证无监听时无新增玩家扫描，历史快照不随新数据变化。
 3. 用同一个示例联动模组的公共代码验证三种加载器，覆盖 Java 8 经典版、1.20.4 基线、1.21.x 和 26.x，核对全部构建节点的公开签名。验证专服不加载客户端类、单人两端事件隔离、可选依赖缺失时联动模组仍可启动。
+4. 让两个模组分别增改同名字段，删除其中一个值，验证另一个值不变。覆盖卸载后改色、重启重装、旧审批提交、改名、分割、同名重建和写入失败。分别检查普通包、分片、审批响应和集成服客户端视图，确保未公开字段不会下发。

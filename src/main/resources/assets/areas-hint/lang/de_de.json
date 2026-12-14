@@ -1,4 +1,10 @@
 {
+  "api.fields.title": "Eigene Gebietsfelder",
+  "api.fields.prompt": "Editor auswählen",
+  "api.fields.no_area": "Kein Gebiet am Standort oder Gebietsdaten werden noch geladen.",
+  "api.fields.empty": "Keine Mod hat einen Feldeditor registriert.",
+  "api.fields.stale": "Das Gebiet hat sich geändert. Öffne den Editor erneut.",
+  "api.fields.error": "Feldeditor konnte nicht geöffnet werden. Siehe Protokoll.",
   "approval.ui.reviewer": "Prüfer: %s",
   "approval.ui.review_type": "Prüfungstyp: %s",
   "urban.error.no_eligible_areas": "Keine geeigneten Domänen in dieser Dimension. Spieler können rural-Domänen wählen, deren signature „{0}“ ist oder deren Liste signatures diesen Namen enthält. Operatoren benötigen mindestens Berechtigungsstufe 2.",

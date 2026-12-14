@@ -1,4 +1,10 @@
 {
+  "api.fields.title": "域名擴充欄位",
+  "api.fields.prompt": "選擇編輯器",
+  "api.fields.no_area": "目前未進入一般域名，或域名資料尚未就緒。",
+  "api.fields.empty": "沒有模組註冊欄位編輯器。",
+  "api.fields.stale": "域名已變更，請重新開啟編輯器。",
+  "api.fields.error": "無法開啟欄位編輯器，請查看記錄。",
   "approval.ui.reviewer": "審批玩家：%s",
   "approval.ui.review_type": "審批類型：%s",
   "urban.error.no_eligible_areas": "目前維度沒有可申請都市化的域名：一般玩家只能選擇 signature 為「{0}」或 signatures 包含該名字的 rural 域名；管理員需要至少 2 級權限。",

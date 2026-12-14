@@ -66,7 +66,7 @@ public final class VizEditServerService {
         response.addProperty("dimensionalName", DimensionalNameManager.getDimensionalName(dimension));
         response.addProperty("canCreate", canCreate(player));
         // 会话基线保留服务端原文，只有发给编辑器的副本参与字段过滤。
-        response.add("areas", areahint.api.internal.Extensions.outbound(current));
+        response.add("areas", areahint.api.internal.Extensions.forEditor(current));
         response.add("descriptions", session.descriptions.deepCopy());
         AreaData creation = new AreaData();
         creation.setName("");
@@ -160,6 +160,7 @@ public final class VizEditServerService {
     public static VizEditChangeService.Prepared validateApproval(ApprovalRequest request, JsonArray current) throws IOException {
         VizEditMetadata metadata = request.vizEdit;
         if (metadata == null || metadata.dependencies == null || metadata.fields == null) throw VizEditChangeService.error("invalid");
+        alignServerFields(request, current);
         // 旧申请没有描述快照，批准时沿用原语义；重新编辑或重提后才启用描述迁移。
         VizEditChangeService.DescriptionContext descriptions = metadata.descriptionDependencies == null && !metadata.fields.has("description")
             ? null : new VizEditChangeService.DescriptionContext(descriptionFolder(request.dimensionId),
@@ -175,8 +176,33 @@ public final class VizEditServerService {
         return prepared;
     }
 
+    // 仅修补编辑器无权修改的服务端字段，依赖中的签名、边界等仍由 prepare 逐项比对。
+    static void alignServerFields(ApprovalRequest request, JsonArray current) {
+        var metadata = request.vizEdit;
+        if ("create".equals(metadata.operation)) return;
+        Map<String, JsonObject> records = VizEditChangeService.index(current);
+        var change = request.changes.get(0);
+        for (JsonArray rows : List.of(metadata.dependencies, change.before.getAsJsonArray(), change.after.getAsJsonArray())) {
+            for (JsonElement item : rows) {
+                JsonObject submitted = item.getAsJsonObject();
+                String name = submitted.get("name").getAsString();
+                if (rows == change.after && Objects.equals(metadata.resultName, name)) name = metadata.targetName;
+                JsonObject live = records.get(name);
+                if (live == null) throw VizEditChangeService.error("conflict");
+                JsonElement id = submitted.get("id");
+                if (id != null && !id.isJsonNull() && !id.equals(live.get("id"))) throw VizEditChangeService.error("conflict");
+                if (live.has("id")) submitted.add("id", live.get("id"));
+                // 删除申请必须明确确认后续新增的数据，普通编辑则保留当前扩展字段。
+                if ("delete".equals(metadata.operation)) continue;
+                if (live.has("extensions")) submitted.add("extensions", live.get("extensions").deepCopy());
+                else submitted.remove("extensions");
+            }
+        }
+    }
+
     // 旧审批界面的重新申请也需重取描述基线并重新核验修改权限。
     public static VizEditChangeService.Prepared prepareResubmission(ServerPlayer player, ApprovalRequest request, JsonArray current) throws IOException {
+        alignServerFields(request, current);
         JsonObject descriptions = readDescriptions(request.dimensionId);
         return VizEditChangeService.prepare(current, current, request.vizEdit.operation, request.vizEdit.targetName,
             request.vizEdit.fields, request.dimensionId, DimensionalNameManager.getDimensionalName(request.dimensionId),
@@ -195,7 +221,7 @@ public final class VizEditServerService {
 
     private static void validateDocumentSize(VizEditChangeService.Prepared prepared) {
         // 按真正落盘的缩进格式计数，避免提交紧凑 JSON 能通过而正式文件超出客户端分片上限。
-        if (ApprovalManager.GSON.toJson(prepared.document()).length() > areahint.network.AreaDataChunkNetworking.MAX_LENGTH) {
+        if (!ApprovalManager.fitsSync(prepared.document())) {
             throw VizEditChangeService.error("size");
         }
     }
@@ -210,7 +236,7 @@ public final class VizEditServerService {
 
     public static List<AreaData> toAreas(JsonArray array) {
         List<AreaData> areas = new ArrayList<>();
-        array.forEach(item -> areas.add(GSON.fromJson(item, AreaData.class)));
+        array.forEach(item -> areas.add(areahint.file.JsonHelper.fromJsonSingle(item.getAsJsonObject())));
         return areas;
     }
 

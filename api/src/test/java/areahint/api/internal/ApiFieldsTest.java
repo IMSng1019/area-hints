@@ -14,7 +14,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static areahint.api.v1.FieldWriteStatus.*;
@@ -139,5 +142,167 @@ class ApiFieldsTest {
         assertEquals(CONFLICT, price.set(baseline, 500L));
         assertEquals(external, persisted());
         assertTrue(saved.isEmpty());
+    }
+
+    @Test void transactionsRejectForeignAndInvalidValuesBeforeTouchingDisk() throws IOException {
+        AreaField<String> title = music.register("mix", String.class, FieldVisibility.SYNCED);
+        AreaField<UUID> composer = music.register("composer", UUID.class);
+        AreaField<Integer> foreign = quest.register("score", Integer.class);
+        open(SOURCE);
+        AreaView before = area();
+        String initial = persisted();
+        assertEquals(DENIED, music.transaction(before).set(title, "首曲").remove(foreign).commit());
+        assertEquals(INVALID, music.transaction(before).set(title, "首曲").set(composer, null).commit());
+        assertTrue(saved.isEmpty());
+        assertEquals(initial, persisted());
+
+        UUID id = UUID.randomUUID();
+        FieldTransaction both = music.transaction(before).set(title, "首曲").set(composer, id).set(title, "尾声");
+        List<AreaSnapshot> snapshots = new ArrayList<>();
+        try (Subscription ignored = AreasHintApi.server().onSnapshotChanged(snapshots::add)) {
+            both.commit();
+        }
+        assertEquals(1, snapshots.size());
+        AreaView changed = snapshots.get(0).findByName("王宫").get(0);
+        assertEquals("尾声", title.get(changed).get());
+        assertEquals(id, composer.get(changed).get());
+        assertEquals(Collections.singletonList(true), saved);
+        assertThrows(IllegalStateException.class, both::commit);
+        assertEquals(CONFLICT, music.transaction(before).remove(title).remove(composer).commit());
+        assertEquals(UNCHANGED, music.transaction(area()).set(title, "尾声").set(composer, id).commit());
+        assertFalse(Extensions.outbound(persisted()).contains(id.toString()));
+        assertEquals("尾声", title.get(area()).get());
+        assertEquals(id, composer.get(area()).get());
+        music.transaction(area()).remove(title).remove(composer).commit();
+        assertFalse(row(persisted()).has("extensions"));
+        assertEquals(Arrays.asList(true, true), saved);
+    }
+
+    @Test void typedListsAndNestedJsonAreImmutableAndPreserveExactNumbers() throws IOException {
+        AreaField<List<UUID>> players = quest.registerList("players", UUID.class);
+        AreaField<Map<String, Object>> rules = quest.registerJson("rules", FieldVisibility.SYNCED, true, false);
+        assertThrows(IllegalStateException.class, () -> quest.registerList("players", String.class));
+        assertThrows(IllegalArgumentException.class, () -> quest.registerList("bad", List.class));
+        open(SOURCE);
+        UUID id = UUID.randomUUID();
+        List<UUID> input = new ArrayList<>(Collections.singletonList(id));
+        List<Object> values = new ArrayList<>(Arrays.asList(null, "曲目", 9007199254740993L, false));
+        Map<String, Object> object = new LinkedHashMap<>();
+        object.put("steps", values);
+        object.put("flags", Collections.singletonMap("extensions", "保留同名键"));
+        FieldTransaction batch = quest.transaction(area()).set(players, input).set(rules, object);
+        input.clear();
+        values.clear();
+        object.clear();
+        batch.commit();
+        String json = persisted();
+        open(json);
+        assertEquals(Collections.singletonList(id), players.get(area()).get());
+        assertThrows(UnsupportedOperationException.class, () -> players.get(area()).get().clear());
+        Map<String, Object> decoded = rules.get(area()).get();
+        assertThrows(UnsupportedOperationException.class, decoded::clear);
+        assertThrows(UnsupportedOperationException.class, () -> ((List<?>) decoded.get("steps")).clear());
+        assertEquals(Arrays.asList(null, "曲目", new BigDecimal("9007199254740993"), false), decoded.get("steps"));
+        assertTrue(Extensions.outbound(json).contains("保留同名键"));
+        assertFalse(Extensions.outbound(json).contains(id.toString()));
+        assertFalse(Extensions.forEditor(row(json)).getAsJsonObject().has("extensions"));
+        JsonObject source = row(json).getAsJsonObject("extensions");
+        Extensions.split(source).getAsJsonObject("api_test_quest").getAsJsonObject("rules").remove("steps");
+        assertTrue(source.getAsJsonObject("api_test_quest").getAsJsonObject("rules").has("steps"));
+        assertEquals(INVALID, players.set(area(), Arrays.asList(id, null)));
+        open(json.replace(id.toString(), "1-1-1-1-1"));
+        assertFalse(players.get(area()).isPresent());
+    }
+
+    @Test void structuredValuesRejectCyclesExcessiveDepthOversizedPayloadsAndMalformedText() throws IOException {
+        AreaField<Map<String, Object>> field = quest.registerJson("limits");
+        AreaField<String> label = quest.register("limits_label", String.class);
+        open(SOURCE);
+        Map<String, Object> cyclic = new LinkedHashMap<>();
+        cyclic.put("self", cyclic);
+        assertEquals(INVALID, field.set(area(), cyclic));
+        Map<String, Object> nested = Collections.emptyMap();
+        for (int i = 0; i < 16; i++) nested = Collections.singletonMap("next", nested);
+        assertEquals(INVALID, field.set(area(), nested));
+        assertEquals(INVALID, field.set(area(), Collections.singletonMap("many", Collections.nCopies(4096, true))));
+        assertEquals(INVALID, field.set(area(), Collections.singletonMap("bad", Double.NaN)));
+        assertEquals(INVALID, field.set(area(), Collections.singletonMap("bad", new Object())));
+        String escaped = String.join("", Collections.nCopies(12000, "\u0001"));
+        assertEquals(INVALID, field.set(area(), Collections.singletonMap("escaped", escaped)));
+        assertEquals(INVALID, label.set(area(), String.join("", Collections.nCopies(6000, "域"))));
+        assertEquals(INVALID, label.set(area(), "\uD83D"));
+        assertTrue(saved.isEmpty());
+        assertEquals(CREATED, label.set(area(), "🎵"));
+    }
+
+    @Test void codecErrorsAreIsolatedAndNeverPersistBrokenValues() throws IOException {
+        FieldCodec<StringBuilder> codec = new FieldCodec<StringBuilder>() {
+            public Object encode(StringBuilder title) {
+                if (title.length() == 0) throw new IllegalArgumentException();
+                return Collections.singletonMap("title", title.toString());
+            }
+            public StringBuilder decode(Object json) {
+                String text = (String) ((Map<?, ?>) json).get("title");
+                if ("无效".equals(text)) throw new IllegalStateException();
+                return new StringBuilder(text);
+            }
+        };
+        AreaField<StringBuilder> field = music.registerCodec("custom", StringBuilder.class, codec, FieldVisibility.SYNCED);
+        assertSame(field, music.registerCodec("custom", StringBuilder.class, codec, FieldVisibility.SYNCED));
+        open(SOURCE);
+        assertEquals(INVALID, field.set(area(), new StringBuilder()));
+        assertEquals(INVALID, field.set(area(), new StringBuilder("无效")));
+        assertEquals(CREATED, field.set(area(), new StringBuilder("国王")));
+        field.get(area()).get().append("城堡");
+        assertEquals("国王", field.get(area()).get().toString());
+        String malformed = persisted().replace("国王", "无效");
+        open(malformed);
+        assertFalse(field.get(area()).isPresent());
+        assertFalse(Extensions.outbound(malformed).contains("custom"));
+        assertEquals(malformed, persisted());
+    }
+
+    @Test void inheritanceIsOptInAndUsesOnlyTheSuppliedSnapshot() throws IOException {
+        AreaField<Integer> amount = quest.register("reward", Integer.class, FieldVisibility.SERVER_ONLY, false, true);
+        AreaField<String> local = quest.register("reward_label", String.class);
+        String child = row(SOURCE).toString().replace("王宫", "内殿").replace("\"level\":1", "\"level\":2")
+            .replace("\"base-name\":null", "\"base-name\":\"王宫\"");
+        open("[" + row(SOURCE) + "," + child + "]");
+        quest.transaction(area()).set(amount, 5).set(local, "宝石").commit();
+        AreaView old = child();
+        assertFalse(amount.get(old).isPresent());
+        assertFalse(local.getInherited(old).isPresent());
+        assertEquals(Integer.valueOf(5), amount.getInherited(old).get());
+        amount.set(child(), 0);
+        assertEquals(Integer.valueOf(0), amount.getInherited(child()).get());
+        amount.remove(child());
+        amount.set(area(), 10);
+        assertEquals(Integer.valueOf(10), amount.getInherited(child()).get());
+        assertEquals(Integer.valueOf(5), amount.getInherited(old).get());
+    }
+
+    private static AreaView child() {
+        return AreasHintApi.server().snapshot(DIM).value().get().findByName("内殿").get(0);
+    }
+
+    @Test void editorBindingsAreScopedAndRemovedIndependentlyOfFieldData() {
+        AreaField<Boolean> enabled = music.register("editor", Boolean.class, FieldVisibility.SYNCED);
+        FieldEditor editor = new FieldEditor() {
+            public String label() { return "曲目选择"; }
+            public void open(AreaView area) { throw new AssertionError(); }
+        };
+        assertEquals("api_test_music", enabled.owner());
+        assertTrue(music.fields().contains(enabled));
+        assertFalse(quest.fields().contains(enabled));
+        assertThrows(UnsupportedOperationException.class, () -> music.fields().clear());
+        assertThrows(IllegalArgumentException.class, () -> quest.registerEditor(enabled, editor));
+        Subscription closed = music.registerEditor(enabled, editor);
+        closed.close();
+        try (Subscription ignored = music.registerEditor(enabled, editor)) {
+            closed.close();
+            assertTrue(Extensions.editors().contains(editor));
+            assertThrows(IllegalStateException.class, () -> music.registerEditor(enabled, editor));
+        }
+        assertFalse(Extensions.editors().contains(editor));
     }
 }

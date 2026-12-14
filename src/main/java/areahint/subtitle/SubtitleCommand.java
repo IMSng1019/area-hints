@@ -245,7 +245,7 @@ public class SubtitleCommand {
             buf.writeInt(areas.size());
 
             for (AreaData area : areas) {
-                buf.writeString(areahint.api.internal.Extensions.outbound(JsonHelper.toJsonSingle(area)));
+                buf.writeString(JsonHelper.toEditJson(area));
             }
 
             NetworkCompat.get().sendToPlayer(player, Channel.S2C_SUBTITLE_RESPONSE, buf);

@@ -85,7 +85,7 @@ class ExtensionPersistenceTest {
         change.kind = "areas";
         change.after = ApprovalManager.canonicalAreas(list(area()));
         request.changes.add(change);
-        JsonArray incoming = Extensions.outbound(change.after).getAsJsonArray();
+        JsonArray incoming = Extensions.forEditor(change.after).getAsJsonArray();
         ApprovalManager.applyDraft(null, request, incoming);
         assertEquals(area().get("extensions"), request.previewAreas.get(0).getExtensions());
         JsonObject forged = new JsonObject();
@@ -93,6 +93,54 @@ class ExtensionPersistenceTest {
         incoming.get(0).getAsJsonObject().add("extensions", forged);
         ApprovalManager.applyDraft(null, request, incoming);
         assertEquals(area().get("extensions"), change.after.getAsJsonArray().get(0).getAsJsonObject().get("extensions"));
+    }
+
+    @Test void vertexEditsOnlyChangeGeometryWhileExpansionAlsoMergesHeight() {
+        AreaData live = JsonHelper.fromJsonSingle(area());
+        live.setLevel(2);
+        live.setBaseName("王城");
+        live.setSignature("建造者");
+        live.setColor("#ABCDEF");
+        live.setSubtitle("联动副字幕");
+        live.setSubtitleColor("#112233");
+        live.setAltitude(new AreaData.AltitudeData(80d, 20d));
+        AreaData draft = JsonHelper.fromJsonSingle("""
+            {"name":"王宫","level":1,"signature":"过期署名","color":"#FFFFFF",
+             "vertices":[[0,0],[1,0],[1,1]],"second-vertices":[[0,0],[1,0],[1,1],[0,1]],
+             "altitude":{"max":120,"min":10},"extensions":{"forged":{"key":true}}}
+            """);
+        live.applyGeometryFrom(draft, false);
+        assertEquals(3, live.getVertices().size());
+        assertEquals(4, live.getSecondVertices().size());
+        assertEquals(80d, live.getAltitude().getMax().doubleValue());
+        live.applyGeometryFrom(draft, true);
+        assertEquals(120d, live.getAltitude().getMax().doubleValue());
+        assertEquals(2, live.getLevel());
+        assertEquals("王城", live.getBaseName());
+        assertEquals("建造者", live.getSignature());
+        assertEquals("#ABCDEF", live.getColor());
+        assertEquals(area().get("extensions"), live.getExtensions());
+        draft.copySubtitleFrom(live);
+        assertEquals("联动副字幕", draft.getSubtitle());
+        assertEquals("#112233", draft.getSubtitleColor());
+    }
+
+    @Test void editPacketsFitEvenWhenTwoValidExtensionStringsExceedTheLegacyLimit() {
+        JsonObject raw = area();
+        JsonObject values = raw.getAsJsonObject("extensions").getAsJsonObject("inactive_music");
+        values.addProperty("first", "a".repeat(16384));
+        values.addProperty("second", "b".repeat(16384));
+        raw.addProperty("subtitle", "欢迎");
+        AreaData stored = JsonHelper.fromJsonSingle(raw);
+        String listPacket = JsonHelper.toEditJson(stored);
+        JsonObject geometryPacket = AreaDataConverter.toEditObject(stored);
+        assertTrue(listPacket.length() < 32767);
+        assertTrue(geometryPacket.toString().length() < 32767);
+        assertFalse(geometryPacket.has("extensions"));
+        assertFalse(JsonParser.parseString(listPacket).getAsJsonObject().has("extensions"));
+        assertEquals("欢迎", JsonHelper.fromJsonSingle(listPacket).getSubtitle());
+        assertEquals(raw.get("extensions"), stored.getExtensions());
+        assertTrue(JsonHelper.toJsonSingle(stored).length() > 32767);
     }
 
     @Test void outgoingPreviewsNeverExposeInactiveFieldsOrChangeTheServerDocument() {

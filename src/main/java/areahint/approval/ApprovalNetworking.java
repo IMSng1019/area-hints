@@ -173,7 +173,7 @@ public final class ApprovalNetworking {
         data.addProperty("urbanApproval", policy.urbanApproval());
         data.addProperty("operator", ApprovalManager.isOperator(player));
         // 同时过滤预览、变更前后记录和可视化编辑的依赖快照。
-        data.add("requests", areahint.api.internal.Extensions.outbound(
+        data.add("requests", areahint.api.internal.Extensions.forEditor(
                 ApprovalManager.GSON.toJsonTree(ApprovalManager.visibleRequests(player))));
         String json = ApprovalManager.GSON.toJson(data);
         String transfer = UUID.randomUUID().toString();

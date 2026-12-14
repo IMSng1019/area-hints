@@ -18,7 +18,7 @@ public class ExpandAreaClientNetworking {
             NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
 
             // 将AreaData转换为JsonObject
-            JsonObject areaJson = AreaDataConverter.toJsonObject(expandedArea);
+            JsonObject areaJson = AreaDataConverter.toEditObject(expandedArea);
 
             // 写入数据
             buf.writeString(areaJson.toString());

@@ -28,7 +28,7 @@ public final class ClassicCompletions {
     public static int level(String command) {
         switch (node(command)) {
             case "serverlanguage": return 4;
-            case "add": case "debug": case "dimensionalityname": case "dimensionalitycolor":
+            case "api": case "add": case "debug": case "dimensionalityname": case "dimensionalitycolor":
             case "adddimensionalitydescription": case "deletedimensionalitydescription":
             case "replaceareagamemode": return 2;
             default: return 0;
@@ -38,7 +38,7 @@ public final class ClassicCompletions {
     public static List<String> suggest(ClassicAreas areas, String dimension, String[] args, Predicate<String> allowed) {
         if (args.length <= 1) {
             Collection<String> commands = new LinkedHashSet<>(ClassicMenu.commands(""));
-            Collections.addAll(commands,"addarea","vizedit","description");
+            Collections.addAll(commands,"api","addarea","vizedit","description");
             commands.removeIf(allowed.negate());
             return matches(commands,args,0);
         }

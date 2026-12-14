@@ -14,6 +14,12 @@ public abstract class AreasHintApi {
         }
     }
 
+    public static String version() { return "1.3.0"; }
+    public static boolean supports(ApiFeature feature) { return feature != null && INSTANCE.available(feature); }
+    public static String diagnostics() { return INSTANCE.report(); }
+    protected abstract boolean available(ApiFeature feature);
+    protected abstract String report();
+
     public static ServerAreas server() { return INSTANCE.serverAccess(); }
     public static ClientAreas client() { return INSTANCE.clientAccess(); }
 

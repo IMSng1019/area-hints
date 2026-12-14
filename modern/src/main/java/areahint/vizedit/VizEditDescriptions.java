@@ -65,7 +65,7 @@ public final class VizEditDescriptions {
         String text = explicit ? VizEditChangeService.multiline(fields.get("description"), 32767) : content(source);
         if (text.isBlank()) text = "";
         if (text.equals(content(target))) return new Result(null, dependencies);
-        AreaData permissionArea = VizEditChangeService.GSON.fromJson(original == null ? proposed : original, AreaData.class);
+        AreaData permissionArea = areahint.file.JsonHelper.fromJsonSingle(original == null ? proposed : original);
         if (explicit && !permissions.allowed(text.isEmpty() ? "deletedescription" : target.isJsonNull() ? "adddescription" : "replacedescription", permissionArea))
             throw VizEditChangeService.error("denied");
         JsonElement after = JsonNull.INSTANCE;

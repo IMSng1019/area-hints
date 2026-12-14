@@ -87,6 +87,48 @@ class VizEditChangeServiceTest {
             () -> change(baseline, list(root, area("B", 2, "A"), area("C", 2, "A")), "update", "A", fields, Set.of()));
     }
 
+    @Test void nameOnlyEditAndApprovalReplayNeverRoundUntouchedBoundary() {
+        JsonObject original = area("A", 1, null);
+        original.addProperty("id", "f6b049aa-d274-4305-b4c6-cd1e8bb51fa8");
+        JsonObject first = original.getAsJsonArray("vertices").get(0).getAsJsonObject();
+        first.addProperty("x", 0.123456789);
+        first.addProperty("tag", "旧界碑");
+        JsonArray baseline = list(original);
+        JsonObject patch = new JsonObject();
+        patch.addProperty("name", "新名");
+        var denied = Set.of("expandarea:A", "shrinkarea:A");
+        var submitted = change(baseline, baseline, "update", "A", patch, denied);
+        var approved = change(submitted.dependencies(), baseline, "update", "A", submitted.fields(), denied);
+        JsonObject expected = original.deepCopy();
+        expected.addProperty("name", "新名");
+        assertEquals(expected, approved.document().get(0));
+        assertEquals(submitted.after(), approved.after());
+    }
+
+    @Test void legacyApprovalAdoptsIdAndLatestExtensionsWithoutChangingOtherAttributes() {
+        JsonObject original = area("A", 1, null);
+        JsonArray baseline = list(original);
+        JsonObject patch = new JsonObject();
+        patch.addProperty("name", "B");
+        var submitted = change(baseline, baseline, "update", "A", patch, Set.of());
+        var request = new areahint.approval.ApprovalRequest();
+        request.vizEdit = VizEditMetadata.from(submitted);
+        var diff = new areahint.approval.ApprovalRequest.Change();
+        diff.before = submitted.before();
+        diff.after = submitted.after();
+        request.changes.add(diff);
+        String id = java.util.UUID.randomUUID().toString();
+        original.addProperty("id", id);
+        original.add("extensions", JsonParser.parseString("{test:{value:4}}"));
+        VizEditServerService.alignServerFields(request, baseline);
+        var replay = change(request.vizEdit.dependencies, baseline, "update", "A", request.vizEdit.fields, Set.of());
+        assertEquals(diff.after, replay.after());
+        assertEquals(id, replay.document().get(0).getAsJsonObject().get("id").getAsString());
+        assertEquals(original.get("extensions"), replay.document().get(0).getAsJsonObject().get("extensions"));
+        original.addProperty("id", java.util.UUID.randomUUID().toString());
+        assertThrows(VizEditChangeService.EditException.class, () -> VizEditServerService.alignServerFields(request, baseline));
+    }
+
     @Test void mixedGeometryRequiresExpandAndShrink() {
         JsonObject root = area("A", 1, null);
         JsonArray baseline = list(root);

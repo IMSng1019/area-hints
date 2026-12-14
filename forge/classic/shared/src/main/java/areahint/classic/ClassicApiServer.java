@@ -3,10 +3,9 @@ package areahint.classic;
 import areahint.api.internal.ApiRuntime;
 import areahint.api.internal.Host;
 import areahint.api.internal.Position;
-import areahint.api.v1.AreaEdit;
-import areahint.api.v1.DataSource;
-import areahint.api.v1.EditResult;
-import areahint.api.v1.EditStatus;
+import areahint.api.v1.*;
+import java.util.Optional;
+import java.nio.charset.StandardCharsets;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -22,9 +21,15 @@ public final class ClassicApiServer<P> implements Host {
     private final Function<P,Position> locate;
     private final Function<P,String> names;
     private final Predicate<P> operators;
+    private final int maxPayload;
     private ClassicAreas areas;
 
     public ClassicApiServer(Function<P,Position> locate, Function<P,String> names, Predicate<P> operators) {
+        this(locate,names,operators,8 * 1024 * 1024);
+    }
+
+    public ClassicApiServer(Function<P,Position> locate, Function<P,String> names, Predicate<P> operators, int maxPayload) {
+        this.maxPayload = maxPayload;
         this.locate = locate;
         this.names = names;
         this.operators = operators;
@@ -51,7 +56,7 @@ public final class ClassicApiServer<P> implements Host {
 
     void publish(String id, String title, ClassicAreas.Dimension dimension) {
         ApiRuntime.SERVER.publish(id,title,dimension == null ? null : dimension.snapshot,
-                dimension == null ? null : dimension.file,true);
+                dimension == null ? null : dimension.file,true,areas.dimensionColor(id),areas.dimensionSignature(id));
     }
 
     public void join(UUID id, P player, boolean respawn) {
@@ -79,6 +84,45 @@ public final class ClassicApiServer<P> implements Host {
 
     @Override public void saved(String dimension, boolean sync) throws IOException {
         areas.fieldSaved(dimension,sync);
+    }
+
+    @Override public boolean fits(String publicJson) {
+        return publicJson.getBytes(StandardCharsets.UTF_8).length <= maxPayload;
+    }
+
+    @Override public EditPermission permission(UUID id, AreaEdit edit) {
+        P player = players.get(id);
+        if (areas == null || player == null) return EditPermission.DENIED;
+        return ClassicCommands.permission(areas,id,names.apply(player),operators.test(player),edit);
+    }
+
+    @Override public Optional<ApprovalInfo> approval(UUID id, String requestId) {
+        P player = players.get(id);
+        if (areas == null || player == null) return Optional.empty();
+        try {
+            return Optional.of(ClassicDocuments.info(areas.documents.visible(requestId,id,false)));
+        } catch (IOException | IllegalArgumentException invalid) {
+            return Optional.empty();
+        }
+    }
+
+    @Override public boolean cancel(UUID id, String requestId) {
+        P player = players.get(id);
+        if (areas == null || player == null) return false;
+        try {
+            return areas.documents.cancel(id,names.apply(player),requestId,areas);
+        } catch (IOException | IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    @Override public Optional<String> description(AreaView area) {
+        if (areas == null) return Optional.empty();
+        try {
+            return Optional.ofNullable(areas.description(area.dimensionId(), area.name(), false));
+        } catch (IOException invalid) {
+            return Optional.empty();
+        }
     }
 
     @Override public EditResult edit(UUID id, AreaEdit edit) {

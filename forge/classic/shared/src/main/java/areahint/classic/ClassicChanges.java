@@ -37,7 +37,7 @@ final class ClassicChanges {
         String target = text(message, "target");
         JsonObject original = target == null ? null : byName.get(target);
         // 客户端持有过滤后的快照，服务端仍从未过滤的原记录复制全部私有字段。
-        if (target != null && (original == null || !areahint.api.internal.Extensions.outbound(original).equals(message.get("before"))))
+        if (target != null && (original == null || !ClassicDocuments.same(areahint.api.internal.Extensions.outbound(original),message.get("before"))))
             throw error("conflict");
         if (message.has("delete") && message.get("delete").getAsBoolean()) {
             if (original == null) throw error("invalid");

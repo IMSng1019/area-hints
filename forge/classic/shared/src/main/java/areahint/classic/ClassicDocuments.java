@@ -1,6 +1,10 @@
 package areahint.classic;
 
 import areahint.approval.JsonDocumentTransaction;
+import areahint.api.internal.AreaIds;
+import areahint.api.internal.Extensions;
+import areahint.api.v1.ApprovalInfo;
+import areahint.api.v1.ApprovalStatus;
 import com.google.gson.*;
 import java.io.IOException;
 import java.io.Reader;
@@ -30,6 +34,28 @@ final class ClassicDocuments {
         } catch (RuntimeException e) {
             throw new IOException("approval.error.storage", e);
         }
+    }
+
+    // 旧版 Gson 的数值 equals 可能退化为 double，不能拿来核验 Long 类型的扩展字段。
+    static boolean same(JsonElement a, JsonElement b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        if (a.isJsonObject() && b.isJsonObject()) {
+            JsonObject left = a.getAsJsonObject(), right = b.getAsJsonObject();
+            if (left.entrySet().size() != right.entrySet().size()) return false;
+            for (Map.Entry<String,JsonElement> e : left.entrySet())
+                if (!same(e.getValue(),right.get(e.getKey()))) return false;
+            return true;
+        }
+        if (a.isJsonArray() && b.isJsonArray()) {
+            JsonArray left = a.getAsJsonArray(), right = b.getAsJsonArray();
+            if (left.size() != right.size()) return false;
+            for (int i=0; i<left.size(); i++) if (!same(left.get(i),right.get(i))) return false;
+            return true;
+        }
+        if (a.isJsonPrimitive() && b.isJsonPrimitive() && a.getAsJsonPrimitive().isNumber() && b.getAsJsonPrimitive().isNumber())
+            return a.getAsBigDecimal().compareTo(b.getAsBigDecimal()) == 0;
+        return a.equals(b);
     }
 
     static void write(Path file, JsonElement document) throws IOException {
@@ -123,9 +149,45 @@ final class ClassicDocuments {
     private static JsonArray differences(Map<String, JsonElement> values, Map<String, JsonElement> other) {
         JsonArray result = new JsonArray();
         for (Map.Entry<String,JsonElement> entry : values.entrySet()) {
-            if (!entry.getValue().equals(other.get(entry.getKey()))) result.add(entry.getValue());
+            if (!same(entry.getValue(),other.get(entry.getKey()))) result.add(entry.getValue());
         }
         return result;
+    }
+
+    // 审批只合并当时提交的内置属性，同名重建通过持久标识识别，历史申请只忽略缺失的标识。
+    private static boolean unchanged(JsonElement original, JsonElement current) {
+        if (current == null) return false;
+        JsonObject old = ClassicAreas.copy(original).getAsJsonObject();
+        JsonObject live = ClassicAreas.copy(current).getAsJsonObject();
+        old.remove("extensions");
+        live.remove("extensions");
+        if (!old.has("id")) live.remove("id");
+        return same(old,live);
+    }
+
+    private static void keepFields(JsonObject request, Map<String,JsonElement> old,
+                                   Map<String,JsonElement> next, Map<String,JsonElement> live) {
+        String operation = ClassicArea.string(request,"operation");
+        String subject = ClassicArea.string(request,"subject");
+        for (Map.Entry<String,JsonElement> entry : next.entrySet()) {
+            JsonObject record = entry.getValue().getAsJsonObject();
+            boolean created = !old.containsKey(entry.getKey());
+            boolean split = "dividearea".equals(operation) && (created || entry.getKey().equals(subject));
+            boolean renamed = created && ("rename".equals(operation) || "vizedit".equals(operation));
+            String source = split || renamed ? subject : entry.getKey();
+            record.remove("extensions");
+            if (!old.containsKey(source)) continue;
+            JsonObject original = live.get(source).getAsJsonObject();
+            if (!split && original.has("id")) record.add("id",original.get("id"));
+            if (split) {
+                if (original.has("extensions") && original.get("extensions").isJsonObject()) {
+                    JsonObject inherited = Extensions.split(original.getAsJsonObject("extensions"));
+                    if (inherited != null && !inherited.entrySet().isEmpty()) record.add("extensions",inherited);
+                }
+            } else if (original.has("extensions")) {
+                record.add("extensions",original.get("extensions"));
+            }
+        }
     }
 
     // 集合按主键合并，同时检查原记录和新增名称，避免并发审批覆盖用户的其他修改。
@@ -133,12 +195,21 @@ final class ClassicDocuments {
         JsonElement before = request.get("before"), after = request.get("after");
         String key = ClassicArea.string(request, "key");
         if (key == null) {
-            if (!before.equals(current)) throw new IOException("approval.error.conflict");
+            if (!same(before,current)) throw new IOException("approval.error.conflict");
+            // 描述申请不能在旧域名已删除、改名或同名重建后写到另一条记录上。
+            if (request.has("previewArea")) {
+                String dim = ClassicWorldCache.geometry(ClassicArea.string(request,"dimension"));
+                JsonObject preview = request.getAsJsonObject("previewArea");
+                JsonElement records = dim == null ? JsonNull.INSTANCE : read(world.resolve(dim+".json"));
+                if (!records.isJsonArray() || !unchanged(preview,ClassicCommands.find(records,"name",ClassicArea.string(preview,"name"))))
+                    throw new IOException("approval.error.conflict");
+            }
             return after;
         }
         Map<String, JsonElement> old = index(before, key), next = index(after, key), live = index(current, key);
         for (String name : old.keySet()) {
-            if (!old.get(name).equals(live.get(name))) throw new IOException("approval.error.conflict");
+            boolean matches = "name".equals(key) ? unchanged(old.get(name),live.get(name)) : same(old.get(name),live.get(name));
+            if (!matches) throw new IOException("approval.error.conflict");
         }
         for (String name : next.keySet()) {
             if (!old.containsKey(name) && live.containsKey(name)) throw new IOException("approval.error.conflict");
@@ -162,10 +233,12 @@ final class ClassicDocuments {
             if (old.size() != 1 || !old.keySet().equals(next.keySet())) throw new IOException("approval.error.invalid");
             fitShrinkRequest(request, current.getAsJsonArray(), true);
         }
+        if ("name".equals(key)) keepFields(request,old,next,live);
         for (String name : old.keySet()) if (!next.containsKey(name)) live.remove(name);
         live.putAll(next);
         JsonArray merged = new JsonArray();
         for (JsonElement value : live.values()) merged.add(value);
+        if ("name".equals(key)) AreaIds.ensure(merged);
         return merged;
     }
 
@@ -254,6 +327,34 @@ final class ClassicDocuments {
         return request;
     }
 
+    static ApprovalInfo info(JsonObject request) {
+        ApprovalStatus status = ApprovalStatus.valueOf(ClassicArea.string(request,"status").toUpperCase(Locale.ROOT));
+        if (status == ApprovalStatus.PENDING && request.has("conflict") && request.get("conflict").getAsBoolean())
+            status = ApprovalStatus.CONFLICT;
+        return new ApprovalInfo(ClassicArea.string(request,"id"),UUID.fromString(ClassicArea.string(request,"owner")),
+                status,
+                ClassicArea.string(request,"operation"));
+    }
+
+    boolean cancel(UUID actor, String player, String id, ClassicAreas areas) throws IOException {
+        // 即使是管理员也只能通过申请人接口撤销自己的未决申请。
+        JsonObject request = visible(id,actor,false);
+        String status = ClassicArea.string(request,"status");
+        if (!"pending".equals(status) && !"returned".equals(status)) return false;
+        request.addProperty("status","cancelled");
+        request.addProperty("revision",request.get("revision").getAsInt()+1);
+        JsonObject entry = new JsonObject();
+        entry.addProperty("author",player);
+        entry.addProperty("result","cancelled");
+        entry.addProperty("time",System.currentTimeMillis());
+        request.getAsJsonArray("history").add(entry);
+        write(requestFile(id),request);
+        JsonObject draft = areas.revisions.get(actor);
+        if (draft != null && id.equals(ClassicArea.string(draft,"id"))) areas.revisions.remove(actor);
+        areas.approvalChanged(request);
+        return true;
+    }
+
     List<JsonObject> list(UUID player, boolean operator) throws IOException {
         List<JsonObject> result = new ArrayList<>();
         if (Files.notExists(requests)) return result;
@@ -286,6 +387,7 @@ final class ClassicDocuments {
             else if ("reject".equals(action)) next = "rejected";
             else throw new IOException("approval.error.invalid");
         }
+        request.remove("conflict");
         JsonObject review = new JsonObject();
         review.addProperty("author", author);
         review.addProperty("result", next);
@@ -297,14 +399,28 @@ final class ClassicDocuments {
         if ("approved".equals(next)) {
             Path target = target(request);
             JsonElement current = read(target);
-            JsonElement document = merge(request, current);
-            areas.validateDocument(target, document);
-            // 提前持久化同意后的状态，崩溃重启时仅补写未完成的一侧。
-            transaction(target,current,document,request.getAsJsonObject("related"),request);
-            areas.refreshDocument(target);
+            try {
+                JsonElement document = merge(request, current);
+                areas.validateDocument(target, document);
+                // 提前持久化同意后的状态，崩溃重启时仅补写未完成的一侧。
+                transaction(target,current,document,request.getAsJsonObject("related"),request);
+            } catch (IOException failed) {
+                // 冲突保留待审版本，不把尚未发生的通过操作写入历史。
+                if ("approval.error.conflict".equals(failed.getMessage())) {
+                    JsonObject pending = visible(id,player,operator);
+                    if (info(pending).status() == ApprovalStatus.PENDING) {
+                        pending.addProperty("conflict",true);
+                        write(requestFile(id),pending);
+                        areas.approvalChanged(pending);
+                    }
+                }
+                throw failed;
+            }
+            areas.refreshDocument(target,ClassicArea.string(request,"operation"),true);
         } else {
             write(requestFile(id), request);
         }
+        areas.approvalChanged(request);
         if (!"resubmit".equals(action)) areas.reviewed(UUID.fromString(ClassicArea.string(request,"owner")),id);
     }
 
@@ -358,7 +474,7 @@ final class ClassicDocuments {
         if (extra != null) changes.add(extra);
         for (JsonElement entry : changes) {
             JsonObject change = entry.getAsJsonObject();
-            if (!read(target(change)).equals(change.get("original"))) throw new IOException("approval.error.conflict");
+            if (!same(read(target(change)),change.get("original"))) throw new IOException("approval.error.conflict");
         }
         // 个人存档和新版共用事务格式，任一版本都可以恢复几何与介绍的一次修改。
         if (personalJournal!=null) {
@@ -382,12 +498,12 @@ final class ClassicDocuments {
         for (JsonElement entry : changes) {
             JsonObject change = entry.getAsJsonObject();
             JsonElement current = read(target(change));
-            if (!current.equals(change.get("original")) && !current.equals(change.get("document")))
+            if (!same(current,change.get("original")) && !same(current,change.get("document")))
                 throw new IOException("approval.error.conflict");
         }
         for (JsonElement entry : changes) {
             JsonObject change = entry.getAsJsonObject();
-            if (!read(target(change)).equals(change.get("document"))) write(target(change),change.get("document"));
+            if (!same(read(target(change)),change.get("document"))) write(target(change),change.get("document"));
         }
         JsonObject request = journal.getAsJsonObject("request");
         if (request!=null) write(requestFile(ClassicArea.string(request,"id")),request);

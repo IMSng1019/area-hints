@@ -1,4 +1,10 @@
 {
+  "api.fields.title": "Champs personnalisés de zone",
+  "api.fields.prompt": "Choisissez un éditeur",
+  "api.fields.no_area": "Vous êtes hors zone ou les données sont en cours de chargement.",
+  "api.fields.empty": "Aucun mod n’a enregistré d’éditeur de champs.",
+  "api.fields.stale": "La zone a changé. Rouvrez l’éditeur.",
+  "api.fields.error": "Impossible d’ouvrir l’éditeur de champs. Consultez le journal.",
   "approval.ui.reviewer": "Joueur chargé de l'examen : %s",
   "approval.ui.review_type": "Type de demande examinée : %s",
   "urban.error.no_eligible_areas": "Aucun domaine admissible dans cette dimension. Les joueurs peuvent choisir les domaines rural dont signature vaut « {0} » ou dont la liste signatures contient ce nom. Les opérateurs doivent avoir un niveau de permission d'au moins 2.",

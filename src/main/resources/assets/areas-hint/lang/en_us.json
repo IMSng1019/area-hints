@@ -1,4 +1,10 @@
 {
+  "api.fields.title": "Custom area fields",
+  "api.fields.prompt": "Choose an editor",
+  "api.fields.no_area": "No area here, or area data is still loading.",
+  "api.fields.empty": "No mod has registered a field editor.",
+  "api.fields.stale": "The area changed. Open the editor again.",
+  "api.fields.error": "Could not open the field editor. Check the log.",
   "approval.ui.reviewer": "Reviewer: %s",
   "approval.ui.review_type": "Review type: %s",
   "urban.error.no_eligible_areas": "No eligible domains in this dimension. Players can select rural domains whose signature is \"{0}\" or whose signatures list contains that name. Operators need permission level 2 or higher.",

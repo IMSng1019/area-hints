@@ -64,11 +64,17 @@ public class ServerNetworking {
      * @param dimensionName 维度名称（overworld、the_nether、the_end）
      */
     public static void sendAreaDataToClient(ServerPlayerEntity player, String dimensionName) {
+        String fileContent = readPublicAreaData(dimensionName);
+        if (fileContent != null) sendPublicAreaData(player, dimensionName, fileContent);
+    }
+
+    // 同一轮广播只读盘并过滤一次，避免复杂扩展字段按在线玩家数重复解码。
+    private static String readPublicAreaData(String dimensionName) {
         try {
             String fileName = Packets.getFileNameForDimension(dimensionName);
             if (fileName == null) {
                 Areashint.LOGGER.warn(ServerI18nManager.translate("message.message.dimension.name") + dimensionName);
-                return;
+                return null;
             }
             
             // 使用世界文件夹管理器获取文件路径
@@ -83,12 +89,20 @@ public class ServerNetworking {
                     Areashint.LOGGER.info(ServerI18nManager.translate("message.message.general_117") + filePath);
                 } catch (IOException e) {
                     Areashint.LOGGER.error(ServerI18nManager.translate("message.error.general_12") + e.getMessage());
+                    return null;
                 }
-                return;
             }
             
             // 普通包、分片和调试日志共用过滤后的数据，不能将服务端私有字段发给玩家。
-            String fileContent = areahint.api.internal.Extensions.outbound(Files.readString(filePath));
+            return areahint.api.internal.Extensions.outbound(Files.readString(filePath));
+        } catch (IOException | RuntimeException e) {
+            Areashint.LOGGER.error(ServerI18nManager.translate("message.message.general_70") + e.getMessage());
+            return null;
+        }
+    }
+
+    private static void sendPublicAreaData(ServerPlayerEntity player, String dimensionName, String fileContent) {
+        try {
             if (fileContent.length() > 32767) {
                 AreaDataChunkNetworking.send(player, dimensionName, fileContent);
                 return;
@@ -110,8 +124,6 @@ public class ServerNetworking {
             
             Areashint.LOGGER.info(ServerI18nManager.translate("message.message.general_123") + player.getName().getString() + ServerI18nManager.translate("message.message.general_8") + dimensionName + ServerI18nManager.translate("message.message.general_19"));
             
-        } catch (IOException e) {
-            Areashint.LOGGER.error(ServerI18nManager.translate("message.message.general_70") + e.getMessage());
         } catch (RuntimeException e) {
             // 单个玩家断线或发包异常不能中断给其他玩家的同步，也不能把已落盘事务报告为失败。
             Areashint.LOGGER.warn("发送域名数据失败: {} / {}", areahint.util.ProfileCompat.name(player.getGameProfile()), dimensionName, e);
@@ -127,12 +139,13 @@ public class ServerNetworking {
             return;
         }
         
+        areahint.integration.ServerAreaApi.refresh(dimensionName);
         List<ServerPlayerEntity> players = Areashint.getServer().getPlayerManager().getPlayerList();
-        for (ServerPlayerEntity player : players) {
-            sendAreaDataToClient(player, dimensionName);
+        String fileContent = players.isEmpty() ? null : readPublicAreaData(dimensionName);
+        if (fileContent != null) {
+            for (ServerPlayerEntity player : players) sendPublicAreaData(player, dimensionName, fileContent);
         }
 
-        areahint.integration.ServerAreaApi.refresh(dimensionName);
         areahint.mob.MobAreaProtection.reloadDimension(dimensionName);
         BlueMapCompat.requestDimensionSync(dimensionName);
     }
@@ -217,6 +230,8 @@ public class ServerNetworking {
             // 获取所有在线玩家
             List<ServerPlayerEntity> players = Areashint.getServer().getPlayerManager().getPlayerList();
             
+            String fileContent = players.isEmpty() ? null : readPublicAreaData(dimensionType);
+            if (fileContent == null) return;
             for (ServerPlayerEntity player : players) {
                 // 检查玩家是否在指定维度中
                 String playerDimension = areahint.util.ServerPlayerCompat.world(player).getRegistryKey().getValue().toString();
@@ -224,7 +239,7 @@ public class ServerNetworking {
                 
                 if (playerDimensionType != null && playerDimensionType.equals(dimensionType)) {
                     // 发送区域数据到该玩家
-                    sendAreaDataToClient(player, dimensionType);
+                    sendPublicAreaData(player, dimensionType, fileContent);
                 }
             }
             
@@ -443,7 +458,7 @@ public class ServerNetworking {
             buffer.writeInt(deletableAreas.size());
 
             for (areahint.data.AreaData area : deletableAreas) {
-                String json = areahint.api.internal.Extensions.outbound(areahint.file.JsonHelper.toJsonSingle(area));
+                String json = areahint.file.JsonHelper.toEditJson(area);
                 buffer.writeString(json);
             }
 

@@ -30,7 +30,7 @@ class ApiRuntimeTest implements Host {
         return id != null && !player.equals(id) ? null : new Position(entity, dimension, x, 64, 2);
     }
     public Iterable<UUID> online() { scans++; return Collections.singletonList(player); }
-    public void saved(String dimension, boolean sync) { fail(); }
+    public void saved(String dimension, boolean sync) { assertFalse(sync); }
     public EditResult edit(UUID actor, AreaEdit edit) { return EditResult.pending("test"); }
 
     private String area(String name, int start, int end, int level) {
@@ -181,5 +181,110 @@ class ApiRuntimeTest implements Host {
         assertEquals(EditStatus.DENIED, SERVER.submit(actor, edit).status());
         SERVER.publish(WORLD, "新世界", data(), file, false);
         assertEquals(EditStatus.CONFLICT, SERVER.submit(SERVER.context(player).get(), edit).status());
+    }
+
+    @Test void stableIdsHierarchyPlayersAndGeometry() throws Exception {
+        Path file = Files.write(folder.resolve("areas.json"), data().getBytes(UTF_8));
+        String first = AreaIds.migrate(file);
+        assertEquals(first, AreaIds.migrate(file));
+        assertEquals(data(), new String(Files.readAllBytes(folder.resolve("areas.json.pre-api-id.bak")), UTF_8));
+        SERVER.start(DataSource.SERVER, this);
+        SERVER.publish(WORLD, "主世界", first, file, false, "#112233", "A");
+        x = 2;
+        AreaSnapshot s = SERVER.snapshot(WORLD).value().get();
+        AreaView capital = s.areas().get(0), palace = s.areas().get(1), port = s.areas().get(2);
+        assertEquals("A", s.dimension().signature().get());
+        assertEquals(Arrays.asList(palace,port), s.members("皇城"));
+        assertEquals(capital, s.root(palace).get());
+        assertEquals(capital, s.parent(palace).get());
+        assertEquals(Arrays.asList(palace,port), s.children(capital));
+        assertEquals(s.children(capital), s.descendants(capital));
+        assertEquals(Collections.singletonList(port), s.siblings(palace));
+        assertEquals(Collections.singletonList(capital), s.ancestors(palace));
+        assertEquals(Collections.singletonList(player), SERVER.playersIn(capital));
+        assertTrue(SERVER.playersIn(port).isEmpty());
+        assertEquals(24.0, AreaGeometry.area(palace), 1e-8);
+        assertEquals(2.0, AreaGeometry.center(palace).x(), 1e-8);
+        assertEquals(3.0, AreaGeometry.center(palace).z(), 1e-8);
+        assertEquals(2.0, AreaGeometry.distanceToBoundary(palace, 2, 3), 1e-8);
+        assertTrue(AreaGeometry.intersects(capital, palace));
+        assertFalse(AreaGeometry.intersects(port, palace));
+        assertTrue(AreaGeometry.contains(palace, 2, 64, 2));
+        assertFalse(AreaGeometry.contains(palace, 2, 100, 2));
+        assertEquals(palace, s.nearestArea(2, 64, 2).get());
+        assertEquals(capital, s.nearestArea(22, 64, 2).get());
+        assertEquals(palace.id().toString(), AreaScripts.player(player.toString()).get("id"));
+        assertTrue(AreasHintApi.supports(ApiFeature.GEOMETRY));
+        assertTrue(AreasHintApi.diagnostics().contains(AreasHintApi.version()));
+        SERVER.publish(WORLD, "主世界", first.replace("王宫", "内殿"), file, false);
+        assertEquals("内殿", SERVER.findById(palace.id()).get().name());
+        assertTrue(SERVER.playersIn(palace).isEmpty());
+        assertFalse(s.parent(SERVER.findById(palace.id()).get()).isPresent());
+    }
+
+    @Test void malformedIdDoesNotOverwriteOriginal() throws Exception {
+        String invalid = data().replaceFirst("name", "id");
+        Path file = Files.write(folder.resolve("areas.json"), invalid.getBytes(UTF_8));
+        assertThrows(java.io.IOException.class, () -> AreaIds.migrate(file));
+        assertEquals(invalid, new String(Files.readAllBytes(file), UTF_8));
+    }
+
+    @Test void transitionEventsAndCallbackWriteLimit() throws Exception {
+        Path file = Files.write(folder.resolve("areas.json"), data().getBytes(UTF_8));
+        String first = AreaIds.migrate(file);
+        SERVER.start(DataSource.SERVER, this);
+        SERVER.publish(WORLD, "主世界", first, file, false);
+        List<AreaChange> deltas = new ArrayList<>();
+        hooks.add(SERVER.onChange(deltas::add));
+        String second = first.replace("王宫", "内殿");
+        Files.write(file, second.getBytes(UTF_8));
+        SERVER.reload(() -> SERVER.publish(WORLD, "主世界", second, file, false));
+        assertEquals(1, deltas.size());
+        AreaChange change = deltas.remove(0);
+        assertEquals(AreaChange.Origin.RELOAD, change.origin());
+        assertTrue(change.kinds().contains(AreaChange.Kind.RENAMED));
+        assertEquals(change.before().get().id(), change.after().get().id());
+        final AreaField<Long> counter = Extensions.registry("event_test").register("changes", Long.class);
+        List<FieldWriteStatus> outcomes = new ArrayList<>();
+        hooks.add(SERVER.onFieldChanged(event -> {
+            AreaView area = event.after().get();
+            if (outcomes.size() < 10) outcomes.add(counter.set(area, counter.get(area).get() + 1L));
+        }));
+        assertEquals(FieldWriteStatus.CREATED, counter.set(change.after().get(), 9007199254740992L));
+        assertEquals(Arrays.asList(FieldWriteStatus.UPDATED, FieldWriteStatus.DENIED), outcomes);
+        assertEquals(2, deltas.size());
+        assertTrue(deltas.get(1).changedFields().get("event_test").contains("changes"));
+        assertEquals(AreaChange.Origin.FIELD_WRITE, deltas.get(1).origin());
+        assertEquals(Long.valueOf(9007199254740993L), counter.get(deltas.get(1).after().get()).get());
+    }
+
+    @Test void replacingLastListenerAndDisconnectDuringFailure() {
+        start();
+        Subscription first = SERVER.onPlayerChange(events::add);
+        SERVER.tick();
+        first.close();
+        events.clear();
+        hooks.add(SERVER.onPlayerChange(events::add));
+        SERVER.tick();
+        expect(ChangeCause.INITIAL, "", "");
+        SERVER.failed(WORLD);
+        SERVER.tick();
+        SERVER.disconnect(player);
+        expect(ChangeCause.DISCONNECT, "", "");
+    }
+
+    @Test void approvalSubscriptionsAreScopedToPlayerAndWorld() {
+        start();
+        EditContext actor = SERVER.context(player).get();
+        List<ApprovalInfo> results = new ArrayList<>();
+        hooks.add(SERVER.onApproval(actor, results::add));
+        SERVER.approvalChanged(new ApprovalInfo("other", UUID.randomUUID(), ApprovalStatus.REJECTED, "recolor"));
+        SERVER.approvalChanged(new ApprovalInfo("own", player, ApprovalStatus.RETURNED, "recolor"));
+        assertEquals(1, results.size());
+        assertEquals("own", results.get(0).requestId());
+        start();
+        SERVER.approvalChanged(new ApprovalInfo("after", player, ApprovalStatus.APPROVED, "recolor"));
+        assertEquals(1, results.size());
+        assertFalse(SERVER.cancel(actor, "own"));
     }
 }

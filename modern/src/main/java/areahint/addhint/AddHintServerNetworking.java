@@ -86,25 +86,8 @@ public class AddHintServerNetworking {
                 return;
             }
 
-            // 顶点编辑不授予游戏模式权限，提交审批和直接保存都使用服务器当前的原值。
-            updatedArea.setGamemode(existingArea.getGamemode());
-            // 普通顶点编辑只能继承服务端类型，不能借上传 JSON 绕过城市化审批。
-            updatedArea.setType(existingArea.getExplicitType());
-            updatedArea.setExtensions(existingArea.getExtensions());
-
-            boolean found = false;
-            for (int i = 0; i < areas.size(); i++) {
-                if (areas.get(i).getName().equals(updatedArea.getName())) {
-                    areas.set(i, updatedArea);
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found) {
-                sendResponse(player, false, key("addhint.message.area_3"), lit(updatedArea.getName()));
-                return;
-            }
+            // 只更新服务器列表中的两组顶点，避免旧草稿清空副字幕、签名或扩展字段。
+            existingArea.applyGeometryFrom(updatedArea, false);
 
             // 普通玩家通过原有校验后只提交候选数据，审批通过之前不覆盖服务器域名文件。
             if (ApprovalManager.submitAreasIfRequired(player, "addhint", areaFile, areas)) {

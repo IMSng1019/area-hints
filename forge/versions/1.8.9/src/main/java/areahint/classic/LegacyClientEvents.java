@@ -51,6 +51,7 @@ public final class LegacyClientEvents {
     static void register() {
         ClientRegistry.registerKeyBinding(RECORD);
         ClientRegistry.registerKeyBinding(QUERY);
+        net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(FIELD_COMMAND);
         LegacyPersonal.load(Minecraft.getMinecraft().mcDataDir);
         LegacyClientEvents listener = new LegacyClientEvents();
         MinecraftForge.EVENT_BUS.register(listener);
@@ -86,6 +87,15 @@ public final class LegacyClientEvents {
             if (!LegacyPersonal.localCommand(args)) Minecraft.getMinecraft().thePlayer.sendChatMessage("/areahint "+String.join(" ",args));
         }
     };
+    private static final net.minecraft.command.CommandBase FIELD_COMMAND=new net.minecraft.command.CommandBase() {
+        @Override public String getCommandName() { return "areahintfields"; }
+        @Override public String getCommandUsage(net.minecraft.command.ICommandSender sender) { return "/areahintfields [1…]"; }
+        @Override public int getRequiredPermissionLevel() { return 0; }
+        @Override public void processCommand(net.minecraft.command.ICommandSender sender,String[] args) {
+            ClassicApiClient.fields("/areahintfields",String.join(" ",args),LegacyClientEvents::literal);
+        }
+    };
+
     private static boolean localBound;
     static void localCommandBinding(boolean active) {
         if (localBound==active) return;

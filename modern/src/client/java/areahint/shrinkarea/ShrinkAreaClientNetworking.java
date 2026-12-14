@@ -22,7 +22,7 @@ public class ShrinkAreaClientNetworking {
             NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
 
             // 将AreaData转换为JsonObject
-            JsonObject areaJson = AreaDataConverter.toJsonObject(shrunkArea);
+            JsonObject areaJson = AreaDataConverter.toEditObject(shrunkArea);
 
             // 写入数据
             buf.writeString(areaJson.toString());

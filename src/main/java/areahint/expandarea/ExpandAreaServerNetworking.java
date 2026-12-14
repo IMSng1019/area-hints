@@ -82,30 +82,20 @@ public class ExpandAreaServerNetworking {
                 return;
             }
 
-            // 游戏模式始终继承服务端存档，防止几何编辑丢失该字段或借客户端载荷越权修改。
-            expandedArea.setGamemode(existingArea.getGamemode());
-            // 扩展范围不能修改类型，避免通过几何上传跳过城市化审批。
-            expandedArea.setType(existingArea.getExplicitType());
-            expandedArea.setExtensions(existingArea.getExtensions());
-
-            // 验证域名数据
-            if (!validateAreaData(expandedArea)) {
+            // 扩域会合并新高度，名称、层级、上级、颜色、签名和扩展属性仍取服务端原值。
+            existingArea.applyGeometryFrom(expandedArea, true);
+            if (!validateAreaData(existingArea)) {
                 sendResponse(player, false, key("easyadd.error.area_4"));
                 return;
             }
 
-            // 构造独立候选列表供审批使用，保留管理员原有的直接保存流程。
-            if (ApprovalManager.requiresApproval(player)) {
-                List<AreaData> proposed = new java.util.ArrayList<>(existingAreas);
-                proposed.replaceAll(area -> area.getName().equals(expandedArea.getName()) ? expandedArea : area);
-                if (ApprovalManager.submitAreasIfRequired(player, "expandarea", areaPath, proposed)) {
-                    sendResponse(player, true, key("approval.message.submitted"));
-                    return;
-                }
+            // 这份本地候选列表尚未写盘，审批仍以正式文件的最新内容为基线。
+            if (ApprovalManager.submitAreasIfRequired(player, "expandarea", areaPath, existingAreas)) {
+                sendResponse(player, true, key("approval.message.submitted"));
+                return;
             }
 
-            // 保存扩展后的域名
-            if (!saveExpandedArea(expandedArea, areaPath, existingAreas)) {
+            if (!FileManager.writeAreaData(areaPath, existingAreas)) {
                 sendResponse(player, false, key("expandarea.error.area.save"));
                 return;
             }
@@ -156,38 +146,6 @@ public class ExpandAreaServerNetworking {
         }
 
         return true;
-    }
-
-    /**
-     * 保存扩展后的域名
-     */
-    private static boolean saveExpandedArea(AreaData expandedArea, Path areaPath, List<AreaData> existingAreas) {
-        try {
-            // 查找并更新现有域名
-            boolean found = false;
-            for (int i = 0; i < existingAreas.size(); i++) {
-                AreaData existingArea = existingAreas.get(i);
-                if (existingArea.getName().equals(expandedArea.getName())) {
-                    // 更新现有域名
-                    existingAreas.set(i, expandedArea);
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found) {
-                System.err.println("未找到要扩展的域名: " + expandedArea.getName());
-                return false;
-            }
-
-            // 保存更新后的域名列表
-            return FileManager.writeAreaData(areaPath, existingAreas);
-
-        } catch (Exception e) {
-            System.err.println("保存扩展域名失败: " + e.getMessage());
-            e.printStackTrace();
-            return false;
-        }
     }
 
     /**

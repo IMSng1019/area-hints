@@ -22,7 +22,7 @@ import java.util.function.Supplier;
 final class EditorChannel {
     static final String SYNC = "sync", SAVE = "save", SAVED = "saved", ERROR = "error";
     private static final int CHUNK = 24000;
-    private static final int MAX = 8 * 1024 * 1024;
+    static final int MAX = 8 * 1024 * 1024;
     static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation("areas_hint", "editor"), () -> "1", EditorChannel::compatible, EditorChannel::compatible);
     private final Map<UUID, Assembly> uploads = new HashMap<>();

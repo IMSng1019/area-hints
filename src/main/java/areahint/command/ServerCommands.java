@@ -72,6 +72,14 @@ public class ServerCommands {
         CheckCommand.register(dispatcher, registryAccess, environment);
         
         dispatcher.register(literal("areahint")
+            .then(literal("api")
+                .requires(source -> PermissionService.hasCommandPermission(source, PermissionNodes.DEBUG, 2))
+                .executes(context -> {
+                    ServerCommandSource source = context.getSource();
+                    source.sendMessage(Text.literal(areahint.api.v1.AreasHintApi.diagnostics()));
+                    return Command.SINGLE_SUCCESS;
+                }))
+            .then(literal("fields").executes(context -> Command.SINGLE_SUCCESS))
             // 可视化面板和命令均在客户端请求同一服务端会话，入口权限不代替实际操作权限。
             .then(literal("editviz")
                 .requires(source -> PermissionService.hasCommandPermission(source, PermissionNodes.VIZEDIT, 0))
@@ -872,7 +880,7 @@ public class ServerCommands {
         
         // 重新加载区域数据并发送给所有客户端
         areahint.dimensional.DimensionalNameManager.loadDimensionalNames();
-        ServerNetworking.sendAllAreaDataToAll();
+        areahint.api.internal.ApiRuntime.SERVER.reload(ServerNetworking::sendAllAreaDataToAll);
 
         // 重载域名缓存、同步游戏模式策略并重新裁定在线玩家，不在运行中切换登录强制开关。
         areahint.gamemode.AreaGamemodeManager.reload(source.getServer());
@@ -888,6 +896,7 @@ public class ServerCommands {
         
         // 通知客户端重载配置
         sendClientCommand(source, "areahint:reload");
+        areahint.api.internal.ApiRuntime.SERVER.reload(() -> areahint.integration.ServerAreaApi.refreshCustomDimensions(source.getServer()));
         areahint.api.internal.ApiRuntime.SERVER.reloaded();
         
         source.sendMessage(Text.translatable("command.message.area.dimension"));
@@ -907,7 +916,10 @@ public class ServerCommands {
         // 解析JSON数据
         AreaData areaData = JsonHelper.fromJsonSingle(json);
         // /add 只能创建内置属性，扩展字段由注册方通过服务端 API 写入。
-        if (areaData != null) areaData.setExtensions(null);
+        if (areaData != null) {
+            areaData.setId(java.util.UUID.randomUUID().toString());
+            areaData.setExtensions(null);
+        }
         
         if (areaData == null) {
             source.sendMessage(Text.translatable("command.error.general_6"));

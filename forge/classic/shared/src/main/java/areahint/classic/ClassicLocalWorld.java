@@ -123,6 +123,7 @@ public final class ClassicLocalWorld {
     }
 
     public String title() { return areas.dimensionName(dimension); }
+    public String signature() { return areas.dimensionSignature(dimension); }
     public String color() { return areas.dimensionColor(dimension); }
 
     /** 校验错误沿用编辑器翻译键，磁盘错误统一用存储提示。 */

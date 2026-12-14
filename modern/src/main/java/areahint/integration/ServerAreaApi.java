@@ -2,6 +2,7 @@ package areahint.integration;
 
 import areahint.Areashint;
 import areahint.api.internal.ApiRuntime;
+import areahint.api.internal.AreaIds;
 import areahint.api.internal.Host;
 import areahint.api.internal.Position;
 import areahint.api.v1.*;
@@ -13,10 +14,10 @@ import areahint.world.WorldFolderManager;
 import net.minecraft.server.MinecraftServer;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public final class ServerAreaApi implements Host {
@@ -35,9 +36,14 @@ public final class ServerAreaApi implements Host {
     public static void refreshAll(MinecraftServer server) {
         if (server == null) return;
         for (String type : List.of("overworld", "the_nether", "the_end")) refresh(type);
+        refreshCustomDimensions(server);
+    }
+
+    // 自定义维度仅有维度域名，常规的三个文件广播不会触发其刷新。
+    public static void refreshCustomDimensions(MinecraftServer server) {
         for (var world : server.getAllLevels()) {
             String id = world.dimension().identifier().toString();
-            if (fileName(id) == null) API.publish(id, DimensionalNameManager.getDimensionalName(id), null, null, false);
+            if (fileName(id) == null) publish(id, null, null);
         }
     }
 
@@ -56,11 +62,16 @@ public final class ServerAreaApi implements Host {
         if (fileName == null) return;
         Path file = WorldFolderManager.getWorldDimensionFile(fileName);
         try {
-            API.publish(id, DimensionalNameManager.getDimensionalName(id), Files.readString(file), file, false);
+            publish(id, AreaIds.migrate(file), file);
         } catch (IOException failure) {
             API.failed(id);
             Areashint.LOGGER.warn("读取服务端域名快照失败: {}", file, failure);
         }
+    }
+
+    private static void publish(String id, String json, Path file) {
+        API.publish(id, DimensionalNameManager.getDimensionalName(id), json, file, false,
+                DimensionalNameManager.getDimensionalColor(id), DimensionalNameManager.getDimensionalSignature(id));
     }
 
     public Position position(UUID id) {
@@ -78,6 +89,22 @@ public final class ServerAreaApi implements Host {
 
     public void saved(String dimension, boolean sync) {
         if (sync) ServerNetworking.sendAreaDataToAll(dimension.substring("minecraft:".length()));
+    }
+
+    public Optional<String> description(AreaView area) {
+        return ApiEdits.description(area);
+    }
+
+    public EditPermission permission(UUID actor, AreaEdit edit) {
+        return ApiEdits.permission(actor, edit);
+    }
+
+    public Optional<ApprovalInfo> approval(UUID actor, String requestId) {
+        return areahint.approval.ApprovalManager.lookup(actor, requestId);
+    }
+
+    public boolean cancel(UUID actor, String requestId) {
+        return areahint.approval.ApprovalManager.cancel(actor, requestId);
     }
 
     public EditResult edit(UUID actor, AreaEdit edit) {

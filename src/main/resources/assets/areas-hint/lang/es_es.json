@@ -1,4 +1,10 @@
 {
+  "api.fields.title": "Campos personalizados de zona",
+  "api.fields.prompt": "Elige un editor",
+  "api.fields.no_area": "Estás fuera de una zona o los datos aún se están cargando.",
+  "api.fields.empty": "Ningún mod ha registrado un editor de campos.",
+  "api.fields.stale": "La zona ha cambiado. Vuelve a abrir el editor.",
+  "api.fields.error": "No se pudo abrir el editor de campos. Consulta el registro.",
   "approval.ui.reviewer": "Revisor: %s",
   "approval.ui.review_type": "Tipo de solicitud revisada: %s",
   "urban.error.no_eligible_areas": "No hay dominios válidos en esta dimensión. Los jugadores pueden elegir dominios rural cuyo campo signature sea «{0}» o cuya lista signatures contenga ese nombre. Los operadores necesitan un nivel de permisos de 2 o superior.",

@@ -49,7 +49,7 @@ public class ClientWorldFolderManager {
 
     public static boolean isAreaDataReady(String fileName) {
         // 无同步通道时沿用本地数据；同步失败时按分片过期时长恢复本地检测。
-        return isInitialized && (!expectsAreaSync || syncedAreaFiles.contains(fileName)
+        return isInitialized && (fileName == null || !expectsAreaSync || syncedAreaFiles.contains(fileName)
             || System.nanoTime() - worldFolderReadyAt >= SYNC_TIMEOUT_NANOS);
     }
     

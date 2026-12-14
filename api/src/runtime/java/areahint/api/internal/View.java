@@ -10,7 +10,12 @@ import java.util.*;
 final class View implements AreaView {
     final int ordinal;
     final JsonObject extensions;
-    private final JsonObject row;
+    final JsonObject row;
+    private final UUID id;
+    private View parent;
+    void link(View parent) { this.parent = parent; }
+    View parent() { return parent; }
+    public UUID id() { return id; }
     private final String dimension;
     private final List<Vertex> vertices;
     private final List<String> signatures;
@@ -22,6 +27,9 @@ final class View implements AreaView {
         this.ordinal = ordinal;
         this.row = row;
         if (name().trim().isEmpty() || level() < 1) throw new IllegalArgumentException("Invalid area");
+        UUID stored = AreaIds.read(row);
+        String fallback = dimension + "/" + ordinal + "/" + name();
+        id = stored == null ? UUID.nameUUIDFromBytes(fallback.getBytes(java.nio.charset.StandardCharsets.UTF_8)) : stored;
         extensions = object("extensions");
         List<Vertex> points = new ArrayList<>();
         double x0 = Double.POSITIVE_INFINITY, x1 = Double.NEGATIVE_INFINITY, z0 = x0, z1 = x1;

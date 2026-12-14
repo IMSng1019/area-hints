@@ -185,6 +185,8 @@ final class ClassicGeometryCommands {
         JsonObject[] result = {ClassicAreas.copy(record).getAsJsonObject(),ClassicAreas.copy(record).getAsJsonObject()};
         // 分割新建两个域名，只允许声明了可继承的字段进入新记录。
         for (JsonObject part : result) {
+            // 分割的两条记录均为新域名，即便沿用旧名也重新生成标识。
+            part.remove("id");
             JsonElement old = part.remove("extensions");
             if (old != null && old.isJsonObject()) {
                 JsonObject inherited = areahint.api.internal.Extensions.split(old.getAsJsonObject());

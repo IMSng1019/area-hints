@@ -34,7 +34,7 @@ final class ClientPresentation {
     private static String title="";
     private static long started, waitSince;
     private static boolean local, policy, enabled, debug;
-    private static String fallbackTitle,fallbackColor;
+    private static String fallbackTitle,fallbackColor,fallbackSignature;
     private static InputMappings.Input binding;
     static ReadBookScreen description;
 
@@ -57,7 +57,7 @@ final class ClientPresentation {
         Minecraft mc=Minecraft.getInstance();
         if (mc.gameSettings!=null) ClassicClientSettings.followLanguage(mc.gameSettings.language);
         waitSince=System.nanoTime();
-        fallbackTitle=fallbackColor=null;
+        fallbackTitle=fallbackColor=fallbackSignature=null;
         description=null;
     }
 
@@ -69,6 +69,7 @@ final class ClientPresentation {
         policy=true; local=false;
         fallbackTitle=field(data,"title");
         fallbackColor=field(data,"color");
+        fallbackSignature=field(data,"signature");
         enabled=data.get("enabled").getAsBoolean();
         if (!enabled) clear();
     }
@@ -129,7 +130,8 @@ final class ClientPresentation {
             }
         }
         API.tick(mc.player.getUniqueID(),mc.player,dimension,local ? LOCAL.title() : fallbackTitle,local,
-                ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc));
+                ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc),local ? LOCAL.color() : fallbackColor,
+                local ? LOCAL.signature() : fallbackSignature,mc.player.getHealth() <= 0);
         if (!(local || policy && enabled) || !ClassicClientSettings.get().isEnabled()
                 || !dimension.equals(model.dimension()) || !HUD.due(now)) return;
         String name=model.areaNameAt(ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc));
@@ -147,6 +149,11 @@ final class ClientPresentation {
     static boolean localCommand(String command) {
         if (!("/areahint".equals(command) || command.startsWith("/areahint "))) return false;
         Minecraft mc=Minecraft.getInstance();
+        if ("/areahint fields".equals(command) || command.startsWith("/areahint fields ")) {
+            areahint.classic.ClassicApiClient.fields("/areahint fields",command.substring("/areahint fields".length()).trim(),
+                    line -> mc.ingameGUI.getChatGUI().printChatMessage(new StringTextComponent(line)));
+            return true;
+        }
         if (!local) {
             if (mc.player==null || mc.getCurrentServerData()==null || mc.isIntegratedServerRunning() || ClientPlatform.peer(mc)) return false;
             // 个人文件仍在加载时，不能把手输的域名或完整 JSON 发给远端。

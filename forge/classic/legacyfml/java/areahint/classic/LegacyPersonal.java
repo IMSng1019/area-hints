@@ -25,7 +25,7 @@ final class LegacyPersonal {
     static final ClassicWorldCache CACHE=new ClassicWorldCache();
     private static File game;
     private static boolean enabled, local, debug;
-    private static String title = "", fallbackTitle, fallbackColor;
+    private static String title = "", fallbackTitle, fallbackColor, fallbackSignature;
     private static long started, entered;
 
     static boolean isPrivateServer(net.minecraft.server.MinecraftServer server) {
@@ -40,7 +40,7 @@ final class LegacyPersonal {
         entered=System.nanoTime();
         Minecraft mc=Minecraft.getMinecraft();
         if (mc.gameSettings!=null) ClassicClientSettings.followLanguage(mc.gameSettings.language);
-        fallbackTitle = fallbackColor = null;
+        fallbackTitle = fallbackColor = fallbackSignature = null;
         clear();
     }
 
@@ -92,6 +92,7 @@ final class LegacyPersonal {
                 enabled = hint.get("enabled").getAsBoolean();
                 fallbackTitle = text(hint,"title").replaceAll("(?i)§[0-9a-fk-or]","");
                 fallbackColor = text(hint,"color");
+                fallbackSignature = text(hint,"signature");
                 local = false;
                 if (!enabled) clear();
                 return true;
@@ -182,7 +183,9 @@ final class LegacyPersonal {
         } else if (peer && local) {
             leavePersonal();
         }
-        API.tick(player.getUniqueID(),player,dimension,local ? LOCAL.title() : fallbackTitle,local,player.posX,player.posY,player.posZ);
+        API.tick(player.getUniqueID(),player,dimension,local ? LOCAL.title() : fallbackTitle,local,player.posX,player.posY,player.posZ,
+                local ? LOCAL.color() : fallbackColor,local ? LOCAL.signature() : fallbackSignature,
+                player instanceof net.minecraft.entity.EntityLivingBase && ((net.minecraft.entity.EntityLivingBase)player).getHealth() <= 0);
         if (!(local || enabled) || !ClassicClientSettings.get().isEnabled() || !dimension.equals(model.dimension())) return;
         long now=System.nanoTime();
         if (!HUD.due(now)) return;
@@ -210,6 +213,10 @@ final class LegacyPersonal {
     }
 
     static boolean localCommand(String[] args) {
+        if (args.length > 0 && "fields".equals(args[0])) {
+            ClassicApiClient.fields("/areahint fields",args.length == 1 ? "" : args[1],LegacyClientEvents::literal);
+            return true;
+        }
         if (!local) {
             Minecraft mc=Minecraft.getMinecraft();
             if (LegacyClientEvents.player()==null || mc.getCurrentServerData()==null || mc.isIntegratedServerRunning()

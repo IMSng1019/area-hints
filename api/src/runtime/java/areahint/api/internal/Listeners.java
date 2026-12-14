@@ -17,6 +17,8 @@ final class Listeners<T> {
         return () -> callbacks.remove(registration);
     }
 
+    int size() { return callbacks.size(); }
+    void clear() { callbacks.clear(); }
     boolean empty() { return callbacks.isEmpty(); }
 
     void emit(T event) {

@@ -17,8 +17,9 @@ import java.util.UUID;
 public final class ClientAreaApi implements Host {
     private static final ApiRuntime API = ApiRuntime.CLIENT;
     private static final ClientAreaApi INSTANCE = new ClientAreaApi();
-    private static Object connection, entity;
-    private static String dimension, label;
+    private static Object connection;
+    private static net.minecraft.client.network.ClientPlayerEntity entity;
+    private static String dimension, label, color, signature;
     private static DataSource source;
     private static boolean dirty;
 
@@ -29,7 +30,8 @@ public final class ClientAreaApi implements Host {
     public static void stop() {
         API.stop();
         dimension = label = null;
-        connection = entity = source = null;
+        connection = entity = null;
+        source = null;
     }
 
     // 只在完整同步、个人目录写入或维度切换后取数据；标题开关不影响联动。
@@ -42,11 +44,16 @@ public final class ClientAreaApi implements Host {
             source = next;
             API.start(next, INSTANCE);
         }
-        if (entity != null && entity != player && id.equals(dimension)) API.respawn(player.getUuid());
+        if (entity != null && entity != player && (id.equals(dimension) || entity.getHealth() <= 0)) API.respawn(player.getUuid());
         entity = player;
         String name = ClientDimensionalNameManager.getDimensionalName(id);
         String file = ServerAreaApi.fileName(id);
-        if (!id.equals(dimension) || !name.equals(label)) dirty = true;
+        String nextColor = ClientDimensionalNameManager.getDimensionalColor(id);
+        String nextSignature = ClientDimensionalNameManager.getDimensionalSignature(id);
+        if (!id.equals(dimension) || !java.util.Objects.equals(name, label)
+                || !java.util.Objects.equals(nextColor, color) || !java.util.Objects.equals(nextSignature, signature)) dirty = true;
+        color = nextColor;
+        signature = nextSignature;
         dimension = id;
         label = name;
         if (!ClientWorldFolderManager.apiReady(file)) {
@@ -55,8 +62,12 @@ public final class ClientAreaApi implements Host {
         } else if (dirty) {
             dirty = false;
             try {
-                String json = file == null ? null : Files.readString(ClientWorldFolderManager.getWorldDimensionFile(file));
-                API.publish(id, name, json, null, false);
+                String json = null;
+                if (file != null) {
+                    var path = ClientWorldFolderManager.getWorldDimensionFile(file);
+                    json = next == DataSource.PERSONAL ? areahint.api.internal.AreaIds.migrate(path) : Files.readString(path);
+                }
+                API.publish(id, name, json, null, false, color, signature);
             } catch (IOException failure) {
                 API.failed(id);
                 AreashintClient.LOGGER.warn("读取客户端域名快照失败: {}", id, failure);

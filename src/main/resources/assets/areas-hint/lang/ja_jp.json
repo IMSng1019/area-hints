@@ -1,4 +1,10 @@
 {
+  "api.fields.title": "エリアの拡張フィールド",
+  "api.fields.prompt": "エディターを選択",
+  "api.fields.no_area": "エリア外にいるか、データの読み込みが終わっていません。",
+  "api.fields.empty": "フィールドエディターを登録した MOD はありません。",
+  "api.fields.stale": "エリアが変わりました。エディターを開き直してください。",
+  "api.fields.error": "エディターを開けませんでした。ログを確認してください。",
   "approval.ui.reviewer": "審査したプレイヤー：%s",
   "approval.ui.review_type": "審査の種類：%s",
   "urban.error.no_eligible_areas": "このディメンションには申請可能な領域がありません。一般プレイヤーが選べるのは signature が「{0}」、または signatures にその名前が含まれる rural 領域です。管理者には権限レベル 2 以上が必要です。",

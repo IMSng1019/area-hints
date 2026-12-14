@@ -1,6 +1,8 @@
 package areahint.classic;
 
 import areahint.api.v1.AreaEdit;
+import areahint.api.v1.EditPermission;
+import areahint.api.v1.Vertex;
 import areahint.api.v1.EditResult;
 import areahint.api.v1.EditStatus;
 
@@ -56,31 +58,85 @@ public final class ClassicCommands {
         return true;
     }
 
-    // 使用独立会话执行与聊天命令相同的校验和提交，不消费玩家正在编辑的打回草稿。
+    // 预检只执行与提交相同的规则，既不创建审批单，也不更新玩家正在进行的命令会话。
+    static EditPermission permission(ClassicAreas areas, UUID id, String player, boolean operator, AreaEdit edit) {
+        synchronized (areas) {
+            EditResult result = apply(areas,id,player,operator,edit,true);
+            if (result.status() != EditStatus.APPLIED) return EditPermission.DENIED;
+            return !operator && areas.approvalEnabled(false) ? EditPermission.REQUIRES_APPROVAL : EditPermission.DIRECT;
+        }
+    }
+
     static EditResult edit(ClassicAreas areas, UUID id, String player, boolean operator, AreaEdit edit) {
         synchronized (areas) {
-            String dim = edit.target().dimensionId();
-            String target = edit.target().name();
-            JsonObject original = areas.area(dim,target);
-            if (original == null) return EditResult.of(EditStatus.CONFLICT);
-            String op = edit.kind() == AreaEdit.Kind.RECOLOR ? "recolor" : "addsubtitle";
-            Session session = new Session(op,dim,target,original);
-            Action action = new Action(areas,dim,id,player,operator,new String[]{op},ignored -> {});
-            JsonObject draft = areas.revisions.remove(id);
-            try {
-                if (edit.kind() == AreaEdit.Kind.RECOLOR) session.color = normalizeColor(edit.value());
-                else session.value = edit.value();
-                String receipt = action.areaChange(session);
-                return receipt.equals(target) ? EditResult.of(EditStatus.APPLIED) : EditResult.pending(receipt);
-            } catch (IOException failure) {
-                String key = String.valueOf(failure.getMessage());
-                if (key.endsWith(".denied")) return EditResult.of(EditStatus.DENIED);
-                if (key.endsWith(".conflict")) return EditResult.of(EditStatus.CONFLICT);
-                if (key.startsWith("vizedit.error.") || key.startsWith("approval.error.")) return EditResult.of(EditStatus.INVALID);
-                return EditResult.of(EditStatus.IO_ERROR);
-            } finally {
-                if (draft != null) areas.revisions.put(id,draft);
+            return apply(areas,id,player,operator,edit,false);
+        }
+    }
+
+    private static String operation(AreaEdit edit) {
+        switch (edit.kind()) {
+            case RECOLOR: return "recolor";
+            case SUBTITLE: return edit.value().isEmpty() ? "deletesubtitle" : "addsubtitle";
+            case DELETE: return "delete";
+            case RENAME: case SURFACE_NAME: return "rename";
+            case ALTITUDE: return "sethigh";
+            case DESCRIPTION: return edit.value().isEmpty() ? "deletedescription" : "adddescription";
+            case DIMENSION_NAME: return "dimensionalityname";
+            case DIMENSION_COLOR: return "dimensionalitycolor";
+            case CREATE: case BOUNDARY: return "vizedit";
+            default: throw new IllegalArgumentException();
+        }
+    }
+
+    private static EditResult apply(ClassicAreas areas, UUID id, String player, boolean operator, AreaEdit edit, boolean check) {
+        String dim = edit.dimensionId();
+        String op = operation(edit);
+        Action action = new Action(areas,dim,id,player,operator,new String[]{op},ignored -> {});
+        action.api = true;
+        action.check = check;
+        String target = edit.target() == null ? (action.isDim() ? dim : edit.value()) : edit.target().name();
+        try {
+            action.require(ClassicIntegrations.permission(id,action.node(),!action.isDim() || operator));
+            JsonObject original = action.isDim() ? action.dimension(dim) : areas.area(dim,target);
+            if (original == null && edit.kind() != AreaEdit.Kind.CREATE) return EditResult.of(EditStatus.CONFLICT);
+            Session s = new Session(op,dim,target,original);
+            s.value = edit.value();
+            String receipt;
+            if ("vizedit".equals(op)) {
+                receipt = action.geometry(s,edit);
+            } else if (action.isDim()) {
+                if (edit.kind() == AreaEdit.Kind.DIMENSION_COLOR) s.color = normalizeColor(s.value.trim());
+                receipt = action.dimensionChange(s);
+            } else if (edit.kind() == AreaEdit.Kind.DESCRIPTION) {
+                if (s.value.length() > 32767) action.invalid();
+                s.originalDescription = ClassicDocuments.read(areas.descriptionFile(dim,target,false));
+                receipt = action.descriptionChange(s);
+            } else {
+                switch (edit.kind()) {
+                    case RECOLOR: s.color = normalizeColor(s.value.trim()); break;
+                    case SURFACE_NAME:
+                        if (!s.value.isEmpty() && !validName(s.value)) action.invalid();
+                        s.surface = s.value;
+                        s.value = target;
+                        break;
+                    case ALTITUDE:
+                        s.value = edit.minY() == null && edit.maxY() == null ? "unlimited" : edit.minY()+" "+edit.maxY();
+                        break;
+                    default: break;
+                }
+                receipt = action.areaChange(s);
             }
+            return receipt.equals(target) ? EditResult.of(EditStatus.APPLIED) : EditResult.pending(receipt);
+        } catch (IOException failure) {
+            String key = String.valueOf(failure.getMessage());
+            if (key.endsWith(".denied")) return EditResult.of(EditStatus.DENIED);
+            if (key.endsWith(".conflict") || key.endsWith(".duplicate")) return EditResult.of(EditStatus.CONFLICT);
+            if (key.endsWith(".no_changes")) return EditResult.of(EditStatus.APPLIED);
+            if (key.startsWith("vizedit.error.") || key.startsWith("approval.error.") || key.startsWith("description."))
+                return EditResult.of(EditStatus.INVALID);
+            return EditResult.of(EditStatus.IO_ERROR);
+        } catch (IllegalArgumentException | IllegalStateException malformed) {
+            return EditResult.of(EditStatus.INVALID);
         }
     }
 
@@ -130,6 +186,7 @@ public final class ClassicCommands {
         final String dim, player, op, step;
         final UUID id;
         final boolean operator;
+        boolean api, check;
         final String[] args;
         final Consumer<String> reply;
         Action(ClassicAreas areas, String dim, UUID id, String player, boolean operator, String[] args, Consumer<String> reply) {
@@ -362,6 +419,59 @@ public final class ClassicCommands {
             s.value = op.endsWith("skip") ? dim.substring(dim.indexOf(':')+1) : value(1);
             success(dimensionChange(s),dim);
         }
+        // 建域和边界修改走可视化编辑器，沿用多边形校验、层级与收缩扩张权限检查。
+        String geometry(Session s, AreaEdit edit) throws IOException {
+            boolean create = edit.kind() == AreaEdit.Kind.CREATE;
+            if (create && !validName(s.target)) invalid();
+            if (create && s.original != null) throw new IOException("vizedit.error.duplicate");
+            Path file = areas.areaFile(dim);
+            JsonArray before = ClassicDocuments.read(file).getAsJsonArray();
+            JsonObject message = new JsonObject(), fields = new JsonObject();
+            JsonArray points = new JsonArray();
+            for (Vertex point : edit.vertices()) {
+                if (point == null || !Double.isFinite(point.x()) || !Double.isFinite(point.z())) invalid();
+                JsonObject vertex = new JsonObject();
+                vertex.addProperty("x",point.x());
+                vertex.addProperty("z",point.z());
+                points.add(vertex);
+            }
+            fields.add("vertices",points);
+            if (create) {
+                if (edit.level() < 1) invalid();
+                fields.addProperty("name",s.target);
+                fields.addProperty("level",edit.level());
+                if (edit.baseName() != null) fields.addProperty("base-name",edit.baseName());
+                if (edit.minY() != null || edit.maxY() != null) altitude(fields,edit.minY()+" "+edit.maxY());
+            } else {
+                boolean owner = operator || signed(s.original,player);
+                // 即使提交了相同轮廓也要检查权限，实际收缩和扩大部分再由几何服务分别判定。
+                require(ClassicIntegrations.permission(id,"shrinkarea",owner) ||
+                        ClassicIntegrations.permission(id,"expandarea",owner || parentSigned(s.original)));
+                message.addProperty("target",s.target);
+                message.add("before",areahint.api.internal.Extensions.outbound(s.original));
+            }
+            message.add("fields",fields);
+            ClassicChanges changes = new ClassicChanges(ClassicAreas.copy(before).getAsJsonArray(),
+                    dim,dimension(dim),id,player,operator);
+            changes.apply(message,false);
+            return save(file,"name",before,changes.document(),dim,s,null);
+        }
+
+        String save(Path path,String key,JsonElement before,JsonElement after,String dimension,Session s,JsonArray cut) throws IOException {
+            if (api && ClassicDocuments.same(before,after)) return s.target;
+            JsonObject related = null;
+            if (api && "rename".equals(op)) {
+                JsonObject renamed = find(after,"name",s.value);
+                related = areas.renameDescription(dim,id,player,operator,s.original,renamed);
+            }
+            if (check) {
+                areas.validateDocument(path,after);
+                return s.target;
+            }
+            return areas.save(path,key,before,after,id,player,operator || "replaceareagamemode".equals(op),
+                    op,dimension,s.target,related,s.target,cut,!api);
+        }
+
         String dimensionChange(Session s) throws IOException {
             Path file = areas.dimensionFile();
             JsonElement before = ClassicDocuments.read(file), after = ClassicAreas.copy(before);
@@ -373,7 +483,7 @@ public final class ClassicCommands {
                 record.addProperty("displayName",s.value);
                 if (ClassicArea.string(record,"signature") == null) record.addProperty("signature",player);
             }
-            return areas.save(file,"dimensionId",before,after,id,player,operator,op,s.target,s.target);
+            return save(file,"dimensionId",before,after,s.target,s,null);
         }
         String descriptionChange(Session s) throws IOException {
             boolean dimensional = isDim();
@@ -390,6 +500,7 @@ public final class ClassicCommands {
             JsonElement after = JsonNull.INSTANCE;
             if (!op.startsWith("delete")) {
                 if (s.value == null || s.value.trim().isEmpty()) throw new IOException("description.server.error.empty");
+                if (api && before.isJsonObject() && s.value.equals(ClassicArea.string(before.getAsJsonObject(),"description"))) return s.target;
                 JsonObject doc = before.isJsonObject() ? ClassicAreas.copy(before).getAsJsonObject() : new JsonObject();
                 doc.addProperty("schemaVersion",1); doc.addProperty("targetType",dimensional ? "dimension" : "area");
                 doc.addProperty("targetName",s.target); doc.addProperty("surfaceName",surface);
@@ -398,7 +509,7 @@ public final class ClassicCommands {
                 doc.addProperty("updatedAt",System.currentTimeMillis());
                 after = doc;
             }
-            return areas.save(file,null,before,after,id,player,operator,op,dimension,s.target);
+            return save(file,null,before,after,dimension,s,null);
         }
         boolean parentSigned(JsonObject record) throws IOException {
             String base = ClassicArea.string(record,"base-name");
@@ -451,7 +562,7 @@ public final class ClassicCommands {
             JsonElement before = ClassicDocuments.read(path);
             JsonArray after = ClassicAreas.copy(before).getAsJsonArray();
             JsonObject record = find(after,"name",s.target);
-            if (!s.original.equals(record)) throw new IOException("vizedit.error.conflict");
+            if (!ClassicDocuments.same(s.original,record)) throw new IOException("vizedit.error.conflict");
             boolean owner = operator || signed(record,player);
             boolean permitted = owner;
             if (Arrays.asList("addsubtitle","replacesubtitle","replacesubtitlecolor","expandarea","dividearea","addhint","deletehint").contains(op))
@@ -482,7 +593,9 @@ public final class ClassicCommands {
                 case "addsignature": case "deletesignature": signatures(record,s); break;
                 case "sethigh": altitude(record,s.value); break;
                 case "addsubtitle": case "replacesubtitle":
-                    if (!validName(s.value)) invalid();
+                    if (s.value == null) invalid();
+                    s.value = s.value.replace("/n","\n").replace("\\n","\n").trim();
+                    if (s.value.isEmpty() || s.value.length()>32767) invalid();
                     record.addProperty("subtitle",s.value);
                     if (s.color != null) record.addProperty("subtitlecolor",s.color);
                     break;
@@ -502,8 +615,7 @@ public final class ClassicCommands {
                 default: invalid();
             }
             JsonArray shrinkCut = "shrinkarea".equals(op) ? s.points : null;
-            return areas.save(path, "name", before, after, id, player, operator || "replaceareagamemode".equals(op),
-                    op, dim, s.target, null, s.target, shrinkCut);
+            return save(path,"name",before,after,dim,s,shrinkCut);
         }
     }
 

@@ -30,7 +30,7 @@ final class LegacyServer {
     private final LegacyEditing editing = new LegacyEditing();
     final ClassicApiServer<EntityPlayerMP> api = new ClassicApiServer<>(
             p -> new areahint.api.internal.Position(p,ClassicAreas.dimension(p.dimension),p.posX,p.posY,p.posZ),
-            p -> p.getGameProfile().getName(),LegacyForge::isOperator);
+            p -> p.getGameProfile().getName(),LegacyForge::isOperator,LegacyFrames.AREA_LIMIT);
     private ClassicAreas areas;
     private ClassicAreaLog activity;
     private File configDir;
@@ -69,7 +69,7 @@ final class LegacyServer {
             areas = ClassicAreas.open(configDir, worldName, () -> integrated && LegacyPersonal.isPrivateServer(server), integrated);
             api.bind(areas);
         } else {
-            areas.reload();
+            areas.reloadCommand();
         }
         areas.setSpectatorFallback(supportsSpectator ? null : defaultMode);
         if (activity == null) activity = new ClassicAreaLog(configDir.toPath().toAbsolutePath().getParent().resolve("areas-hint"),true);
@@ -223,7 +223,9 @@ final class LegacyServer {
             return;
         }
         try {
-            if ("serverlanguage".equals(command)) {
+            if ("api".equals(command)) {
+                LegacyForge.reply(sender,"",areahint.api.v1.AreasHintApi.diagnostics());
+            } else if ("serverlanguage".equals(command)) {
                 if (args.length != 2) { LegacyForge.reply(sender,"","/areahint serverlanguage <locale>"); return; }
                 ClassicLanguage.setServer(args[1]);
                 LegacyForge.reply(sender,"",ClassicLanguage.server("command.success.serverlanguage",args[1]));

@@ -18,6 +18,11 @@ import java.io.IOException;
 public class AreaData {
     public static final String RURAL_TYPE = "rural";
     public static final String URBAN_TYPE = "urban";
+    // 正式域名的永久标识由服务端生成，改名、改色及调整边界时保留。
+    private String id;
+    public String getId() { return id; }
+    public void setId(String id) { this.id = id; }
+
     private String name;                    // 区域名称
     private List<Vertex> vertices;          // 多边形顶点列表
     @SerializedName("second-vertices")
@@ -225,6 +230,20 @@ public class AreaData {
 
     public void setSurfacename(String surfacename) {
         this.surfacename = surfacename;
+    }
+
+    // 几何草稿只贡献本次录制的边界，扩域还会合并新高度，其余属性以服务端正式记录为准。
+    public void applyGeometryFrom(AreaData draft, boolean includeAltitude) {
+        vertices = draft.vertices;
+        secondVertices = draft.secondVertices;
+        if (includeAltitude) altitude = draft.altitude;
+        cacheComputed = false;
+    }
+
+    // 保留副字幕颜色的缺省状态，避免分割时无条件补写白色。
+    public void copySubtitleFrom(AreaData source) {
+        subtitle = source.subtitle;
+        subtitlecolor = source.subtitlecolor;
     }
 
     public String getSubtitle() {

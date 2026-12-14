@@ -1,4 +1,10 @@
 {
+  "api.fields.title": "구역 확장 필드",
+  "api.fields.prompt": "편집기 선택",
+  "api.fields.no_area": "구역 밖에 있거나 구역 데이터를 불러오는 중입니다.",
+  "api.fields.empty": "필드 편집기를 등록한 모드가 없습니다.",
+  "api.fields.stale": "구역이 변경되었습니다. 편집기를 다시 여세요.",
+  "api.fields.error": "필드 편집기를 열 수 없습니다. 로그를 확인하세요.",
   "approval.ui.reviewer": "검토 플레이어: %s",
   "approval.ui.review_type": "검토 유형: %s",
   "urban.error.no_eligible_areas": "현재 차원에 신청 가능한 영역이 없습니다. 일반 플레이어는 signature가 \"{0}\"이거나 signatures 목록에 그 이름이 포함된 rural 영역을 선택할 수 있습니다. 관리자는 권한 레벨 2 이상이어야 합니다.",

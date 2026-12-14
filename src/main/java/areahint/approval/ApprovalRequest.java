@@ -15,6 +15,8 @@ public final class ApprovalRequest {
     public String operation;
     public String dimensionId;
     public String status = "pending";
+    // 冲突申请仍可由管理员打回或拒绝，保持旧审批界面中的待审状态。
+    public boolean conflict;
     public int revision = 1;
     public long createdAt;
     public long updatedAt;

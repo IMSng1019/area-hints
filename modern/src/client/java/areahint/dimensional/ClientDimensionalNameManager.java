@@ -54,7 +54,9 @@ public class ClientDimensionalNameManager {
             dimensionalColors.putAll(DEFAULT_DIMENSIONAL_COLORS);
 
             for (DimensionalNameData data : dataList) {
-                dimensionalNames.put(data.getDimensionId(), data.getDisplayName());
+                if (data == null || data.getDimensionId() == null) continue;
+                if (data.getDisplayName() != null && !data.getDisplayName().trim().isEmpty())
+                    dimensionalNames.put(data.getDimensionId(), data.getDisplayName());
                 if (data.getColor() != null) {
                     dimensionalColors.put(data.getDimensionId(), data.getColor());
                 }

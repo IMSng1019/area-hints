@@ -86,25 +86,8 @@ public class DeleteHintServerNetworking {
                 return;
             }
 
-            // 顶点编辑不授予游戏模式权限，提交审批和直接保存都使用服务器当前的原值。
-            updatedArea.setGamemode(existingArea.getGamemode());
-            // 删除顶点后仍保留服务端确认的城市化状态。
-            updatedArea.setType(existingArea.getExplicitType());
-            updatedArea.setExtensions(existingArea.getExtensions());
-
-            boolean found = false;
-            for (int i = 0; i < areas.size(); i++) {
-                if (areas.get(i).getName().equals(updatedArea.getName())) {
-                    areas.set(i, updatedArea);
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found) {
-                sendResponse(player, false, key("addhint.message.area_3"), lit(updatedArea.getName()));
-                return;
-            }
+            // 只更新服务器列表中的两组顶点，避免旧草稿清空副字幕、签名或扩展字段。
+            existingArea.applyGeometryFrom(updatedArea, false);
 
             // 删除顶点的候选结果先进入审批队列，避免未审批的修改同步到其他玩家。
             if (ApprovalManager.submitAreasIfRequired(player, "deletehint", areaFile, areas)) {

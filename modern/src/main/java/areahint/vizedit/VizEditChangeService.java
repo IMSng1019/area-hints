@@ -1,6 +1,7 @@
 package areahint.vizedit;
 
 import areahint.data.AreaData;
+import areahint.file.JsonHelper;
 import areahint.util.ColorUtil;
 import areahint.vizedit.geometry.VizEditGeometry;
 import com.google.gson.*;
@@ -75,7 +76,7 @@ public final class VizEditChangeService {
             fields.entrySet().stream().filter(entry -> !"description".equals(entry.getKey()))
                 .forEach(entry -> proposed.add(entry.getKey(), entry.getValue().deepCopy()));
             normalizeSubtitle(proposed, fields);
-            normalize(proposed, fittedBoundary);
+            normalize(proposed, fittedBoundary, !creating && !fields.has("vertices"));
             if (original != null) preserveEquivalentFields(original, proposed);
         }
         String newName = deleting ? target : text(proposed, "name", false);
@@ -102,14 +103,15 @@ public final class VizEditChangeService {
             }
             if (deleting && !currentChildren.isEmpty()) throw error("children");
         }
-        AreaData beforeArea = original == null ? null : GSON.fromJson(original, AreaData.class);
+        AreaData beforeArea = original == null ? null : JsonHelper.fromJsonSingle(original);
         if (creating) {
             require(permissions, "easyadd", null);
-            if (GSON.fromJson(proposed, AreaData.class).hasSubtitle()) require(permissions, "addsubtitle", GSON.fromJson(proposed, AreaData.class));
+            AreaData created = JsonHelper.fromJsonSingle(proposed);
+            if (created.hasSubtitle()) require(permissions, "addsubtitle", created);
         }
         else if (deleting) require(permissions, "delete", beforeArea);
         else {
-            AreaData afterArea = GSON.fromJson(proposed, AreaData.class);
+            AreaData afterArea = JsonHelper.fromJsonSingle(proposed);
             if (renamed || levelDelta != 0 || !Objects.equals(beforeArea.getBaseName(), afterArea.getBaseName())
                     || !Objects.equals(beforeArea.getSurfacename(), afterArea.getSurfacename())) {
                 require(permissions, "rename", beforeArea);
@@ -136,7 +138,7 @@ public final class VizEditChangeService {
                 if (name.equals(target)) continue;
                 JsonObject descendant = actual.get(name).deepCopy();
                 if (levelDelta != 0) {
-                    require(permissions, "rename", GSON.fromJson(descendant, AreaData.class));
+                    require(permissions, "rename", JsonHelper.fromJsonSingle(descendant));
                     long shifted = (long) level(descendant) + levelDelta;
                     if (shifted < 1 || shifted > Integer.MAX_VALUE) throw error("level");
                     descendant.addProperty("level", shifted);
@@ -163,12 +165,17 @@ public final class VizEditChangeService {
             dimensionId, author, permissions, descriptions);
         if (before.isEmpty() && after.isEmpty() && description.change() == null) throw error("no_changes");
         JsonArray document = new JsonArray();
-        merged.values().forEach(value -> document.add(value.deepCopy()));
+        // 保持旧记录顺序，重叠域名的命中顺序不能因改名、改色、描述编辑而改变。
+        for (String name : actual.keySet()) {
+            if (name.equals(target) && deleting) continue;
+            document.add(merged.get(name.equals(target) ? newName : name).deepCopy());
+        }
+        if (creating) document.add(proposed.deepCopy());
         JsonArray dependencies = new JsonArray();
         dependent.forEach(name -> dependencies.add(actual.get(name).deepCopy()));
         JsonObject replayFields = deleting ? new JsonObject() : fields(proposed);
-        // 未主动修改的副字幕不进入重提投影，重提时保留服务端后来更新的内容。
-        for (String key : List.of("subtitle", "subtitlecolor")) if (!fields.has(key)) replayFields.remove(key);
+        // 重放仅包含本次提交的属性，部分更新不能在审批时附带量化或改写未申请的边界。
+        if (!creating) replayFields.entrySet().removeIf(entry -> !fields.has(entry.getKey()));
         if (!deleting && fields.has("description")) replayFields.add("description", fields.get("description").deepCopy());
         return new Prepared(document, before, after, dependencies, operation, target, deleting ? null : newName,
             replayFields, description.change(), description.dependencies(), descriptions == null ? 0 : descriptions.updatedAt());
@@ -195,7 +202,7 @@ public final class VizEditChangeService {
         return result;
     }
 
-    private static void normalize(JsonObject object, List<AreaData.Vertex> fittedBoundary) {
+    private static void normalize(JsonObject object, List<AreaData.Vertex> fittedBoundary, boolean keepBoundary) {
         object.addProperty("name", text(object, "name", false));
         object.addProperty("level", level(object));
         for (String key : List.of("surfacename", "base-name")) {
@@ -215,6 +222,8 @@ public final class VizEditChangeService {
             object.add("altitude", min == null && max == null ? JsonNull.INSTANCE
                 : GSON.toJsonTree(new AreaData.AltitudeData(max, min)));
         }
+        // 单属性编辑保留正式记录的原始坐标、顶点附加字段和二级顶点。
+        if (keepBoundary) return;
         // 快捷录点已在当前目录写锁内校验并贴合，小数交点直接保存才能和相邻旧域名准确共边。
         if (fittedBoundary != null) {
             object.add("vertices", GSON.toJsonTree(fittedBoundary));
@@ -272,8 +281,8 @@ public final class VizEditChangeService {
 
     // 属性表单会补齐缺省值，但语义未变时恢复原始存在性和值，不能借改名附带重写高度或颜色。
     private static void preserveEquivalentFields(JsonObject original, JsonObject proposed) {
-        AreaData before = GSON.fromJson(original, AreaData.class);
-        AreaData after = GSON.fromJson(proposed, AreaData.class);
+        AreaData before = JsonHelper.fromJsonSingle(original);
+        AreaData after = JsonHelper.fromJsonSingle(proposed);
         if (sameAltitude(before.getAltitude(), after.getAltitude())) restoreField(original, proposed, "altitude");
         String oldColor = before.getColor(), newColor = after.getColor();
         if (Objects.equals(oldColor, newColor) || oldColor.startsWith("#") && oldColor.equalsIgnoreCase(newColor)) {

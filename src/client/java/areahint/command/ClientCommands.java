@@ -1,5 +1,10 @@
 package areahint.command;
 
+import areahint.api.internal.Extensions;
+import areahint.api.v1.AreasHintApi;
+import areahint.api.v1.FieldEditor;
+import areahint.commandui.WizardSelectionListScreen;
+import java.util.ArrayList;
 import areahint.AreashintClient;
 import areahint.commandui.AddCommandVisualController;
 import areahint.commandui.CommandPanelScreen;
@@ -48,6 +53,14 @@ public final class ClientCommands {
         String[] words = input.trim().split("\\s+", 3);
         if (!"areahint".equals(words[0])) return false;
         String name = words.length > 1 ? words[1] : "";
+        if ("fields".equals(name)) {
+            var game = MinecraftClient.getInstance();
+            var session = game.getNetworkHandler();
+            pending.addLast(() -> {
+                if (session != null && game.getNetworkHandler() == session) showFieldEditors(game);
+            });
+            return true;
+        }
         if (!ClientWorldFolderManager.handlesPersonalCommands()) return false;
         if (!ClientWorldFolderManager.isLocalEditing()) {
             message("vizedit.error.storage");
@@ -69,6 +82,42 @@ public final class ClientCommands {
             }
         });
         return true;
+    }
+
+    // 入口只交给玩家主动选择的联动编辑器，第三方仍须在服务端校验编辑权限。
+    private static void showFieldEditors(MinecraftClient game) {
+        var selected = AreasHintApi.client().current().value().flatMap(location -> location.leaf()).orElse(null);
+        if (selected == null) {
+            message("api.fields.no_area");
+            return;
+        }
+        var items = new ArrayList<WizardSelectionListScreen.SelectionItem<FieldEditor>>();
+        for (FieldEditor editor : Extensions.editors()) {
+            try {
+                items.add(new WizardSelectionListScreen.SelectionItem<>(editor, editor.label(), selected.name()));
+            } catch (RuntimeException error) {
+                AreashintClient.LOGGER.warn("读取扩展字段编辑器失败", error);
+            }
+        }
+        if (items.isEmpty()) {
+            message("api.fields.empty");
+            return;
+        }
+        var screen = new WizardSelectionListScreen<FieldEditor>(null, "api.fields.title", "api.fields.prompt", items, editor -> {
+            game.setScreen(null);
+            var current = AreasHintApi.client().current().value().flatMap(location -> location.leaf()).orElse(null);
+            if (current != selected) {
+                message("api.fields.stale");
+                return;
+            }
+            try {
+                editor.open(current);
+            } catch (RuntimeException error) {
+                AreashintClient.LOGGER.warn("打开扩展字段编辑器失败", error);
+                message("api.fields.error");
+            }
+        }, () -> {});
+        game.setScreen(screen);
     }
 
     private static void execute(MinecraftClient client, String name, String arguments) {

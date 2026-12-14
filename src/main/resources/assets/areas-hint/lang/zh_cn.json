@@ -1,4 +1,10 @@
 {
+  "api.fields.title": "域名扩展字段",
+  "api.fields.prompt": "选择编辑器",
+  "api.fields.no_area": "当前未进入普通域名，或域名数据尚未就绪。",
+  "api.fields.empty": "没有模组注册字段编辑器。",
+  "api.fields.stale": "域名已变化，请重新打开编辑器。",
+  "api.fields.error": "无法打开字段编辑器，请查看日志。",
   "approval.ui.reviewer": "审批玩家：%s",
   "approval.ui.review_type": "审批类型：%s",
   "urban.error.no_eligible_areas": "当前维度没有可申请城市化的域名：普通玩家只能选择 signature 为“{0}”或 signatures 包含该名字的 rural 域名；管理员需要至少 2 级权限。",

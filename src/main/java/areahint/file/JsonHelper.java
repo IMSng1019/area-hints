@@ -37,6 +37,13 @@ public class JsonHelper {
     public static String toJsonSingle(AreaData areaData) {
         return gson.toJson(areaData);
     }
+
+    // 列表编辑包不传扩展值，只发送内置属性，避免公开字段触发 writeString 长度限制。
+    public static String toEditJson(AreaData areaData) {
+        JsonObject row = gson.toJsonTree(areaData).getAsJsonObject();
+        row.remove("extensions");
+        return row.toString();
+    }
     
     /**
      * 将JSON字符串反序列化为AreaData列表
@@ -90,6 +97,7 @@ public class JsonHelper {
             JsonObject jsonObject = json.getAsJsonObject();
             
             AreaData areaData = new AreaData();
+            if (jsonObject.has("id") && jsonObject.get("id").isJsonPrimitive()) areaData.setId(jsonObject.get("id").getAsString());
             if (jsonObject.has("extensions") && jsonObject.get("extensions").isJsonObject()) {
                 areaData.setExtensions(jsonObject.getAsJsonObject("extensions"));
             }

@@ -781,7 +781,11 @@ public class AreashintClient implements ClientModInitializer {
 		LOGGER.info("重新加载维度{}的区域文件：{}", currentDimension.toString(), dimensionFileName);
 
 		// 获取文件路径并检查是否存在：这里只用文件大小做日志，不再为日志整份读取文件（loadAreaData 会读取一次）
-		Path areaFile = areahint.world.ClientWorldFolderManager.getWorldDimensionFile(dimensionFileName);
+		if (dimensionFileName == null) {
+            reloadAreaIndex(null);
+            return;
+        }
+        Path areaFile = areahint.world.ClientWorldFolderManager.getWorldDimensionFile(dimensionFileName);
 		LOGGER.info("[调试] 重新加载区域文件路径: {}", areaFile.toAbsolutePath());
 		try {
 			if (java.nio.file.Files.exists(areaFile)) {
@@ -802,12 +806,7 @@ public class AreashintClient implements ClientModInitializer {
 	 * @return 区域数据文件名
 	 */
 	public static String getDimensionFileName(Identifier dimension) {
-		if (dimension.getPath().equals("the_nether")) {
-			return Areashint.NETHER_FILE;
-		} else if (dimension.getPath().equals("the_end")) {
-			return Areashint.END_FILE;
-		} else {
-			return Areashint.OVERWORLD_FILE;
-		}
+        // 自定义维度只使用自己的维度域名，禁止借用同路径的原版文件。
+        return areahint.integration.ServerAreaApi.fileName(dimension.toString());
 	}
 }

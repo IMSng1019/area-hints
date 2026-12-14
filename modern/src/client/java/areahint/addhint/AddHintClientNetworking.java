@@ -19,7 +19,7 @@ public class AddHintClientNetworking {
     public static void sendToServer(AreaData area, String dimension) {
         try {
             NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
-            JsonObject json = AreaDataConverter.toJsonObject(area);
+            JsonObject json = AreaDataConverter.toEditObject(area);
             buf.writeString(json.toString());
             buf.writeString(dimension);
             ClientNetworkCompat.get().sendToServer(Channel.ADDHINT_AREA_CHANNEL, buf);

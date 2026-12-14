@@ -1,4 +1,10 @@
 {
+  "api.fields.title": "Custom fields o’ the land",
+  "api.fields.prompt": "Pick yer editor",
+  "api.fields.no_area": "No land here, or the charts ain’t ready yet.",
+  "api.fields.empty": "No matey signed up a field editor.",
+  "api.fields.stale": "The land’s changed. Open yer editor again.",
+  "api.fields.error": "Can’t open the field editor. Read the ship’s log.",
   "approval.ui.reviewer": "REVIEWER: %s",
   "approval.ui.review_type": "REVIEW TYPE: %s",
   "urban.error.no_eligible_areas": "NO ELIGIBLE DOMAINZ IN DIS DIMENSHUN. PICK rural DOMAINZ WITH signature \"{0}\" OR DAT NAEM IN signatures. OPZ NEED PERMISHUN LEVEL 2 OR HIGHER.",

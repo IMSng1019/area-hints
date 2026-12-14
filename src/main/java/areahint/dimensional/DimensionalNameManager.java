@@ -54,7 +54,9 @@ public class DimensionalNameManager {
             dimensionalColors.clear();
             dimensionalSignatures.clear();
             for (DimensionalNameData data : dataList) {
-                dimensionalNames.put(data.getDimensionId(), data.getDisplayName());
+                if (data == null || data.getDimensionId() == null) continue;
+                if (data.getDisplayName() != null && !data.getDisplayName().trim().isEmpty())
+                    dimensionalNames.put(data.getDimensionId(), data.getDisplayName());
                 if (data.getColor() != null) {
                     dimensionalColors.put(data.getDimensionId(), data.getColor());
                 }

@@ -21,6 +21,7 @@ final class Change implements PlayerAreaChange {
         // 跨维度时同名也要触发离开和进入，共同上级留在原位。
         while (common < a.size() && common < b.size()
                 && a.get(common).dimensionId().equals(b.get(common).dimensionId())
+                && a.get(common).id().equals(b.get(common).id())
                 && a.get(common).name().equals(b.get(common).name())) common++;
         List<AreaView> removed = new ArrayList<>(a.subList(common, a.size()));
         Collections.reverse(removed);

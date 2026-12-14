@@ -6,6 +6,7 @@ import java.util.OptionalDouble;
 
 // 只读域名，字段写入和编辑必须使用最新服务端快照的对象。
 public interface AreaView {
+    java.util.UUID id();
     String dimensionId();
     String name();
     int level();

@@ -1,6 +1,9 @@
 package areahint.approval;
 
 import areahint.Areashint;
+import areahint.api.internal.ApiRuntime;
+import areahint.api.v1.ApprovalInfo;
+import areahint.api.v1.ApprovalStatus;
 import areahint.config.ServerConfig;
 import areahint.data.AreaData;
 import areahint.data.DimensionalNameData;
@@ -173,9 +176,13 @@ public final class ApprovalManager {
 
     public static boolean submitDocumentIfRequired(ServerPlayer player, String operation, Path file,
             JsonElement proposed, String dimensionId, List<AreaData> previewAreas) throws IOException {
-        if (!requiresApproval(player)) {
-            return false;
-        }
+        return submitDocument(player, operation, file, proposed, dimensionId, previewAreas) != null;
+    }
+
+    // API 获取与游戏内审批面板相同的持久化编号。
+    public static String submitDocument(ServerPlayer player, String operation, Path file,
+            JsonElement proposed, String dimensionId, List<AreaData> previewAreas) throws IOException {
+        if (!requiresApproval(player, operation)) return null;
         JsonElement before = readDocument(file);
         JsonElement after = proposed == null ? JsonNull.INSTANCE : proposed;
         if (before.equals(after)) {
@@ -193,7 +200,7 @@ public final class ApprovalManager {
             request.previewAreas = toAreas(GSON.toJsonTree(previewAreas).getAsJsonArray());
         }
         saveNew(request);
-        return true;
+        return request.id;
     }
 
     // 可视化申请使用原始 JSON 差异，模型未识别的扩展字段仍随原域名完整保留。
@@ -265,6 +272,9 @@ public final class ApprovalManager {
     // 免审保存同样记录原文和提交标记，描述与域名一起成功或在异常／重启后一起恢复。
     public static void writePrepared(Path areaFile, areahint.vizedit.VizEditChangeService.Prepared prepared) throws IOException {
         var description = prepared.descriptionChange();
+        // 正式写入时才分配新身份，待审差异的重算不依赖随机数。
+        areahint.api.internal.AreaIds.ensure(prepared.document());
+        if (!fitsSync(prepared.document())) throw areahint.vizedit.VizEditChangeService.error("size");
         if (description == null) { writeDocument(areaFile, prepared.document()); return; }
         if (requestFolder == null) throw new IOException("域名编辑事务存储未就绪");
         if (!readDocument(description.file()).equals(description.before())) throw areahint.vizedit.VizEditChangeService.error("conflict");
@@ -316,7 +326,7 @@ public final class ApprovalManager {
 
     private static void saveNew(ApprovalRequest request) throws IOException {
         persist(request);
-        REQUESTS.put(request.id, request);
+        announce(request);
         // 通知失败不会撤销已经持久化的申请，玩家下次查询仍能收到该记录。
         try {
             ApprovalNetworking.broadcast(request, false);
@@ -325,9 +335,63 @@ public final class ApprovalManager {
         }
     }
 
+    // 仅凭申请号不能读取或撤销其他玩家的申请，摘要也不包含原始 JSON、评论等内容。
+    public static Optional<ApprovalInfo> lookup(UUID actor, String id) {
+        ApprovalRequest request = REQUESTS.get(id);
+        if (request == null || !Objects.equals(worldKey, request.worldKey)) return Optional.empty();
+        return info(actor, request);
+    }
+
+    static Optional<ApprovalInfo> info(UUID actor, ApprovalRequest request) {
+        if (actor == null || !actor.toString().equals(request.applicantId)) return Optional.empty();
+        ApprovalStatus status = switch (request.status) {
+            case "pending" -> request.conflict ? ApprovalStatus.CONFLICT : ApprovalStatus.PENDING;
+            case "approved" -> ApprovalStatus.APPROVED;
+            case "rejected" -> ApprovalStatus.REJECTED;
+            case "returned" -> ApprovalStatus.RETURNED;
+            case "cancelled" -> ApprovalStatus.CANCELLED;
+            default -> null;
+        };
+        return status == null ? Optional.empty() : Optional.of(new ApprovalInfo(request.id, actor, status, request.operation));
+    }
+
+    // 先持久化再通知，审批回调中重新查询也能获得已提交的状态。
+    private static void announce(ApprovalRequest request) {
+        ApprovalRequest old = REQUESTS.put(request.id, request);
+        if (old != null && old.status.equals(request.status) && old.conflict == request.conflict) return;
+        notifyStatus(request);
+    }
+
+    private static void notifyStatus(ApprovalRequest request) {
+        if (validId(request.applicantId)) {
+            info(UUID.fromString(request.applicantId), request).ifPresent(ApiRuntime.SERVER::approvalChanged);
+        }
+    }
+
+    public static boolean cancel(UUID actor, String id) {
+        if (lookup(actor, id).isEmpty()) return false;
+        ApprovalRequest stored = REQUESTS.get(id);
+        if (!"pending".equals(stored.status) && !"returned".equals(stored.status)) return false;
+        ApprovalRequest cancelled = copy(stored);
+        cancelled.status = "cancelled";
+        try {
+            update(cancelled);
+        } catch (IOException failure) {
+            Areashint.LOGGER.warn("撤回域名审批失败: {}", id, failure);
+            return false;
+        }
+        try {
+            ApprovalNetworking.broadcast(cancelled, false);
+        } catch (RuntimeException failure) {
+            Areashint.LOGGER.warn("申请已撤回，广播失败: {}", id, failure);
+        }
+        return true;
+    }
+
     public static List<ApprovalRequest> visibleRequests(ServerPlayer player) {
         boolean operator = isOperator(player);
         return REQUESTS.values().stream()
+            .filter(request -> !"cancelled".equals(request.status))
             .filter(request -> operator ? "pending".equals(request.status) : player.getStringUUID().equals(request.applicantId))
             .sorted(Comparator.comparingLong((ApprovalRequest request) -> request.updatedAt).reversed())
             .toList();
@@ -395,9 +459,23 @@ public final class ApprovalManager {
         review.time = System.currentTimeMillis();
         request.reviews.add(review);
         request.status = result;
+        request.conflict = false;
         // 批准先验证整个差异再写入，同一申请涉及的域名必须作为整体处理。
         if ("approved".equals(result)) {
-            applyApproved(player, request);
+            try {
+                applyApproved(player, request);
+            } catch (ApprovalException failure) {
+                // 不写入失败的批准记录，保留当前待审版本供管理员打回，申请人也可撤回。
+                if (failure.getMessage().endsWith("conflict") || failure.getMessage().endsWith("duplicate")) {
+                    ApprovalRequest pending = copy(REQUESTS.get(request.id));
+                    if (!pending.conflict) {
+                        pending.conflict = true;
+                        persist(pending);
+                        announce(pending);
+                    }
+                }
+                throw failure;
+            }
         } else {
             update(request);
         }
@@ -449,8 +527,8 @@ public final class ApprovalManager {
         if ("vizedit".equals(request.operation)) {
             // 可视化审批只能经专用会话修改，通用顶点编辑通道只允许原封不动的预览用于审批回复。
             if (incoming != null && !incoming.isJsonNull()
-                    && !areahint.api.internal.Extensions.outbound(GSON.toJsonTree(request.previewAreas))
-                        .equals(areahint.api.internal.Extensions.outbound(incoming))) {
+                    && !areahint.api.internal.Extensions.forEditor(GSON.toJsonTree(request.previewAreas))
+                        .equals(areahint.api.internal.Extensions.forEditor(incoming))) {
                 throw error("invalid");
             }
             return;
@@ -487,6 +565,7 @@ public final class ApprovalManager {
             JsonObject expected = GSON.toJsonTree(original).getAsJsonObject();
             // 客户端的回传只包含公开字段，草稿始终从服务端预览恢复完整的扩展值。
             draft.add("extensions", expected.get("extensions"));
+            draft.add("id", expected.get("id"));
             JsonObject attributes = draft.deepCopy();
             expected.remove("vertices");
             expected.remove("second-vertices");
@@ -694,6 +773,8 @@ public final class ApprovalManager {
                         vizPrepared = areahint.vizedit.VizEditServerService.validateApproval(request, areas);
                         if (!vizPrepared.before().equals(change.before) || !vizPrepared.after().equals(change.after)
                                 || request.changes.size() != (vizPrepared.descriptionChange() == null ? 1 : 2)) throw error("invalid");
+                        areahint.api.internal.AreaIds.ensure(vizPrepared.document());
+                        if (!fitsSync(vizPrepared.document())) throw error("invalid");
                         replacements.put(file, vizPrepared.document());
                     } else {
                         // 描述的路径和内容必须与服务端重建结果一致，不能借审批记录写入其他文件。
@@ -717,9 +798,13 @@ public final class ApprovalManager {
                 JsonArray merged = "applyurbanarea".equals(request.operation)
                     ? mergeUrbanAreas(change, current) : mergeAreas(change, current, request.operation);
                 validateRelationships(merged, change);
+                areahint.api.internal.AreaIds.ensure(merged);
+                if (!fitsSync(merged)) throw error("invalid");
                 replacements.put(file, merged);
             } else if ("dimensions".equals(change.kind)) {
-                replacements.put(file, mergeCollection(change, current, canonicalDimensions(current), "dimensionId"));
+                JsonArray dimensions = mergeCollection(change, current, canonicalDimensions(current), "dimensionId");
+                if (!fitsDimensionSync(dimensions)) throw error("invalid");
+                replacements.put(file, dimensions);
             } else {
                 if (!current.equals(change.before)) {
                     throw error("conflict");
@@ -767,16 +852,22 @@ public final class ApprovalManager {
         } catch (IOException e) {
             Areashint.LOGGER.warn("审批已完成，事务日志将在下次启动时清理: {}", journal, e);
         }
+        try {
+            // 状态先进入审批表，再刷新快照；外部监听批准事件时即可读取已生效的域名。
+            ApiRuntime.SERVER.approved("dividearea".equals(request.operation), () -> refreshApproved(reviewer, request));
+        } catch (RuntimeException failure) {
+            Areashint.LOGGER.warn("审批已通过，广播失败: {}", request.id, failure);
+        }
+        notifyStatus(request);
+    }
+
+    private static void refreshApproved(ServerPlayer reviewer, ApprovalRequest request) {
         if ("vizedit".equals(request.operation)) {
-            try {
-                ServerNetworking.sendAllAreaDataToAll();
-            } catch (RuntimeException exception) {
-                // 域名及审批状态已经原子提交，广播异常不能向审批人伪报事务失败。
-                Areashint.LOGGER.warn("可视化审批已通过，域名广播失败", exception);
-            }
+            ServerNetworking.sendAllAreaDataToAll();
             return;
         }
         areahint.dimensional.DimensionalNameManager.loadDimensionalNames();
+        if (Areashint.getServer() != null) areahint.integration.ServerAreaApi.refreshCustomDimensions(Areashint.getServer());
         if ("applyurbanarea".equals(request.operation) && Areashint.getServer() != null) {
             // 城市化成功后复用完整 reload，令客户端数据、域名缓存及现有模式策略同步刷新。
             areahint.command.ServerCommands.reload(reviewer.createCommandSourceStack());
@@ -841,6 +932,20 @@ public final class ApprovalManager {
         request.previewAreas = new ArrayList<>(List.of(proposal));
     }
 
+    // 按正式写盘格式及实际公开的字段计数，避免大体积私有配置阻止正常编辑。
+    public static boolean fitsSync(JsonArray document) {
+        String json = GSON.toJson(document);
+        int limit = areahint.network.AreaDataChunkNetworking.MAX_LENGTH;
+        return json.length() <= limit || areahint.api.internal.Extensions.outbound(json).length() <= limit;
+    }
+
+    // 维度名和颜色共用一个普通字符串包，未识别的配置属性不参与发送。
+    public static boolean fitsDimensionSync(JsonArray document) {
+        List<DimensionalNameData> names = new ArrayList<>();
+        for (JsonElement item : document) names.add(GSON.fromJson(item, DimensionalNameData.class));
+        return new Gson().toJson(names).length() <= 32767;
+    }
+
     static JsonArray mergeAreas(ApprovalRequest.Change change, JsonElement current, String operation)
             throws IOException, ApprovalException {
         JsonArray merged = mergeCollection(change, current, canonicalAreas(current), "name");
@@ -868,6 +973,18 @@ public final class ApprovalManager {
             if (!after.containsKey(name)) continue;
             JsonObject original = rawAreas.get(name);
             if (original == null && inheritedName != null) original = rawAreas.get(inheritedName);
+            // 仅把实际批准的属性合并回原始 JSON，保留未编辑的顶点精度与历史属性。
+            if (original != null) {
+                JsonObject baseline = before.get(original.get("name").getAsString());
+                if (baseline != null) {
+                    area = rebaseObject(baseline, area, original);
+                    merged.set(i, area);
+                }
+            }
+            // 创建与划分得到新身份，改名和普通编辑永远沿用服务端原始身份。
+            if (original == null || "dividearea".equals(operation)) area.addProperty("id", UUID.randomUUID().toString());
+            else if (original.has("id")) area.add("id", original.get("id").deepCopy());
+            else area.remove("id");
             // 普通审批不授予扩展字段写权限，改名继承当前原文，划分再次核对允许复制的字段。
             area.remove("extensions");
             if (original != null && original.has("extensions") && original.get("extensions").isJsonObject()) {
@@ -992,9 +1109,20 @@ public final class ApprovalManager {
         Map<String, JsonObject> before = index(change.before.getAsJsonArray(), key);
         Map<String, JsonObject> after = index(change.after.getAsJsonArray(), key);
         for (var entry : before.entrySet()) {
-            if (!entry.getValue().equals(actual.get(entry.getKey()))) {
-                throw error("conflict");
+            JsonObject expected = entry.getValue();
+            JsonObject live = actual.get(entry.getKey());
+            if (expected.equals(live)) continue;
+            if (live == null || !"name".equals(key)) throw error("conflict");
+            JsonObject comparable = live.deepCopy();
+            // 旧申请没有身份字段，仅在其余属性完全相同时允许迁移。
+            if (!expected.has("id") || expected.get("id").isJsonNull()) {
+                if (expected.has("id")) comparable.add("id", JsonNull.INSTANCE);
+                else comparable.remove("id");
+            } else if (after.containsKey(entry.getKey())) {
+                // 同一身份上的扩展更新不会阻塞显示属性审批，合并时始终取最新的正式值。
+                comparable.add("extensions", expected.get("extensions"));
             }
+            if (!expected.equals(comparable)) throw error("conflict");
         }
         for (String name : after.keySet()) {
             if (!before.containsKey(name) && actual.containsKey(name)) {
@@ -1009,7 +1137,10 @@ public final class ApprovalManager {
             if (!before.containsKey(name)) {
                 result.add(item.deepCopy());
             } else if (after.containsKey(name)) {
-                result.add(after.get(name).deepCopy());
+                // 用规范化快照判断冲突，保存时只把审批涉及的维度属性应用到原文。
+                result.add("dimensionId".equals(key)
+                        ? rebaseObject(before.get(name), after.get(name), item.getAsJsonObject())
+                        : after.get(name).deepCopy());
                 written.add(name);
             }
         }
@@ -1070,6 +1201,10 @@ public final class ApprovalManager {
             JsonArray newAfter = new JsonArray();
             for (String name : before.keySet()) {
                 if (!actual.containsKey(name)) {
+                    throw error("conflict");
+                }
+                JsonElement expectedId = before.get(name).get("id");
+                if (expectedId != null && !expectedId.isJsonNull() && !expectedId.equals(actual.get(name).get("id"))) {
                     throw error("conflict");
                 }
                 newBefore.add(actual.get(name).deepCopy());
@@ -1147,8 +1282,9 @@ public final class ApprovalManager {
     private static void update(ApprovalRequest request) throws IOException {
         request.revision++;
         request.updatedAt = System.currentTimeMillis();
+        request.conflict = false;
         persist(request);
-        REQUESTS.put(request.id, request);
+        announce(request);
     }
 
     private static void persist(ApprovalRequest request) throws IOException {
@@ -1318,7 +1454,7 @@ public final class ApprovalManager {
     private static List<AreaData> toAreas(JsonArray array) {
         List<AreaData> result = new ArrayList<>();
         for (JsonElement item : array) {
-            result.add(GSON.fromJson(item, AreaData.class));
+            result.add(JsonHelper.fromJsonSingle(item.getAsJsonObject()));
         }
         return result;
     }
@@ -1356,6 +1492,7 @@ public final class ApprovalManager {
             JsonObject area = element.getAsJsonObject();
             if (!area.has("gamemode")) area.add("gamemode", JsonNull.INSTANCE);
             if (!area.has("extensions")) area.add("extensions", JsonNull.INSTANCE);
+            if (!area.has("id")) area.add("id", JsonNull.INSTANCE);
             // 历史申请缺失或空白的 type 都补为农村类型，与当前模型规范化后的快照保持一致。
             area.addProperty("type", typeValue(area));
         }

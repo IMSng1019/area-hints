@@ -16,8 +16,8 @@ public class DivideAreaClientNetworking {
     public static void sendDividedAreasToServer(AreaData area1, AreaData area2, String originalAreaName, String dimension) {
         try {
             NetworkBuf buf = ClientNetworkCompat.get().newBuffer();
-            JsonObject json1 = AreaDataConverter.toJsonObject(area1);
-            JsonObject json2 = AreaDataConverter.toJsonObject(area2);
+            JsonObject json1 = AreaDataConverter.toEditObject(area1);
+            JsonObject json2 = AreaDataConverter.toEditObject(area2);
             buf.writeString(json1.toString());
             buf.writeString(json2.toString());
             buf.writeString(originalAreaName);

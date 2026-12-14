@@ -57,7 +57,7 @@ public final class ClassicForgeMod {
     private final GameActions game = new GameActions();
     private final areahint.classic.ClassicApiServer<ServerPlayerEntity> api = new areahint.classic.ClassicApiServer<>(
             p -> new areahint.api.internal.Position(p,ClassicPlatform.dimension(p),ClassicPlatform.x(p),ClassicPlatform.y(p),ClassicPlatform.z(p)),
-            p -> p.getGameProfile().getName(),p -> p.hasPermissionLevel(2));
+            p -> p.getGameProfile().getName(),p -> p.hasPermissionLevel(2),EditorChannel.MAX);
     private final java.util.Set<UUID> debug = new java.util.HashSet<>();
     private final Map<UUID,Integer> intervals = new HashMap<>();
     private final Map<UUID, String> subscribers = new HashMap<>();
@@ -267,6 +267,11 @@ public final class ClassicForgeMod {
                 .then(literal("boundviz").executes(ctx -> open(ctx.getSource(), "boundviz")))
                 .then(literal("on").executes(ctx -> toggle(ctx.getSource(), true)))
                 .then(literal("off").executes(ctx -> toggle(ctx.getSource(), false)))
+                .then(literal("api").requires(source -> permitted(source,"api",true))
+                        .executes(ctx -> {
+                            ctx.getSource().sendFeedback(new StringTextComponent(areahint.api.v1.AreasHintApi.diagnostics()),false);
+                            return 1;
+                        }))
                 .then(literal("reload").requires(source -> permitted(source,"reload",false))
                         .executes(ctx -> reload(ctx.getSource())))
                 .then(literal("serverlanguage").requires(source -> source.getEntity() instanceof ServerPlayerEntity
@@ -358,7 +363,7 @@ public final class ClassicForgeMod {
             areas = ClassicAreas.open(FMLPaths.CONFIGDIR.get().toFile(), name, () -> integrated && !server.getPublic(), integrated);
             api.bind(areas);
         } else {
-            areas.reload();
+            areas.reloadCommand();
         }
         ClassicIntegrations.start(areas,ClassicPlatform.root(server));
         if (activity == null) activity = new ClassicAreaLog(FMLPaths.GAMEDIR.get().resolve("areas-hint"),true);

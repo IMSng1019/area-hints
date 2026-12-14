@@ -17,6 +17,16 @@ public class AreaDataConverter {
      * @return JsonObject
      */
     public static JsonObject toJsonObject(AreaData areaData) {
+        JsonObject jsonObject = toEditObject(areaData);
+        if (jsonObject != null) {
+            JsonObject extensions = areaData.getExtensions();
+            if (extensions != null) jsonObject.add("extensions", extensions);
+        }
+        return jsonObject;
+    }
+
+    // 旧几何协议只发送内置属性，避免扩展值撑破单包上限，正式字段由服务端从当前文件回填。
+    public static JsonObject toEditObject(AreaData areaData) {
         if (areaData == null) {
             return null;
         }
@@ -24,6 +34,7 @@ public class AreaDataConverter {
         JsonObject jsonObject = new JsonObject();
         
         // 基本字段
+        if (areaData.getId() != null) jsonObject.addProperty("id", areaData.getId());
         jsonObject.addProperty("name", areaData.getName());
         jsonObject.addProperty("level", areaData.getLevel());
         jsonObject.addProperty("base-name", areaData.getBaseName());
@@ -37,8 +48,6 @@ public class AreaDataConverter {
         }
         jsonObject.addProperty("color", areaData.getColor());
         jsonObject.addProperty("surfacename", areaData.getSurfacename());
-        JsonObject extensions = areaData.getExtensions();
-        if (extensions != null) jsonObject.add("extensions", extensions);
         // 显式类型随编辑保留，旧记录和新建农村域名继续省略 type 字段。
         if (areaData.getExplicitType() != null) {
             jsonObject.addProperty("type", areaData.getExplicitType());
@@ -98,6 +107,7 @@ public class AreaDataConverter {
         }
         
         AreaData areaData = new AreaData();
+        if (jsonObject.has("id") && jsonObject.get("id").isJsonPrimitive()) areaData.setId(jsonObject.get("id").getAsString());
         if (jsonObject.has("extensions") && jsonObject.get("extensions").isJsonObject()) {
             areaData.setExtensions(jsonObject.getAsJsonObject("extensions"));
         }

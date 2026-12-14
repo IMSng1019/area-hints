@@ -2,6 +2,7 @@ package areahint.classic;
 
 import areahint.data.ConfigData;
 import areahint.api.internal.Extensions;
+import areahint.api.internal.AreaIds;
 import areahint.api.internal.PathLookup;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -184,19 +185,37 @@ public final class ClassicAreas {
     }
 
     public synchronized void reload() throws IOException {
+        reload(false);
+    }
+
+    // 命令重载单独标记来源，审批刷新维度名称时保留审批来源。
+    public synchronized void reloadCommand() throws IOException {
+        reload(true);
+    }
+
+    private void reload(boolean command) throws IOException {
         try {
-            loadDocuments();
+            loadDocuments(command);
         } catch (IOException e) {
             if (api != null) api.failed();
             throw e;
         }
     }
 
-    private void loadDocuments() throws IOException {
+    private void loadDocuments(boolean command) throws IOException {
         Map<String, Dimension> loaded = new HashMap<>();
         for (String path : PATHS) {
             Path file = directory.resolve(path + ".json");
-            loaded.put("minecraft:" + path, new Dimension(file, read(file)));
+            // 先验证旧文件结构，再为正式存档或个人目录补充稳定标识。
+            JsonArray records = read(file);
+            Dimension parsed = new Dimension(file, records);
+            try {
+                if (AreaIds.ensure(records))
+                    parsed = new Dimension(file,new JsonParser().parse(AreaIds.migrate(file)).getAsJsonArray());
+            } catch (IllegalArgumentException invalid) {
+                throw new IOException("域名标识无效 " + file,invalid);
+            }
+            loaded.put("minecraft:" + path, parsed);
         }
         Map<String, Hint> names = new HashMap<>();
         Map<String, JsonObject> info = new HashMap<>();
@@ -223,7 +242,8 @@ public final class ClassicAreas {
         descriptionSnapshots.clear();
         dataVersion++;
         ClassicIntegrations.changed();
-        publishAll();
+        if (api != null && command) areahint.api.internal.ApiRuntime.SERVER.reload(this::publishAll);
+        else publishAll();
     }
 
     public synchronized Hint hint(String dimensionId, double x, double y, double z) {
@@ -310,6 +330,7 @@ public final class ClassicAreas {
             object = new JsonParser().parse(json).getAsJsonObject();
             // 原始 JSON 指令也必须经过字段注册方写入，不允许代写其他模组的配置。
             object.remove("extensions");
+            object.remove("id");
             area = new ClassicArea(object);
         } catch (RuntimeException e) {
             throw new IOException("域名 JSON 无效: " + e.getMessage(), e);
@@ -348,6 +369,7 @@ public final class ClassicAreas {
         policy.addProperty("enabled",enabled);
         policy.addProperty("title",dimensionName(dimension));
         policy.addProperty("color",dimensionColor(dimension));
+        policy.addProperty("signature",dimensionSignature(dimension));
         policy.addProperty("world",directory.getFileName().toString().substring("localhost_".length()));
         policy.add("dimensions",dimensionRows);
         JsonObject config = ClassicServerSettings.toJson();
@@ -366,24 +388,33 @@ public final class ClassicAreas {
     String save(Path path, String key, JsonElement before, JsonElement after, UUID id, String player,
                         boolean operator, String operation, String dimension, String name, JsonObject related,String subject,
                         JsonArray recorded) throws IOException {
-        if (!ClassicDocuments.read(path).equals(before)) throw new IOException("approval.error.conflict");
+        return save(path,key,before,after,id,player,operator,operation,dimension,name,related,subject,recorded,true);
+    }
+
+    // 联动提交使用独立上下文，不消费玩家正在修订的打回申请。
+    String save(Path path, String key, JsonElement before, JsonElement after, UUID id, String player,
+                boolean operator, String operation, String dimension, String name, JsonObject related,String subject,
+                JsonArray recorded, boolean useRevision) throws IOException {
+        if (!ClassicDocuments.same(ClassicDocuments.read(path),before)) throw new IOException("approval.error.conflict");
+        if ("name".equals(key)) AreaIds.ensure(after.getAsJsonArray());
         // 下级占满被切除的部分时，贴合可能恰好恢复原边界。
         if ("shrinkarea".equals(operation) && before.equals(after)) return name;
         validateDocument(path, after);
         boolean urban = "applyurbanarea".equals(operation);
         if (urban && !ClassicServerSettings.isSubmitUrbanArea()) throw new IOException("approval.error.disabled");
         if (id != null && !operator && approvalEnabled(urban)) {
-            JsonObject edit = revisions.get(id);
+            JsonObject edit = useRevision ? revisions.get(id) : null;
             boolean revising = edit != null && operation.equals(ClassicArea.string(edit,"operation")) &&
                     dimension.equals(ClassicArea.string(edit,"dimension"));
             String requestId = documents.submit(path, key, before, after, id, player, operation, dimension,
                     revising ? edit : null,related,subject,recorded);
             if (revising) revisions.remove(id);
+            if (api != null) approvalChanged(documents.visible(requestId,id,false));
             return requestId;
         }
         if (related == null) ClassicDocuments.write(path, after);
         else documents.transaction(path,before,after,related,null);
-        refreshDocument(path);
+        refreshDocument(path,operation,false);
         return name;
     }
 
@@ -392,6 +423,7 @@ public final class ClassicAreas {
             Dimension current=entry.getValue();
             if (current.file.equals(path)) {
                 Dimension validated = new Dimension(path, document.getAsJsonArray());
+                if (api != null && !api.fits(Extensions.outbound(validated.snapshot))) throw new IOException("vizedit.error.size");
                 for (ClassicArea area : validated.byName.values()) {
                     if (area.level == 1) {
                         if (area.parent!=null && (validated.byName.containsKey(area.parent) ||
@@ -411,7 +443,7 @@ public final class ClassicAreas {
         }
     }
 
-    void refreshDocument(Path path) throws IOException {
+    void refreshDocument(Path path, String operation, boolean approved) throws IOException {
         dataVersion++;
         descriptionSnapshots.clear();
         if (dimensionFile().equals(path)) { reload(); return; }
@@ -419,7 +451,13 @@ public final class ClassicAreas {
             if (entry.getValue().file.equals(path)) {
                 entry.setValue(new Dimension(path, read(path)));
                 ClassicIntegrations.changed();
-                if (api != null) api.publish(entry.getKey(), dimensionName(entry.getKey()), entry.getValue());
+                if (api != null) {
+                    Runnable refresh = () -> api.publish(entry.getKey(), dimensionName(entry.getKey()), entry.getValue());
+                    boolean split = "dividearea".equals(operation);
+                    if (approved) areahint.api.internal.ApiRuntime.SERVER.approved(split,refresh);
+                    else if (split) areahint.api.internal.ApiRuntime.SERVER.split(refresh);
+                    else refresh.run();
+                }
                 return;
             }
         }
@@ -484,6 +522,16 @@ public final class ClassicAreas {
     public synchronized String dimensionName(String id) {
         JsonObject info = dimensionInfo.get(id);
         return info == null ? id : ClassicArea.string(info, "displayName");
+    }
+
+    public synchronized String dimensionSignature(String id) {
+        JsonObject info = dimensionInfo.get(id);
+        return info == null ? null : ClassicArea.string(info,"signature");
+    }
+
+    void approvalChanged(JsonObject request) {
+        // 个人目录和临时解析器均不得向集成服务端发送审批事件。
+        if (api != null) areahint.api.internal.ApiRuntime.SERVER.approvalChanged(ClassicDocuments.info(request));
     }
 
     public synchronized String dimensionColor(String id) {
@@ -576,6 +624,18 @@ public final class ClassicAreas {
         String snapshot = docs.toString();
         descriptionSnapshots.put(dim,snapshot);
         return snapshot;
+    }
+
+    // 联动改名和改联合域名沿用可视化编辑器的介绍迁移规则，目标已有介绍时保留原文。
+    JsonObject renameDescription(String dim,UUID playerId,String author,boolean operator,JsonObject original,JsonObject next) throws IOException {
+        String source = new ClassicArea(original).displayName;
+        String target = new ClassicArea(next).displayName;
+        if (source.equals(target)) return null;
+        JsonObject action = new JsonObject();
+        action.add("before",original);
+        action.add("sourceBefore",ClassicDocuments.read(descriptionPath(dim,source,false)));
+        action.add("descriptionBefore",ClassicDocuments.read(descriptionPath(dim,target,false)));
+        return editDescription(dim,playerId,author,operator,action,next);
     }
 
     private JsonObject editDescription(String dim,UUID playerId,String author,boolean operator,JsonObject action,JsonObject next) throws IOException {

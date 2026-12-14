@@ -187,8 +187,9 @@ public class FileManager {
         
         try {
             String json = Files.readString(path, StandardCharsets.UTF_8);
-            return GSON.fromJson(json, new TypeToken<List<AreaData>>(){}.getType());
-        } catch (IOException | JsonSyntaxException e) {
+            // 与 API 和服务端几何共用二级顶点 y/z 及数组格式的兼容解析。
+            return JsonHelper.fromJson(json);
+        } catch (IOException | com.google.gson.JsonParseException | IllegalStateException e) {
             Areashint.LOGGER.error("读取区域数据失败: " + e.getMessage());
             return new ArrayList<>();
         }

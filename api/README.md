@@ -1,14 +1,14 @@
-# Areas Hint Java API v1
+# Areas Hint Java API v1.3.0
 
 联动模组通过 [`areahint.api.v1`](src/main/java/areahint/api/v1/) 访问域名。游戏服务端负责玩法判定和保存，客户端可读取本地玩家所在域名、边界与公开字段。
 
 ## 引入依赖
 
-在 Areas Hint 仓库根目录运行 `.\gradlew.bat :1.20.4:areaHintsApiJar`，得到 `versions/1.20.4/build/api/area-hints-api-1.0.0.jar`。将这个 Java 8 接口包复制到联动项目的 `libs/`，在联动项目的 `build.gradle` 中添加以下编译依赖。
+在 Areas Hint 仓库根目录运行 `.\gradlew.bat :1.20.4:areaHintsApiJar`，得到 `versions/1.20.4/build/api/area-hints-api-1.3.0.jar`。将这个 Java 8 接口包复制到联动项目的 `libs/`，在联动项目的 `build.gradle` 中添加以下编译依赖。
 
 ```groovy
 dependencies {
-    compileOnly files('libs/area-hints-api-1.0.0.jar')
+    compileOnly files('libs/area-hints-api-1.3.0.jar')
 }
 ```
 
@@ -17,6 +17,8 @@ dependencies {
 ## 注册与生命周期
 
 服务端用 `AreasHintApi.server().onReload(callback)` 监听重载完成（包括内容未变的重载）。用 `onSnapshotChanged` 监听每个维度首次加载和实际内容变化。
+
+`AreasHintApi.version()` 返回接口版本。可用 `AreasHintApi.supports(ApiFeature.FIELD_TRANSACTIONS)` 等判断功能。兼容 1.0.0 的可选联动先用反射检查 `AreasHintApi.class.getMethod("version")` 是否存在，再加载使用新增类型的类。接口版本独立于模组版本，接口包名保持 v1。
 
 初始化时取得**联动模组自身**的容器，传给下例的 `MusicIntegration` 构造器。`id` 指联动模组的登记 ID。接口会核对容器实例，直接传字符串或模组主类实例会被拒绝。
 
@@ -27,7 +29,7 @@ dependencies {
 | Forge 26.x | `ModList.getModContainerById(id).get()` |
 | Forge 1.7.10、1.8.9、1.12.2 | `Loader.instance().getIndexedModList().get(id)` |
 
-常规初始化只注册一次。监听器跨存档保留，停用联动时调用 `close()`。实时查询和写入在所属端游戏主线程执行，后台任务可持有不可变的 `AreaSnapshot` 并调用它的 `locate`。缓存结果时用 `sessionId()`、完整维度 ID 和 `revision()` 区分连接、维度与版本。
+常规初始化只注册一次。普通监听器跨存档保留，审批监听器绑定服务端会话，停用联动时调用 `close()`。实时查询和写入在所属端游戏主线程执行，后台任务可持有不可变的 `AreaSnapshot` 并调用它的 `locate`。缓存结果时用 `sessionId()`、完整维度 ID 和 `revision()` 区分连接、维度与版本。
 
 ## 主要接口
 
@@ -41,9 +43,16 @@ dependencies {
 | 监听数据变化 | 两端的 `onSnapshotChanged(listener)`、服务端的 `onReload(callback)` |
 | 提交内置属性修改 | `server().submit(actor, AreaEdit.recolor(area, color))` 或 `server().submit(actor, AreaEdit.subtitle(area, text))` |
 
-`PlayerAreaChange.left()` 从内向外排列，`entered()` 从外向内排列。玩家从王宫走到同属王都的码头，事件只包含离开王宫、进入码头。域名身份按真实名称和维度匹配，显示名相同不影响判定。事件按游戏刻结束时的位置采样，一刻内穿过又离开的狭窄域名可能不会被观测到。
+`PlayerAreaChange.left()` 从内向外排列，`entered()` 从外向内排列。玩家从王宫走到同属王都的码头，事件只包含离开王宫、进入码头。玩家进出按维度、UUID 和真实名称判定，改名产生数据变化事件，显示名相同不影响判定。事件按游戏刻结束时的位置采样，一刻内穿过又离开的狭窄域名可能不会被观测到。
 
 `INITIAL` 表示首次定位或故障恢复，`POSITION` 包括同维度传送，`DIMENSION_CHANGE` 表示跨维度，`RESPAWN` 表示重生，`DATA_CHANGE` 表示数据变更导致路径变化，`DISCONNECT` 表示离线。奖励类联动应筛选原因，另行记录任务是否已经完成。
+
+## 存档、层级和几何
+
+- **永久 ID** 使用普通域名顶层 `id`，值为 UUID 字符串。旧文件首次需要补齐时在同目录保存一次 `<文件名>.pre-api-id.bak`，请将备份作为服务端数据保管。非法或同文件重复 ID 会使加载失败，原文件保留。改名、改色、修改边界保留 ID。新建、分割产生新 ID。旧服务端下发的无 ID 副本只能提供临时标识。
+- **重新绑定** 用 `server.findById(uuid)` 或 `snapshot.findById(uuid)` 取得当前对象。跨维度有多个匹配时全局查询返回空。查看可查询维度用 `server.dimensions()`，查询站在本域名或其命中下级内的在线玩家用 `server.playersIn(area)`。
+- **上级与下级** 在同一快照上调用 `parent`、`children`、`ancestors`、`descendants`、`siblings`、`root`。上级从近到远，下级按层遍历。上级缺失、重名或等级错误时停止追溯。用 `snapshot.members("皇城")` 取得有效显示名相同的成员。维度域名另有 `color()` 和 `signature()`。
+- **几何** 用 `AreaGeometry.contains(area,x,y,z)` 判断单个域名，`intersects(a,b)` 考虑维度与高度且包括接触边界。`area(area)` 为水平面积，`center(area)` 为平面质心，凹多边形的质心可能在域名外。`distanceToBoundary(area,x,z)` 计算水平距离。`snapshot.nearestArea(x,y,z)` 优先返回当前位置命中的最深层域名，否则按三维距离取最近域名。
 
 ## 联动示例
 
@@ -108,10 +117,31 @@ public final class MusicIntegration implements AutoCloseable {
 - **事件。** 从“王都 / 王宫”走到“王都 / 码头”，`left()` 仅含王宫，`entered()` 仅含码头。`POSITION` 包括同维度传送。首次采样、跨维度、重生、数据变更和离线有独立原因。仅曲目或颜色变化时用 `onSnapshotChanged` 刷新缓存。客户端可用 `onLocalChange` 监听本地玩家。
 - **内置字段。** `AreaEdit.subtitle(area, text)` 可设置副字幕。请从真实的服务端操作中取得玩家 UUID，提交时重新取得 `context`。`APPLIED` 表示已生效，`PENDING_APPROVAL` 可通过 `requestId()` 追踪申请。`DENIED`、`INVALID`、`CONFLICT`、`IO_ERROR` 分别代表拒绝、参数错误、冲突和读写失败。
 
-## 扩展字段规则
+## 变更通知
 
-字段保存在域名的 `extensions.<模组 ID>.<字段名>` 下。键允许 1 至 128 个英文字母、数字、下划线、点和短横线，点是键的一部分。支持 `String`（UTF-8 最多 16384 字节）、`Boolean`、`Integer`、`Long` 和有限的 `Double`。`register(key, type)` 默认仅服务端可见。第四个参数 `copyOnSplit` 为 `true` 时，分割产生的新域名继承该字段，默认为 `false`。同一字段重复注册须保持定义一致。
+两端均有 `onChange`、`onAreaCreated`、`onAreaDeleted`、`onAreaRenamed`、`onAreaUpdated`、`onBoundaryChanged`、`onHierarchyChanged`、`onAreaSplit`、`onFieldChanged` 和 `onDimensionChanged`。首次载入只发布快照。修改同一个域名的多个属性时，总监听器收到一个带多种 `kinds()` 的事件。使用 `before()`、`after()`、`changedKeys()`、`changedFields()`、`origin()` 和 `actor()` 获取详情，操作者只在已知时提供。维度属性变更直接比较 `previous().dimension()` 和 `current().dimension()`。
 
-`set` 新增或修改值，`remove` 仅删除指定域名上的该字段。返回 `CREATED`、`UPDATED`、`REMOVED` 或 `UNCHANGED`。失败状态与内置编辑同名。**每次成功写入后重新查询域名。** 旧视图仍代表历史数据，继续写入会遇到 `CONFLICT`。卸载联动模组会保留存档中的字段，未注册的字段不会同步给客户端。
+服务端分割事件用 `splitResults()` 返回新记录。客户端的普通文件同步无法恢复操作来源，按实际增删事件处理。服务端的快照、变更与审批监听器合计每条通知链允许一次主动回写，每刻最多 32 次回写。超过限制返回 `DENIED`。多项修改请合并为一次事务，避免在监听器中无条件写回。
 
-扩展字段写入由联动模组在服务端自行授权。不要直接信任客户端提交的玩家 UUID、域名或字段值。命名空间用于区分数据归属，同一进程中的模组仍需相互信任。
+## 权限与审批
+
+`server.permission(actor,edit)` 提供 `DIRECT`、`REQUIRES_APPROVAL`、`DENIED` 三种预检结果。无效或过期的请求也可能被拒绝。正式提交时重新校验身份、维度、版本、权限和审批策略。玩家重生、断线或切换存档后应重新获取上下文。
+
+| 操作 | 构造请求 |
+|---|---|
+| 创建、删除 | `AreaEdit.create(snapshot,name,level,baseName,vertices,minY,maxY)`、`AreaEdit.delete(area)` |
+| 改名、联合域名 | `AreaEdit.rename(area,name)`、`AreaEdit.surfaceName(area,text)` |
+| 整体替换轮廓、调整高度 | `AreaEdit.boundary(area,vertices)`、`AreaEdit.altitude(area,minY,maxY)`，高度可用 null 表示无限制 |
+| 改色、副字幕 | `AreaEdit.recolor(area,color)`、`AreaEdit.subtitle(area,text)` |
+| 描述 | 通过 `server.description(area)` 读取，使用 `AreaEdit.description(area,text)` 修改，联合域名成员共享描述 |
+| 维度域名名称和颜色 | `AreaEdit.dimensionName(snapshot,name)`、`AreaEdit.dimensionColor(snapshot,color)` |
+
+申请人可通过 `server.approval(actor,requestId)` 查询摘要，用 `server.cancel(actor,requestId)` 撤回仍可撤回的申请。用 `server.onApproval(actor,callback)` 监听在线期间状态变化。可能状态有 `PENDING`、`APPROVED`、`REJECTED`、`RETURNED`、`CONFLICT` 和 `CANCELLED`。审批记录与事件按申请人隔离，断线后重新查询最终状态。结构编辑沿用可视化编辑的几何、签名、审批及描述规则。
+
+## 扩展字段与工具
+
+详见 [扩展字段指南](FIELDS.md)，包含标量、列表、UUID、嵌套 JSON、自定义编解码器、上级继承、分割复制、批量事务及客户端编辑入口。
+
+- 管理员可用 `/areahint api` 查看接口版本、字段定义和监听器数量。
+- `/areahint fields` 打开本地注册的编辑器选择界面。经典 Forge 1.14.4 和 1.16.5 用 `/areahint fields [序号]`，1.7.10、1.8.9、1.12.2 用 `/areahintfields [序号]`。编辑器由联动模组提供，写入请求仍须在服务端自行授权。
+- [KubeJS 服务端脚本示例](examples/kubejs/server_scripts/area_hints.js) 使用 `Java.loadClass` 加载 `AreaScripts`。脚本环境需要允许加载该类。`player(uuid字符串)`、`at(维度,x,y,z)`、`local()` 返回只读 Map。先检查 `status` 是否为 `READY`，域名外没有 `name` 和 `id`。只有 `local()` 在客户端线程调用。

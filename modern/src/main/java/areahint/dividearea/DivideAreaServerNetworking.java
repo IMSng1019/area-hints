@@ -68,8 +68,12 @@ public class DivideAreaServerNetworking {
             area2.setType(originalArea.getExplicitType());
             // 分割只继承注册方显式允许复制的字段，忽略两个客户端草稿中的扩展对象。
             var inherited = areahint.api.internal.Extensions.split(originalArea.getExtensions());
+            area1.setId(java.util.UUID.randomUUID().toString());
+            area2.setId(java.util.UUID.randomUUID().toString());
             area1.setExtensions(inherited);
             area2.setExtensions(inherited);
+            area1.copySubtitleFrom(originalArea);
+            area2.copySubtitleFrom(originalArea);
             // 分割涉及删除原域名并新增两个域名，必须作为同一份候选结果审批。
             if (ApprovalManager.requiresApproval(player)) {
                 String fileName = Packets.getFileNameForDimension(dimType);
@@ -92,7 +96,7 @@ public class DivideAreaServerNetworking {
                 sendResponse(player, false, key("dividearea.error.save"));
                 return;
             }
-            ServerNetworking.sendAllAreaDataToAll();
+            areahint.api.internal.ApiRuntime.SERVER.split(ServerNetworking::sendAllAreaDataToAll);
             sendResponse(player, true,
                 key("dividearea.success.divide_prefix"), lit(origName),
                 key("dividearea.success.divide_mid1"), lit(area1.getName()),

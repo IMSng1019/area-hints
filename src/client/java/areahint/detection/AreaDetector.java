@@ -32,6 +32,10 @@ public class AreaDetector {
      * @param fileName 区域数据文件名
      */
     public void loadAreaData(String fileName) {
+        if (fileName == null) {
+            index = AreaIndex.EMPTY;
+            return;
+        }
         // 使用客户端世界文件夹管理器获取文件路径
         Path areaFile = areahint.world.ClientWorldFolderManager.getWorldDimensionFile(fileName);
         List<AreaData> loadedAreas = FileManager.readAreaData(areaFile);

@@ -12,6 +12,9 @@ import java.util.function.Consumer;
 final class LegacyFrames {
     private static final int CHUNK = 24 * 1024;
     private static final int MAX = 4 * 1024 * 1024;
+    // 旧版把动作、维度和令牌拼入同一个 UTF-8 数据帧，预留最长的普通域名编辑前缀。
+    static final int AREA_LIMIT = MAX - ("editor\nminecraft:the_nether\n" + new java.util.UUID(0,0) + "\n")
+            .getBytes(StandardCharsets.UTF_8).length;
     private final Deque<String> complete = new ArrayDeque<>();
     private ByteArrayOutputStream bytes;
     private int total;

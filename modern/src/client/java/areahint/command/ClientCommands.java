@@ -33,7 +33,7 @@ import java.util.Set;
 public final class ClientCommands {
     private static final ArrayDeque<Runnable> pending = new ArrayDeque<>();
     private static final Set<String> localCommands = Set.of("help", "boundviz", "language", "on", "off",
-        "add", "easyadd", "addarea", "editviz", "vizedit");
+        "add", "easyadd", "crosshairadd", "addarea", "editviz", "vizedit");
 
     private ClientCommands() { }
 
@@ -132,8 +132,8 @@ public final class ClientCommands {
                 if (arguments.isEmpty()) AddCommandVisualController.open(null);
                 else createLocalArea(arguments);
             }
-            case "easyadd", "addarea" -> {
-                if (arguments.isEmpty()) EasyAddVisualController.openFromCommandUi(null);
+            case "easyadd", "crosshairadd", "addarea" -> {
+                if (arguments.isEmpty()) EasyAddVisualController.openFromCommandUi(null, "areahint " + name);
                 else runEasyAddStep(arguments);
             }
         }

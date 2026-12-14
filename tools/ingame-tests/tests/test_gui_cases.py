@@ -73,8 +73,8 @@ class GuiContractTest(unittest.TestCase):
                 jar.writestr("areahint/classic/ClassicMenuFlow.class", b"")
             current = gui_cases.expected_routes(target, release)
             self.assertEqual(len(old), 51)
-            self.assertEqual(current - old, {"description", "addarea"})
-            self.assertEqual(len(current), 53)
+            self.assertEqual(current - old, {"description", "addarea", "crosshairadd"})
+            self.assertEqual(len(current), 54)
 
     def test_command_entry_contract_matches_checked_in_registries(self):
         for root in [ROOT / "src/client/java", ROOT / "modern/src/client/java"]:

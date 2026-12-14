@@ -410,6 +410,7 @@ public class ServerCommands {
                 
             // easyadd 命令（带多个子命令）
             .then(createEasyAddCommand("easyadd"))
+            .then(createEasyAddCommand("crosshairadd"))
 
             // addarea 是 easyadd 的完整别名，权限与执行逻辑都复用 EasyAdd。
             .then(createEasyAddCommand("addarea"))
@@ -640,16 +641,15 @@ public class ServerCommands {
     /**
      * 创建EasyAdd命令树。
      * <p>
-     * easyadd 与 addarea 需要保持完全一致，所以这里集中维护所有子命令；
-     * 新增或调整EasyAdd流程时，只需要改这一处，两个指令会同时生效。
+     * 三个入口共用权限与全部子命令，取点方式只在启动向导时确定。
      *
-     * @param commandName 指令名称，例如 easyadd 或 addarea
+     * @param commandName 指令名称
      * @return 已绑定EasyAdd执行逻辑的命令节点
      */
     private static LiteralArgumentBuilder<ServerCommandSource> createEasyAddCommand(String commandName) {
         return literal(commandName)
             .requires(source -> PermissionService.hasCommandPermission(source, PermissionNodes.EASYADD, 0))
-            .executes(ServerCommands::executeEasyAddStart)
+            .executes(context -> executeEasyAddStart(context, "crosshairadd".equals(commandName)))
             .then(literal("cancel")
                 .executes(ServerCommands::executeEasyAddCancel))
             .then(literal("level")
@@ -822,6 +822,7 @@ public class ServerCommands {
         source.sendMessage(Text.translatable("help.command.replacesubtitlesize"));
         source.sendMessage(Text.translatable("help.command.add"));
         source.sendMessage(Text.translatable("help.command.easyadd"));
+        source.sendMessage(Text.translatable("help.command.crosshairadd"));
         source.sendMessage(Text.translatable("help.command.vizedit"));
         source.sendMessage(Text.translatable("help.command.addarea"));
         source.sendMessage(Text.translatable("help.command.recolor"));
@@ -1608,7 +1609,7 @@ public class ServerCommands {
     /**
      * 处理EasyAdd开始命令（仅客户端）
      */
-    private static int executeEasyAddStart(CommandContext<ServerCommandSource> context) {
+    private static int executeEasyAddStart(CommandContext<ServerCommandSource> context, boolean crosshair) {
         ServerCommandSource source = context.getSource();
         
         // 检查是否为客户端命令
@@ -1620,7 +1621,7 @@ public class ServerCommands {
         // 发送客户端命令
         try {
             // 通过网络发送到客户端处理
-            sendClientCommand(source, "areahint:easyadd_start");
+            sendClientCommand(source, crosshair ? "areahint:easyadd_crosshair_start" : "areahint:easyadd_start");
             return Command.SINGLE_SUCCESS;
         } catch (Exception e) {
             source.sendMessage(Text.translatable("command.error.start_2").append(Text.literal(e.getMessage())));

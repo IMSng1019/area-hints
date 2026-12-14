@@ -18,7 +18,14 @@ import net.minecraft.network.chat.Style;
  * 使用聊天消息和可点击组件实现交互
  */
 public class EasyAddUI {
-    
+    private static String cancelHint() {
+        return I18nManager.translate(EasyAddManager.getInstance().isCrosshair() ? "crosshairadd.cancel_hint" : "easyadd.message.cancel_2");
+    }
+
+    private static String commandRoot() {
+        return EasyAddManager.getInstance().commandRoot();
+    }
+
     /**
      * 显示域名名称输入界面
      */
@@ -26,15 +33,15 @@ public class EasyAddUI {
         Minecraft client = Minecraft.getInstance();
         if (client.player == null) return;
         
-        client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate("easyadd.title.area.add")));
+        client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate(EasyAddManager.getInstance().isCrosshair() ? "commandui.crosshairadd.title" : "easyadd.title.area.add")));
         client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate("easyadd.prompt.area.name_2")));
         client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate("easyadd.message.general_8")));
         
         // 显示取消按钮
         MutableComponent cancelButton = Component.literal(I18nManager.translate("addhint.error.cancel"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd cancel"))
-                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("easyadd.message.cancel_2"))))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "cancel"))
+                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(cancelHint())))
                 .withColor(ChatFormatting.RED));
 
         client.player.sendSystemMessage(cancelButton);
@@ -56,8 +63,8 @@ public class EasyAddUI {
         // 显示取消按钮
         MutableComponent cancelButton = Component.literal(I18nManager.translate("addhint.error.cancel"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd cancel"))
-                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("easyadd.message.cancel_2"))))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "cancel"))
+                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(cancelHint())))
                 .withColor(ChatFormatting.RED));
 
         client.player.sendSystemMessage(cancelButton);
@@ -75,26 +82,26 @@ public class EasyAddUI {
         // 创建等级选择按钮
         MutableComponent level1Button = Component.literal(I18nManager.translate("dividearea.button.area"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd level 1"))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "level 1"))
                 .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("dividearea.prompt.area_2"))))
                 .withColor(ChatFormatting.AQUA));
 
         MutableComponent level2Button = Component.literal(I18nManager.translate("dividearea.button.area_3"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd level 2"))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "level 2"))
                 .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("dividearea.prompt.area_3"))))
                 .withColor(ChatFormatting.YELLOW));
 
         MutableComponent level3Button = Component.literal(I18nManager.translate("dividearea.button.area_2"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd level 3"))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "level 3"))
                 .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("dividearea.prompt.area_4"))))
                 .withColor(ChatFormatting.LIGHT_PURPLE));
 
         MutableComponent cancelButton = Component.literal(I18nManager.translate("addhint.error.cancel"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd cancel"))
-                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("easyadd.message.cancel_2"))))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "cancel"))
+                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(cancelHint())))
                 .withColor(ChatFormatting.RED));
         
         // 组合按钮显示
@@ -125,7 +132,7 @@ public class EasyAddUI {
             MutableComponent areaButton = Component.literal("§6[" + displayName + "]")
                 .setStyle(Style.EMPTY
                     .withClickEvent(TextEventCompat.runCommand(
-                        "/areahint easyadd base \"" + area.getName() + "\""))
+                        commandRoot() + "base \"" + area.getName() + "\""))
                     .withHoverEvent(TextEventCompat.showText(
                         Component.nullToEmpty(I18nManager.translate("addhint.prompt.general") + displayName + I18nManager.translate("easyadd.message.area.parent"))))
                     .withColor(ChatFormatting.GOLD));
@@ -136,8 +143,8 @@ public class EasyAddUI {
         // 显示取消按钮
         MutableComponent cancelButton = Component.literal(I18nManager.translate("addhint.error.cancel"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd cancel"))
-                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("easyadd.message.cancel_2"))))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "cancel"))
+                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(cancelHint())))
                 .withColor(ChatFormatting.RED));
 
         client.player.sendSystemMessage(cancelButton);
@@ -155,26 +162,26 @@ public class EasyAddUI {
         // 显示操作选项
         MutableComponent continueButton = Component.literal(I18nManager.translate("addhint.button.record.continue"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd continue"))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "continue"))
                 .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("dividearea.message.coordinate.record.continue"))))
                 .withColor(ChatFormatting.GREEN));
 
         MutableComponent finishButton = Component.literal(I18nManager.translate("easyadd.button.record.finish"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd finish"))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "finish"))
                 .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("easyadd.message.coordinate.record.confirm"))))
                 .withColor(ChatFormatting.AQUA));
 
         MutableComponent cancelButton = Component.literal(I18nManager.translate("addhint.error.cancel"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd cancel"))
-                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("easyadd.message.cancel_2"))))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "cancel"))
+                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(cancelHint())))
                 .withColor(ChatFormatting.RED));
         
         MutableComponent buttonRow = Component.empty().append(continueButton);
         if (count > 0) {
             MutableComponent undoButton = Component.literal(I18nManager.translate("easyadd.record.undo"))
-                .setStyle(Style.EMPTY.withClickEvent(TextEventCompat.runCommand("/areahint easyadd undo"))
+                .setStyle(Style.EMPTY.withClickEvent(TextEventCompat.runCommand(commandRoot() + "undo"))
                     .withColor(ChatFormatting.YELLOW));
             buttonRow.append(Component.literal("  ")).append(undoButton);
         }
@@ -229,14 +236,14 @@ public class EasyAddUI {
         // 显示确认和取消按钮
         MutableComponent saveButton = Component.literal(I18nManager.translate("easyadd.button.area.save"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd save"))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "save"))
                 .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("easyadd.message.area.save.confirm"))))
                 .withColor(ChatFormatting.GREEN));
 
         MutableComponent cancelButton = Component.literal(I18nManager.translate("addhint.error.cancel"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd cancel"))
-                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("easyadd.message.cancel_2"))))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "cancel"))
+                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(cancelHint())))
                 .withColor(ChatFormatting.RED));
         
         MutableComponent buttonRow = Component.empty()
@@ -268,7 +275,7 @@ public class EasyAddUI {
         // 自动计算按钮
         MutableComponent autoButton = Component.literal(I18nManager.translate("easyadd.button.altitude"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd altitude auto"))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "altitude auto"))
                 .withHoverEvent(TextEventCompat.showText(
                     Component.nullToEmpty(I18nManager.translate("easyadd.message.altitude.record.expand_2"))))
                 .withColor(ChatFormatting.AQUA));
@@ -276,7 +283,7 @@ public class EasyAddUI {
         // 自定义按钮
         MutableComponent customButton = Component.literal(I18nManager.translate("command.button.altitude"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd altitude custom"))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "altitude custom"))
                 .withHoverEvent(TextEventCompat.showText(
                     Component.nullToEmpty(I18nManager.translate("easyadd.prompt.altitude_7"))))
                 .withColor(ChatFormatting.LIGHT_PURPLE));
@@ -284,7 +291,7 @@ public class EasyAddUI {
         // 不限制高度按钮
         MutableComponent unlimitedButton = Component.literal(I18nManager.translate("command.button.altitude_2"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd altitude unlimited"))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "altitude unlimited"))
                 .withHoverEvent(TextEventCompat.showText(
                     Component.nullToEmpty(I18nManager.translate("command.message.area.altitude.coordinate"))))
                 .withColor(ChatFormatting.YELLOW));
@@ -292,8 +299,8 @@ public class EasyAddUI {
         // 取消按钮
         MutableComponent cancelButton = Component.literal(I18nManager.translate("command.error.cancel"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd cancel"))
-                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("easyadd.message.cancel_2"))))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "cancel"))
+                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(cancelHint())))
                 .withColor(ChatFormatting.RED));
         MutableComponent buttonRow = Component.empty()
             .append(autoButton)
@@ -373,8 +380,8 @@ public class EasyAddUI {
         // 取消按钮
         MutableComponent cancelButton = Component.literal(I18nManager.translate("command.error.cancel"))
             .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand("/areahint easyadd cancel"))
-                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("easyadd.message.cancel_2"))))
+                .withClickEvent(TextEventCompat.runCommand(commandRoot() + "cancel"))
+                .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(cancelHint())))
                 .withColor(ChatFormatting.RED));
 
         client.player.sendSystemMessage(row1);
@@ -392,9 +399,7 @@ public class EasyAddUI {
      * 创建颜色选择按钮
      */
     private static MutableComponent createColorButton(String colorName, String colorValue, String minecraftColor) {
-        String command = colorValue.equals("custom") ? 
-            "/areahint easyadd color custom" : 
-            "/areahint easyadd color " + colorValue;
+        String command = commandRoot() + "color " + colorValue;
         
         return Component.literal(minecraftColor + "[" + colorName + "]")
             .setStyle(Style.EMPTY

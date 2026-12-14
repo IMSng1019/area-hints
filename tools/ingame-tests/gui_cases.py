@@ -21,7 +21,7 @@ for names, classes in (
     ("debug", ("DebugScreen",)),
     ("language serverlanguage", (_SELECTION,)),
     ("on off reload firstdimname_skip", (_CONFIRM,)),
-    ("frequency easyadd addarea firstdimname", ("WizardTextInputScreen",)),
+    ("frequency easyadd crosshairadd addarea firstdimname", ("WizardTextInputScreen",)),
     ("hintrender titlestyle titlesize replacesubtitlesize add settp check", ("WizardOptionScreen",)),
     ("replacesoundevent", ("SoundEventCategoryScreen",)),
     ("soundlevel", ("SoundLevelScreen",)),
@@ -37,9 +37,10 @@ for names, classes in (
     MODERN_ROUTES.update(dict.fromkeys(names.split(), classes))
 
 _TITLE_KEYS = {"help": "commandui.help.title", "editviz": "vizedit.ui.title",
+               "crosshairadd": "commandui.crosshairadd.name.title",
                "easyadd": "commandui.easyadd.name.title", "addarea": "commandui.easyadd.name.title"}
-OLDER_CLASSIC_ROUTES = (set(MODERN_ROUTES) - {"addarea"}) | {"approval"}
-CLASSIC_ROUTES = OLDER_CLASSIC_ROUTES | {"addarea", "description"}
+OLDER_CLASSIC_ROUTES = (set(MODERN_ROUTES) - {"addarea", "crosshairadd"}) | {"approval"}
+CLASSIC_ROUTES = OLDER_CLASSIC_ROUTES | {"addarea", "description", "crosshairadd"}
 _PANEL, _LIST = "CommandPanelScreen", "CommandListScreen"
 _CLASSIC_MENUS = {"LegacyMenuScreen", "CommandMenu"}
 
@@ -347,7 +348,7 @@ class Gui:
                               f"{name} 应显示 {title}，页面类型 {MODERN_ROUTES[name]}")
 
     def flow_destination(self, name, old_page):
-        if name in {"easyadd", "addarea"}:
+        if name in {"easyadd", "addarea", "crosshairadd"}:
             return self.wait_view(lambda v: _short(v) in {"LegacyEasyAddScreen", "EasyAddScreen"}
                                   and v.get("classicEasyAddStep") == "NAME"
                                   and _actionable(v, "text") and _actionable(v, "button"),

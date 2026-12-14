@@ -54,7 +54,7 @@ public final class EasyAddVisualController {
         startingFromVisualCommand = true;
         visualStartTicksRemaining = VISUAL_START_TIMEOUT_TICKS;
         if (areahint.world.ClientWorldFolderManager.isLocalEditing()) {
-            EasyAddManager.getInstance().startEasyAdd();
+            EasyAddManager.getInstance().startEasyAdd("areahint crosshairadd".equals(command));
             return;
         }
         CommandUiActions.runCommandAndClose(parent, command);
@@ -79,11 +79,11 @@ public final class EasyAddVisualController {
             return;
         }
         areahint.util.ClientScreenCompat.setScreen(client, new WizardTextInputScreen(parentScreen,
-            "commandui.easyadd.name.title",
+            EasyAddManager.getInstance().titleKey("name"),
             List.of(new WizardTextInputScreen.FieldSpec("commandui.easyadd.name.label",
                 "commandui.easyadd.name.placeholder", "", 80)),
             "commandui.easyadd.name.prompt",
-            "commandui.easyadd.name.detail",
+            EasyAddManager.getInstance().isCrosshair() ? "commandui.crosshairadd.name.detail" : "commandui.easyadd.name.detail",
             errorKey,
             values -> EasyAddManager.getInstance().handleVisualNameInput(values.get(0)),
             () -> EasyAddManager.getInstance().cancelEasyAdd()));
@@ -95,7 +95,7 @@ public final class EasyAddVisualController {
             return;
         }
         areahint.util.ClientScreenCompat.setScreen(client, new WizardTextInputScreen(parentScreen,
-            "commandui.easyadd.surface.title",
+            EasyAddManager.getInstance().titleKey("surface"),
             List.of(new WizardTextInputScreen.FieldSpec("commandui.easyadd.surface.label",
                 "commandui.easyadd.surface.placeholder", "", 80)),
             "commandui.easyadd.surface.prompt",
@@ -111,7 +111,7 @@ public final class EasyAddVisualController {
             return;
         }
         areahint.util.ClientScreenCompat.setScreen(client, new WizardOptionScreen(parentScreen,
-            "commandui.easyadd.level.title",
+            EasyAddManager.getInstance().titleKey("level"),
             "commandui.easyadd.level.prompt",
             "commandui.easyadd.level.detail",
             List.of(
@@ -137,7 +137,7 @@ public final class EasyAddVisualController {
             items.add(new WizardSelectionListScreen.SelectionItem<>(area, displayName, detail));
         }
         areahint.util.ClientScreenCompat.setScreen(client, new WizardSelectionListScreen<>(parentScreen,
-            "commandui.easyadd.base.title",
+            EasyAddManager.getInstance().titleKey("base"),
             "commandui.easyadd.base.prompt",
             items,
             area -> EasyAddManager.getInstance().handleBaseSelection(area.getName()),
@@ -157,7 +157,7 @@ public final class EasyAddVisualController {
             return;
         }
         areahint.util.ClientScreenCompat.setScreen(client, new WizardOptionScreen(parentScreen,
-            "commandui.easyadd.altitude.title",
+            EasyAddManager.getInstance().titleKey("altitude"),
             altitudePrompt(recordedPoints),
             "commandui.easyadd.altitude.detail",
             List.of(
@@ -179,7 +179,7 @@ public final class EasyAddVisualController {
             return;
         }
         areahint.util.ClientScreenCompat.setScreen(client, new WizardTextInputScreen(parentScreen,
-            "commandui.easyadd.altitude.custom.title",
+            EasyAddManager.getInstance().titleKey("altitude.custom"),
             List.of(
                 new WizardTextInputScreen.FieldSpec("commandui.easyadd.altitude.min",
                     "commandui.easyadd.altitude.min.placeholder", "", 12),
@@ -198,7 +198,7 @@ public final class EasyAddVisualController {
             return;
         }
         areahint.util.ClientScreenCompat.setScreen(client, new WizardOptionScreen(parentScreen,
-            "commandui.easyadd.color.title",
+            EasyAddManager.getInstance().titleKey("color"),
             "commandui.easyadd.color.prompt",
             "commandui.easyadd.color.detail",
             colorOptions(),
@@ -211,7 +211,7 @@ public final class EasyAddVisualController {
             return;
         }
         areahint.util.ClientScreenCompat.setScreen(client, new WizardTextInputScreen(parentScreen,
-            "commandui.easyadd.color.custom.title",
+            EasyAddManager.getInstance().titleKey("color.custom"),
             List.of(new WizardTextInputScreen.FieldSpec("commandui.easyadd.color.custom.label",
                 "commandui.easyadd.color.custom.placeholder", "#FFFFFF", 16)),
             "commandui.easyadd.color.custom.prompt",

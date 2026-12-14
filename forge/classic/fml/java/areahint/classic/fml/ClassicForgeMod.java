@@ -4,6 +4,7 @@ import areahint.classic.ClassicAreas;
 import areahint.classic.ClassicAreaLog;
 import areahint.classic.ClassicCommands;
 import areahint.classic.ClassicCompletions;
+import areahint.classic.ClassicEasyAdd;
 import areahint.classic.ClassicIntegrations;
 import areahint.classic.ClassicLanguage;
 import areahint.classic.ClassicServerSettings;
@@ -563,10 +564,10 @@ public final class ClassicForgeMod {
                 if (subscribers.containsKey(player.getUniqueID())) EditorChannel.toClient(player,"config","debug "+(debug.contains(player.getUniqueID()) ? "on" : "off"));
                 source.sendFeedback(new TranslationTextComponent(debug.contains(player.getUniqueID()) ? "debug.hint.general" : "debug.hint.general_2"),false);
             } else {
-                String action = "addarea".equals(cmd) ? "easyadd" : cmd;
+                String action = ClassicEasyAdd.isCommand(cmd) ? "easyadd" : cmd;
                 if (!permitted(source,action,false)) return denied(source);
                 initialSync(player);
-                EditorChannel.toClient(player,"easyadd".equals(action) ? "easyargs" : "config",action+" "+raw);
+                EditorChannel.toClient(player,"easyadd".equals(action) ? "easyargs" : "config",cmd+" "+raw);
             }
             return 1;
         } catch (IOException failure) {

@@ -166,8 +166,8 @@ final class ClientPresentation {
         if (!ClientEditor.canEditPersonal(mc)) { ClientEditor.notify("vizedit.client.invalid_session"); return true; }
         if (ClassicMenu.requiresServer(name)) { ClientEditor.notify("command.message.general_19"); return true; }
         if ("help".equals(name) || "settings".equals(name)) mc.displayGuiScreen(new CommandMenu(body.isEmpty() ? null : name));
-        else if ("easyadd".equals(name) || "addarea".equals(name)) {
-            ClientEditor.easy(java.util.Arrays.copyOfRange(words,1,words.length));
+        else if (areahint.classic.ClassicEasyAdd.isCommand(name)) {
+            ClientEditor.easy("crosshairadd".equals(name), java.util.Arrays.copyOfRange(words,1,words.length));
         } else if ("editviz".equals(name) || "vizedit".equals(name)) {
             ClientEditor.open(false);
         } else if ("add".equals(name)) {

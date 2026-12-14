@@ -97,10 +97,19 @@ public final class ClientEditor {
                 }
             } else if ((pressed || held > 0) && held < 10) {
                 if (recording) {
-                    if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD)
-                        ClassicEasyAdd.recordBlock(EDITOR,ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc));
-                    else EDITOR.record(ClientPlatform.x(mc),ClientPlatform.z(mc));
-                    notify("easyadd.message.coordinate.record");
+                    if (ClassicEasyAdd.isCrosshair()) {
+                        int[] point = ClientPlatform.crosshair(mc);
+                        if (point == null) notify("crosshairadd.miss");
+                        else {
+                            ClassicEasyAdd.recordBlock(EDITOR, point[0], point[1], point[2]);
+                            notify("easyadd.message.coordinate.record");
+                        }
+                    } else {
+                        if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD)
+                            ClassicEasyAdd.recordBlock(EDITOR,ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc));
+                        else EDITOR.record(ClientPlatform.x(mc),ClientPlatform.z(mc));
+                        notify("easyadd.message.coordinate.record");
+                    }
                 } else if (ClientPresentation.local()) {
                     if (!ClientPresentation.LOCAL.record(ClientPlatform.x(mc),ClientPlatform.z(mc)))
                         ClientPresentation.localCommand("/areahint description");
@@ -141,7 +150,7 @@ public final class ClientEditor {
 
     static void notifyRecording() {
         String key = ClientPlatform.recordName();
-        String hint = ClientPresentation.label("commandui.easyadd.record.action_hint").replace("{0}", key);
+        String hint = ClientPresentation.label(ClassicEasyAdd.hintKey()).replace("{0}", key);
         Minecraft.getInstance().ingameGUI.getChatGUI().printChatMessage(new net.minecraft.util.text.StringTextComponent(hint));
     }
 
@@ -245,14 +254,16 @@ public final class ClientEditor {
 
     private static void easyArgs(String value) {
         String[] words = value.trim().split("\\s+");
-        easy(java.util.Arrays.copyOfRange(words,1,words.length));
+        easy("crosshairadd".equals(words[0]), java.util.Arrays.copyOfRange(words,1,words.length));
     }
 
-    static void easy(String... args) {
+    static void easy(String... args) { easy(false, args); }
+
+    static void easy(boolean crosshair, String... args) {
         Minecraft mc = Minecraft.getInstance();
         try {
             if (busy) return;
-            String action = ClassicEasyAdd.apply(EDITOR,args,ClientPlatform.y(mc));
+            String action = ClassicEasyAdd.apply(EDITOR,args,ClientPlatform.y(mc),crosshair);
             message = "";
             recording = "record".equals(action);
             if (recording || "cancel".equals(action)) {

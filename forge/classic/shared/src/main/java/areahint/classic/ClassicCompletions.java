@@ -17,7 +17,7 @@ public final class ClassicCompletions {
         switch (command) {
             case "tcp": case "udp": return "teleport";
             case "editviz": return "vizedit";
-            case "addarea": return "easyadd";
+            case "addarea": case "crosshairadd": return "easyadd";
             case "replacesubtitle": return "addsubtitle";
             case "replacedescription": return "adddescription";
             case "replacedimensionalitydescription": return "adddimensionalitydescription";
@@ -93,7 +93,7 @@ public final class ClassicCompletions {
         switch (command) {
             case "approval": options = "list show approve return reject edit resubmit cancel"; break;
             case "debug": options = "on off status"; break;
-            case "easyadd": case "addarea": options = "name surface level base continue undo finish altitude color save cancel"; break;
+            case "easyadd": case "addarea": case "crosshairadd": options = "name surface level base continue undo finish altitude color save cancel"; break;
             case "addhint": options = "select point continue submit approval cancel"; break;
             case "deletehint": options = "select toggle submit approval cancel"; break;
             case "dividearea": options = "select continue point name surface level base color save cancel"; break;

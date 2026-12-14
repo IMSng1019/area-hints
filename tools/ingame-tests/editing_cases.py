@@ -212,6 +212,36 @@ def _points(game, root, coords, classic_commands=True):
             game.key("bound")
 
 
+def _crosshair_points(game, points):
+    # 从比地面高 23 格、往北偏移 24 格的平台瞄准，水面及岩浆表面略低于石块顶面。
+    for i, (x, z) in enumerate(points):
+        game.server(f"setblock {x} 102 {z - 24} minecraft:stone")
+        try:
+            game.place(x + 0.5, z - 23.5, 103)
+            material = ("stone", "water", "lava", "stone")[i]
+            if material != "stone":
+                game.server(f"setblock {x} 79 {z} minecraft:{material}")
+            if i == 0:
+                game.call("look", yaw=0.0, pitch=-90.0)
+                game.ticks(5)
+                game.key("bound")
+                game.ticks(3)
+                if not game.classic:
+                    assert game.state()["points"] == 0, "瞄准天空不应添加顶点"
+            game.call("look", yaw=0.0, pitch=46.0)
+            game.ticks(5)
+            game.key("bound")
+            game.ticks(3)
+            if i == 0:
+                game.step("crosshairadd undo")
+                game.key("bound")
+                game.ticks(3)
+        finally:
+            game.server(f"setblock {x} 102 {z - 24} minecraft:air")
+            if i in (1, 2):
+                game.server(f"setblock {x} 79 {z} minecraft:stone")
+
+
 def _easyadd(game, root):
     # 三种高度独立建域；真实录点后按各自的存档结果验收。
     game.step(root)
@@ -221,16 +251,22 @@ def _easyadd(game, root):
         game.step(root)
         if game.classic:
             game.step(root + " name " + name)
+            game.step(root + " surface " + name + "Surface")
         else:
             game.wait(lambda: game.state().get("easyadd") == "INPUT_NAME", "创建流程等待域名")
             game.chat(name)
             game.wait(lambda: game.state().get("easyadd") == "INPUT_SURFACE_NAME", "创建流程等待联合域名")
             game.chat(name + "Surface")
         game.step(root + " level 2")
-        parent = "QaRemovedParent" if index == 0 and not game.classic else "IngameTown"
+        crosshair = root == "crosshairadd"
+        parent = "QaRemovedParent" if index == 0 and not game.classic and not crosshair else "IngameTown"
         game.step(root + " base " + parent)
         game.step(root + " continue")
-        if index == 0:
+        if crosshair:
+            x = 2 + index * 5
+            points = [(x, 3), (x + 3, 3), (x + 3, 7), (x, 7)]
+            expected = set(points)
+        elif index == 0:
             # 完全圈进市场后仍可逐点撤回，再绘制同时跨出城界、压进市场的新轮廓。
             occupied = [(13, 13), (15, 13), (15, 15)]
             _points(game, root, occupied, classic_commands=False)
@@ -252,9 +288,14 @@ def _easyadd(game, root):
             x = (2 if root == "easyadd" else 16) + index * 3
             points = [(x, 25), (x + 2, 25), (x + 2, 28), (x, 28)]
             expected = set(points)
-        _points(game, root, points, classic_commands=False)
+        if crosshair:
+            _crosshair_points(game, points)
+        else:
+            _points(game, root, points, classic_commands=False)
         game.step(root + " finish")
         game.step(root + " altitude " + altitude)
+        if altitude == "custom" and game.classic:
+            game.step(root + " altitude custom 72 86")
         if altitude == "custom" and not game.classic:
             game.chat("72")
             game.chat("86")
@@ -269,8 +310,10 @@ def _easyadd(game, root):
             height = a.get("altitude") or {}
             if altitude == "unlimited":
                 return not any(height.get(k) is not None for k in ("min", "max"))
-            if altitude == "custom" and not game.classic:
+            if altitude == "custom":
                 return height.get("min") == 72 and height.get("max") == 86
+            if altitude == "auto" and crosshair:
+                return height.get("min") == 74 and height.get("max") == 89
             if altitude == "auto":
                 return height.get("min", 81) <= 80 <= height.get("max", 79)
             return True
@@ -424,7 +467,7 @@ def editing_scenarios(target):
     ]
     if version_tuple(target.mc) >= (26, 3):
         groups.append(("gameplay.editor-pen", "钢笔拖动、松手采样与撤销重做", _pen, ()))
-    for root in ("easyadd", "addarea"):
+    for root in ("easyadd", "addarea", "crosshairadd"):
         groups.append(("commands." + root, "使用绑定键录点创建域名 " + root, lambda g, r=root: _easyadd(g, r), (root,)))
     for root in ("expandarea", "shrinkarea", "addhint", "deletehint", "dividearea"):
         groups.append(("commands." + root, "几何编辑后核对顶点和面积 " + root, lambda g, r=root: _geometry(g, r), (root,)))

@@ -286,7 +286,7 @@ def scenarios(target):
             game = Game(ctx)
             coverage = {"expected": sorted(required), "executed": [], "verified": []}
             ctx.command_coverage = coverage
-            needs_record_key = ident in {"gameplay.bound-key", "commands.easyadd", "commands.addarea",
+            needs_record_key = ident in {"gameplay.bound-key", "commands.easyadd", "commands.addarea", "commands.crosshairadd",
                                          "commands.expandarea", "commands.shrinkarea", "commands.dividearea", "commands.addhint"}
             previous = game.bound_letter() if needs_record_key else None
             try:

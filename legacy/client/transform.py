@@ -117,7 +117,7 @@ def apply(root: Path, version: str):
             source = source.replace("net.minecraft.registry.tag.BlockTags", "net.minecraft.tag.BlockTags")
         if numbers < (1, 19):
             source = source.replace("client.world.getDimensionKey()", "client.world.getRegistryKey()")
-        if numbers == (1, 16, 5) and path.name == "BoundaryTerrainSource.java":
+        if numbers == (1, 16, 5) and path.name in {"BoundaryTerrainSource.java", "CrosshairTarget.java"}:
             # 旧世界的最低方块坐标固定为零，保留对已加载区块的地表采样。
             source = source.replace("world.getBottomY()", "0")
         if path.name == "XaeroCompatImpl1201.java":

@@ -20,7 +20,7 @@ import org.apache.logging.log4j.Logger;
 
 /** 旧版 FML 的服务端状态只由逻辑服务端线程访问。 */
 final class LegacyServer {
-    static final String USAGE = "/areahint <easyadd|editviz|boundviz|check|on|off|reload|add JSON>";
+    static final String USAGE = "/areahint <easyadd|crosshairadd|editviz|boundviz|check|on|off|reload|add JSON>";
     private static final Logger LOG = LogManager.getLogger("areas_hint");
     private final Map<UUID, String> lastTitles = new HashMap<>();
     private final Map<UUID, String> lastModes = new HashMap<>();

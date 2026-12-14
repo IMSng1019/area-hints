@@ -1,5 +1,11 @@
 package areahint.classic.fml;
 
+import areahint.easyadd.CrosshairRay;
+import net.minecraft.client.renderer.ActiveRenderInfo;
+import net.minecraft.util.math.BlockRayTraceResult;
+import net.minecraft.util.math.RayTraceContext;
+import net.minecraft.util.math.RayTraceResult;
+import net.minecraft.world.chunk.ChunkStatus;
 import net.minecraft.client.MainWindow;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.math.vector.Vector3d;
@@ -41,6 +47,21 @@ final class ClientPlatform {
         } finally { stack.pop(); }
     }
     static String recordName() { return net.minecraft.client.settings.KeyBinding.getDisplayString(ClientEditor.RECORD.getKeyDescription()).get().getString(); }
+    // 相机位置和朝向与当前画面一致，方块轮廓和流体表面均可选中。
+    static int[] crosshair(Minecraft mc) {
+        ActiveRenderInfo camera = mc.gameRenderer.getActiveRenderInfo();
+        Vector3d eye = camera.getProjectedView();
+        return CrosshairRay.cast(eye.x, eye.y, eye.z, camera.getPitch(), camera.getYaw(), 0, 256,
+                (cx, cz) -> mc.world.getChunkProvider().getChunk(cx, cz, ChunkStatus.FULL, false) != null,
+                (x, y, z, ex, ey, ez) -> {
+                    BlockRayTraceResult hit = mc.world.rayTraceBlocks(new RayTraceContext(
+                            new Vector3d(x, y, z), new Vector3d(ex, ey, ez),
+                            RayTraceContext.BlockMode.OUTLINE, RayTraceContext.FluidMode.ANY, mc.player));
+                    if (hit.getType() != RayTraceResult.Type.BLOCK) return null;
+                    return new int[]{hit.getPos().getX(), hit.getPos().getY(), hit.getPos().getZ()};
+                });
+    }
+
     static double x(Minecraft mc) { return mc.player.getPosX(); }
     static double y(Minecraft mc) { return mc.player.getPosY(); }
     static double z(Minecraft mc) { return mc.player.getPosZ(); }

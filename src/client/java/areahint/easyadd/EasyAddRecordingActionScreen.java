@@ -14,7 +14,7 @@ public class EasyAddRecordingActionScreen extends CommandUiScreen {
     private boolean handled;
 
     public EasyAddRecordingActionScreen(Screen parent) {
-        super("commandui.easyadd.record.panel.title", parent);
+        super(EasyAddManager.getInstance().titleKey("record.panel"), parent);
     }
 
     @Override

@@ -19,7 +19,7 @@ public class EasyAddConfirmScreen extends CommandWizardScreen {
     private int firstLine;
 
     public EasyAddConfirmScreen(Screen parent, AreaData areaData) {
-        super("commandui.easyadd.confirm.title", parent, () -> EasyAddManager.getInstance().cancelEasyAdd());
+        super(EasyAddManager.getInstance().titleKey("confirm"), parent, () -> EasyAddManager.getInstance().cancelEasyAdd());
         this.summaryLines = buildSummary(areaData);
     }
 

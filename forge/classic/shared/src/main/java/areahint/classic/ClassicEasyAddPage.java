@@ -36,7 +36,8 @@ public final class ClassicEasyAddPage {
         int w = Math.min(346,width-24), x = (width-w)/2, y = height-26;
         String prefix = step.key;
         submit = null;
-        gui.text(gui.tr(prefix + ".title"), x, 12, w);
+        String title = ClassicEasyAdd.isCrosshair() ? prefix.replace("easyadd", "crosshairadd") : prefix;
+        gui.text(gui.tr(title + ".title"), x, 12, w);
         gui.text(gui.tr(prefix + ".prompt"), x, 31, w);
         gui.button(gui.tr("commandui.button.cancel"),x+w/2+2,y,w/2-2,true,() -> gui.execute("cancel"));
         List<String[]> options = new ArrayList<>();

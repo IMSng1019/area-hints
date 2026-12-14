@@ -27,7 +27,7 @@ _declare("addsignature", "|select <>|name <>|confirm|cancel")
 _declare("deletesignature", "|select <>|name <>|confirm|confirm2|cancel")
 _declare("titlestyle titlesize replacesubtitlesize language", "|select <>|cancel")
 _declare("recolor addsubtitle replacesubtitle replacesubtitlecolor", "|select <>|color <>|confirm|cancel")
-_declare("easyadd addarea", "|level <>|base <>|continue|undo|finish|altitude auto|altitude custom|altitude unlimited|color <>|save|cancel")
+_declare("easyadd addarea crosshairadd", "|level <>|base <>|continue|undo|finish|altitude auto|altitude custom|altitude unlimited|color <>|save|cancel")
 _declare("expandarea shrinkarea", "|<>|select <>|continue|save|cancel")
 _declare("dividearea", "|select <>|continue|save|name <>|level <>|base <>|color <>|cancel")
 _declare("replaceareagamemode", "|select <> <>|mode <> <> <>|gui|gui select <> <>|gui mode <> <> <>")
@@ -54,10 +54,10 @@ def expected_paths(target):
                          "approval": ("", "list", "show <>", "approve <> <>", "approve <> <> <>",
                                       "return <> <>", "return <> <> <>", "reject <> <>", "reject <> <> <>",
                                       "edit <> <>", "resubmit <> <>", "resubmit <> <> <>", "cancel")})
-        for name in ("easyadd", "addarea", "rename"):
+        for name in ("easyadd", "addarea", "crosshairadd", "rename"):
             branches[name] += ("name <>",)
         branches["rename"] += ("surface <>",)
-        for name in ("easyadd", "addarea"):
+        for name in ("easyadd", "addarea", "crosshairadd"):
             branches[name] += ("surface <>", "altitude custom <> <>")
         for name in ("titlestyle", "titlesize", "replacesubtitlesize", "language"):
             branches[name] += ("<>",)

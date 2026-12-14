@@ -228,7 +228,7 @@ Areas Hint 是一个适用于 **Fabric**、**Forge** 和 **NeoForge** 的区域�
 
 在 1.18 和 1.18.1，域名可视化编辑器使用内置坐标网格。1.18.2 及后续版本的地图覆盖层使用对应版本的 Xaero 接口。
 
-**经典 Forge 五个版本（1.7.10、1.8.9、1.12.2、1.14.4、1.16.5）** 共用世界目录 `areas-hint/localhost_<世界名>/`。安装到客户端和服务端后，输入 `/areahint easyadd` 创建域名，或用 `/areahint editviz` 选择已有域名。可以在网格上画边界、修改属性和保存，也可以在编辑器中进入世界录点，短按绑定键（默认 X）记录当前位置，长按回到编辑器。绑定键可在游戏的控制设置中修改。`/areahint boundviz` 切换游戏世界中的边界线。
+**经典 Forge 五个版本（1.7.10、1.8.9、1.12.2、1.14.4、1.16.5）** 共用世界目录 `areas-hint/localhost_<世界名>/`。安装到客户端和服务端后，输入 `/areahint easyadd` 按玩家位置创建域名，输入 `/areahint crosshairadd` 按准心所指的方块创建域名，或用 `/areahint editviz` 选择已有域名。可以在网格上画边界、修改属性和保存，也可以在编辑器中进入世界录点，短按绑定键（默认 X）记录当前位置，长按回到编辑器。绑定键可在游戏的控制设置中修改。`/areahint boundviz` 切换游戏世界中的边界线。
 
 五个版本均支持可选的 Xaero 小地图和世界地图域名覆盖层。在 Xaero 世界地图中按绑定键可进入域名编辑器。安装模组的客户端可用 CPU 或 OpenGL 显示 RGB 颜色、闪烁色和多行副标题；原版客户端使用最接近的原版十六色。管理员可以用 `/areahint add <JSON>` 导入域名，或手工修改文件后执行 `/areahint reload`。
 
@@ -294,7 +294,7 @@ Minecraft 1.20.1 使用 NeoForged 早期的 47.1.106 发行版。域名 JSON、�
 第一次使用时，建议按下面流程体验：
 
 1. 安装模组并进入世界
-2. 执行 `/areahint easyadd`
+2. 执行 `/areahint easyadd` 按玩家位置录点，或执行 `/areahint crosshairadd` 用准心远程录点
 3. 按交互提示完成：
    - 域名名称
    - 域名等级
@@ -382,6 +382,7 @@ Minecraft 1.20.1 使用 NeoForged 早期的 47.1.106 发行版。域名 JSON、�
 | 使用场景 | 绑定键行为 |
 |---|---|
 | `easyadd`、`expandarea`、`shrinkarea`、`dividearea`、`addhint` 等录点流程中 | 短按记录当前玩家所在坐标作为顶点 |
+| `crosshairadd` 录点时 | 短按记录准心命中的方块坐标，支持水面和岩浆表面。自动高度使用命中方块的 Y |
 | 图形化录点流程中 | 短按记录坐标，长按约 0.5 秒打开继续、完成、取消等操作面板 |
 | 没有交互流程正在进行时 | 短按查询当前位置的域名 / 维度域名描述，长按打开指令可视化主面板 |
 | 指令可视化界面已打开时 | 按绑定键可关闭当前指令可视化界面 |
@@ -414,6 +415,7 @@ Minecraft 1.20.1 使用 NeoForged 早期的 47.1.106 发行版。域名 JSON、�
 |---|---|---|
 | `/areahint add <JSON>` | 通过 JSON 添加域名（保留兼容，推荐使用 `easyadd`） | 管理员 |
 | `/areahint easyadd` | 启动交互式域名添加 | 所有人 |
+| `/areahint crosshairadd` | 通过准心选取方块、水面或岩浆表面来创建域名，支持 `easyadd` 的全部子命令 | 所有人 |
 | `/areahint addarea` | `easyadd` 的完整别名，支持同一套交互子命令 | 所有人 |
 | `/areahint rename` | 启动交互式域名重命名 | 所有人 |
 | `/areahint addsignature` | 为域名添加扩展签名 | 默认要求当前域名主签名或扩展签名包含当前玩家，或管理员等级至少 2 |
@@ -535,7 +537,7 @@ LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名
 | `/areahint replacesubtitlecolor` | `areahint.command.replacesubtitlecolor` |
 | `/areahint replacesubtitlesize` | `areahint.command.replacesubtitlesize` |
 
-其他完整别名继续复用实际操作节点：`addarea` 使用 `areahint.command.easyadd`，`tcp` 与 `udp` 使用 `areahint.command.teleport`，描述替换指令分别复用对应的描述添加节点。
+`crosshairadd` 与 `addarea` 使用 `areahint.command.easyadd`，`tcp` 与 `udp` 使用 `areahint.command.teleport`，描述替换指令分别复用对应的描述添加节点。
 
 ---
 
@@ -591,6 +593,8 @@ LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名
 ### 创建与基础编辑
 
 - `/areahint add <JSON>`
+`/areahint crosshairadd` 可以从指令面板启动。取点距离延伸到客户端连续加载的区块边缘。未命中时会提示并保留已录的顶点。以下 `easyadd` 子命令也可用于 `crosshairadd`，例如 `/areahint crosshairadd undo`。
+
 - `/areahint easyadd`
 - `/areahint easyadd cancel`
 - `/areahint easyadd level <1-3>`
@@ -853,7 +857,7 @@ LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名
 
 审批沿用玩家原有权限。若正式域名在申请期间发生变化，服务端会核对最新数据。多人世界单独启用 `submit_urban_area` 时，城市化仍需按配置审批。
 
-加入未安装域名模组的服务器时，你可以用 `/areahint easyadd`、`/areahint add` 和 `/areahint editviz` 创建或编辑个人域名。数据按服务器地址、端口和玩家账号保存在本机，只有自己可见，重进同服可以继续编辑。
+加入未安装域名模组的服务器时，你可以用 `/areahint easyadd`、`/areahint crosshairadd`、`/areahint add` 和 `/areahint editviz` 创建或编辑个人域名。数据按服务器地址、端口和玩家账号保存在本机，只有自己可见，重进同服可以继续编辑。
 
 预览按钮会自动调用以下分支，通常无需手动输入；索引从 `0` 开始：
 

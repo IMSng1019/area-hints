@@ -5,7 +5,7 @@ import java.util.*;
 
 /** 菜单只生成现有服务器命令，聊天和图形入口使用相同的权限与会话。 */
 public final class ClassicMenu {
-    private static final List<String> PERSONAL = Arrays.asList("help","on","off","debug","easyadd","editviz","boundviz",
+    private static final List<String> PERSONAL = Arrays.asList("help","on","off","debug","easyadd","crosshairadd","editviz","boundviz",
             "tcp","udp","settp","frequency","hintrender","titlestyle","titlesize","replacesubtitlesize","replacebutton",
             "replacesoundevent","soundlevel","language","serverlanguage","reload","add","addarea","description");
     private ClassicMenu() {}

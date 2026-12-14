@@ -238,7 +238,7 @@ public final class ClassicMenuFlow {
                     p.action(choice.substring(op.length()+1),() -> game(choice));
                 }
             });
-        } else if ("easyadd".equals(op) || "addarea".equals(op) || "editviz".equals(op) || "description".equals(op)) game(op);
+        } else if (ClassicEasyAdd.isCommand(op) || "editviz".equals(op) || "description".equals(op)) game(op);
         else confirm(title(op),"/areahint "+op,() -> game(op));
     }
 

@@ -17,7 +17,7 @@ CLASSIC = SimpleNamespace(mc="1.7.10", loader="forge")
 class CommandCoverageTest(unittest.TestCase):
     def test_all_executable_forms_and_aliases_have_an_independent_contract(self):
         paths = expected_paths(FABRIC)
-        for name in ("easyadd", "addarea"):
+        for name in ("easyadd", "addarea", "crosshairadd"):
             self.assertIn(f"{name} altitude custom", paths)
             self.assertIn(f"{name} undo", paths)
         self.assertIn("replacesoundevent category <> <>", paths)

@@ -82,9 +82,9 @@ final class LegacyEditorClient {
             }
             token = parts[2];
             switch (action) {
-                case "new":
+                case "new": case "crosshairadd":
                     recording = busy = false;
-                    easy(new String[0]);
+                    easy("crosshairadd".equals(action));
                     break;
                 case "editor":
                     ClassicEasyAdd.reset();
@@ -135,9 +135,11 @@ final class LegacyEditorClient {
         } else open(false);
     }
 
-    static void easy(String... args) {
+    static void easy(String... args) { easy(false, args); }
+
+    static void easy(boolean crosshair, String... args) {
         try {
-            String next = ClassicEasyAdd.apply(MODEL,args,LegacyClientEvents.player().posY);
+            String next = ClassicEasyAdd.apply(MODEL,args,LegacyClientEvents.player().posY,crosshair);
             recording = "record".equals(next);
             if (recording) recordOutside();
             else if ("save".equals(next)) save(ClassicEasyAdd.request(MODEL));
@@ -172,12 +174,20 @@ final class LegacyEditorClient {
     static void recordOutside() {
         recording = true;
         close();
-        LegacyClientEvents.status("easyadd.message.area.vertex.record", LegacyClientEvents.keyName());
+        if (ClassicEasyAdd.isCrosshair()) LegacyClientEvents.literal(LegacyPersonal.tr("crosshairadd.record").replace("{0}", LegacyClientEvents.keyName()));
+        else LegacyClientEvents.status("easyadd.message.area.vertex.record", LegacyClientEvents.keyName());
     }
 
     static void recordHere(Entity player) {
         if (!recording || player == null || !java.util.Objects.equals(currentDimension, MODEL.dimension())) return;
-        if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD) ClassicEasyAdd.recordBlock(MODEL,player.posX,player.posY,player.posZ);
+        if (ClassicEasyAdd.isCrosshair()) {
+            int[] point = ClassicClientSurface.crosshair();
+            if (point == null) {
+                LegacyClientEvents.status("crosshairadd.miss");
+                return;
+            }
+            ClassicEasyAdd.recordBlock(MODEL,point[0],point[1],point[2]);
+        } else if (ClassicEasyAdd.step() == ClassicEasyAdd.Step.RECORD) ClassicEasyAdd.recordBlock(MODEL,player.posX,player.posY,player.posZ);
         else MODEL.record(player.posX, player.posZ);
         LegacyClientEvents.status("easyadd.message.coordinate.record", " " + MODEL.draft().getAsJsonArray("vertices").size());
     }
@@ -186,7 +196,7 @@ final class LegacyEditorClient {
         if (!recording && ClassicRecording.operation() == null) return;
         JsonObject geometry = recording ? MODEL.draft() : ClassicRecording.overlay();
         String count = LegacyPersonal.tr("commandui.easyadd.record.count").replace("{0}", String.valueOf(geometry.getAsJsonArray("vertices").size()));
-        String hint = LegacyPersonal.tr("commandui.easyadd.record.action_hint").replace("{0}",LegacyClientEvents.keyName());
+        String hint = LegacyPersonal.tr(ClassicEasyAdd.hintKey()).replace("{0}",LegacyClientEvents.keyName());
         int y = height-70;
         for (String line : new String[]{count,hint}) {
             String clipped = LegacyClientEvents.font().trimStringToWidth(line,width-8);

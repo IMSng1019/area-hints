@@ -142,13 +142,13 @@ An explicit grant or denial for `areahint.command.<command>` takes precedence. A
 3. Download the matching Areas Hint JAR from [Modrinth](https://modrinth.com/mod/area-hints) and place it in the instance's `mods` folder.
 4. Start the game or server.
 
-Install the mod on **both the client and the server** for shared areas and server administration. If only your client has the mod, `/areahint easyadd`, `/areahint add` and `/areahint editviz` save personal areas on your computer. Only you see them. Rejoining with the same server address, port and account restores them. Servers can require a compatible client installation with `force_use_areahint`.
+Install the mod on **both the client and the server** for shared areas and server administration. If only your client has the mod, `/areahint easyadd`, `/areahint crosshairadd`, `/areahint add` and `/areahint editviz` save personal areas on your computer. Only you see them. Rejoining with the same server address, port and account restores them. Servers can require a compatible client installation with `force_use_areahint`.
 
 <a id="quickstart"></a>
 
 ## Quick start
 
-1. Join a world and run `/areahint easyadd` (or its alias `/areahint addarea`).
+1. Run `/areahint easyadd` (alias `/areahint addarea`) to record your position or `/areahint crosshairadd` to aim at blocks from a distance.
 2. Follow the prompts to choose the area name, level, and parent, record polygon vertices, and set altitude and color.
 3. Use the shared action key, **X by default**, to record vertices. While idle, hold it for about **0.5 seconds** to open the command panel.
 4. Save the area. In a private singleplayer world, authorized edits take effect immediately. Opening the world to LAN activates the host’s multiplayer approval settings. On a modded multiplayer server with `submit_approval: true`, non-OP edits await approval and OP edits take effect immediately.
@@ -218,7 +218,8 @@ Teleportation uses `areahint.command.teleport`; configuring its command prefix u
 
 | Command | Purpose |
 |---|---|
-| `/areahint easyadd` / `/areahint addarea` | Create an area interactively; both names support the same subcommands |
+| `/areahint easyadd` / `/areahint addarea` | Create an area using your position for each vertex |
+| `/areahint crosshairadd` | Use the first block, water or lava surface under the crosshair. Supports all `easyadd` subcommands |
 | `/areahint add <JSON>` | Add an area from JSON; administrator access by default |
 | `/areahint rename` | Rename an area |
 | `/areahint expandarea [area]` | Expand an area, optionally selecting it directly |
@@ -307,7 +308,7 @@ Some aliases share a permission node:
 
 | Command or alias | LuckPerms node |
 |---|---|
-| `easyadd`, `addarea` | `areahint.command.easyadd` |
+| `easyadd`, `addarea`, `crosshairadd` | `areahint.command.easyadd` |
 | `tcp`, `udp` | `areahint.command.teleport` |
 | `addsubtitle`, `replacesubtitle` | `areahint.command.addsubtitle` |
 | `deletesubtitle` | `areahint.command.deletesubtitle` |
@@ -366,6 +367,8 @@ These are common command branches. Interactive buttons supply arguments during e
 ### Creation and basic editing
 
 - `/areahint add <JSON>`
+Select **Add area with crosshair** in the command panel or run `/areahint crosshairadd`. The action key records the targeted block’s integer coordinates. Automatic altitude uses the recorded Y values. You can aim beyond normal reach up to the edge of the loaded chunks. A miss leaves all points intact. All of the following `easyadd` steps also work with `crosshairadd`, including `/areahint crosshairadd undo`.
+
 - `/areahint easyadd`
 - `/areahint easyadd cancel`
 - `/areahint easyadd level <1-3>`

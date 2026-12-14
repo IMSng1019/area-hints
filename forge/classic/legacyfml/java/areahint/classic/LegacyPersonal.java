@@ -230,8 +230,8 @@ final class LegacyPersonal {
         if (ClassicMenu.requiresServer(name)) { LegacyClientEvents.status("command.message.general_19"); return true; }
         if ("help".equals(name) || "settings".equals(name)) {
             Minecraft.getMinecraft().displayGuiScreen(args.length==0 ? new LegacyMenuScreen() : new LegacyMenuScreen(name));
-        } else if ("easyadd".equals(name) || "addarea".equals(name)) {
-            LegacyEditorClient.easy(Arrays.copyOfRange(args,1,args.length));
+        } else if (ClassicEasyAdd.isCommand(name)) {
+            LegacyEditorClient.easy("crosshairadd".equals(name), Arrays.copyOfRange(args,1,args.length));
         } else if ("editviz".equals(name) || "vizedit".equals(name)) {
             ClassicEasyAdd.reset();
             ClassicRecording.end();

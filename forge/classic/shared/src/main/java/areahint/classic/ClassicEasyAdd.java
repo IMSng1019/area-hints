@@ -21,12 +21,18 @@ public final class ClassicEasyAdd {
     }
 
     private static Step step;
+    private static boolean crosshair;
     private static final List<Integer> heights = new ArrayList<>();
     private static JsonArray recordedVertices;
     private ClassicEasyAdd() {}
 
     public static Step step() { return step; }
-    public static void reset() { step = null; recordedVertices = null; heights.clear(); }
+    public static boolean isCrosshair() { return crosshair; }
+    public static boolean isCommand(String name) { return "easyadd".equals(ClassicCompletions.node(name)); }
+    public static String hintKey() {
+        return crosshair ? "crosshairadd.record.action_hint" : "commandui.easyadd.record.action_hint";
+    }
+    public static void reset() { crosshair = false; step = null; recordedVertices = null; heights.clear(); }
 
     public static void recordBlock(ClassicEditor model, double x, double y, double z) {
         if (step != Step.RECORD) return;
@@ -81,8 +87,14 @@ public final class ClassicEasyAdd {
     }
 
     public static String apply(ClassicEditor model, String[] args, double playerY) {
+        return apply(model, args, playerY, false);
+    }
+
+    // 向导内继续、撤回和重试都保留开启时选定的取点方式。
+    public static String apply(ClassicEditor model, String[] args, double playerY, boolean useCrosshair) {
         if (args.length == 0) {
             reset();
+            crosshair = useCrosshair;
             ClassicRecording.end();
             model.select(null);
             return show(Step.NAME);

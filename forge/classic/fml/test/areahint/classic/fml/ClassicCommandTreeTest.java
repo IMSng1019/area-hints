@@ -44,6 +44,9 @@ public final class ClassicCommandTreeTest implements ClassicCommandTree.Handler<
         call("easyadd altitude custom -10.5 85","easyadd","altitude","custom","-10.5","85");
         call("easyadd undo","easyadd","undo");
         call("addarea undo","addarea","undo");
+        call("crosshairadd","crosshairadd");
+        call("crosshairadd undo","crosshairadd","undo");
+        call("crosshairadd altitude auto","crosshairadd","altitude","auto");
         call("replacesoundevent select minecraft:block.note_block.harp 0.8","replacesoundevent","select","minecraft:block.note_block.harp","0.8");
         call("approval return request1 3 Please  review","approval","return","request1","3","Please  review");
         String input="areahint rename select North Ci";

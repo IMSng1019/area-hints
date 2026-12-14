@@ -61,12 +61,12 @@ public final class EasyAddRecordingHud {
         areahint.util.GuiDrawCompat.drawBorder(context, x, y, panelWidth, panelHeight, 0x88FFFFFF);
 
         context.drawCenteredTextWithShadow(client.textRenderer,
-            Text.literal(I18nManager.translate("commandui.easyadd.record.title")), width / 2, y + 7, 0xFFFFFFFF);
+            Text.literal(I18nManager.translate(manager.titleKey("record"))), width / 2, y + 7, 0xFFFFFFFF);
         context.drawTextWithShadow(client.textRenderer,
             Text.literal(I18nManager.translate("commandui.easyadd.record.count", points.size())), x + 10, y + 22, 0xFFFFFF00);
         context.drawTextWithShadow(client.textRenderer, Text.literal(lastText), x + 10, y + 34, 0xFFAAAAAA);
         context.drawTextWithShadow(client.textRenderer,
-            Text.literal(trim(client, I18nManager.translate("commandui.easyadd.record.action_hint", keyName), panelWidth - 20)),
+            Text.literal(trim(client, I18nManager.translate(manager.isCrosshair() ? "crosshairadd.record.action_hint" : "commandui.easyadd.record.action_hint", keyName), panelWidth - 20)),
             x + 10, y + 46, 0xFF00FF00);
         String error = manager.getRecordingErrorKey();
         String status = error != null ? error : (points.size() >= 3 ? "commandui.easyadd.record.ready" : "commandui.easyadd.record.need_more");

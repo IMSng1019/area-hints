@@ -68,6 +68,7 @@ public class EasyAddManager {
     private AreaData.AltitudeData customAltitudeData = null; // 自定义高度数据
     private String selectedColor = "#FFFFFF"; // 选择的颜色（新增）
     private AreaData previewAreaData = null; // 图形确认页使用的预览数据
+    private boolean crosshair; // 补点与保存重试沿用启动时的取点方式。
     private boolean visualMode = false; // 图形流程模式，屏蔽旧聊天按钮刷屏
     
     // 聊天监听器注册状态
@@ -89,9 +90,11 @@ public class EasyAddManager {
     /**
      * 启动EasyAdd流程
      */
-    public void startEasyAdd() {
+    public void startEasyAdd() { startEasyAdd(false); }
+
+    public void startEasyAdd(boolean crosshair) {
         if (currentState != EasyAddState.IDLE) {
-            MinecraftClient.getInstance().player.sendMessage(Text.of(I18nManager.translate("easyadd.error.general")), false);
+            MinecraftClient.getInstance().player.sendMessage(Text.of(I18nManager.translate(this.crosshair ? "crosshairadd.busy" : "easyadd.error.general")), false);
             EasyAddVisualController.clear();
             return;
         }
@@ -105,6 +108,7 @@ public class EasyAddManager {
             
             // 注册聊天监听器
             registerChatListener();
+            this.crosshair = crosshair;
             visualMode = EasyAddVisualController.consumeVisualStartRequest();
             
             // 设置状态并显示UI
@@ -352,7 +356,8 @@ public class EasyAddManager {
         } else {
             MinecraftClient client = MinecraftClient.getInstance();
             if (client.player != null) client.player.sendMessage(Text.literal(
-                I18nManager.translate("easyadd.message.coordinate.record_2") + EasyAddConfig.getRecordKey()
+                crosshair ? I18nManager.translate("crosshairadd.record", areahint.keyhandler.UnifiedKeyHandler.getRecordKeyDisplayName())
+                    : I18nManager.translate("easyadd.message.coordinate.record_2") + EasyAddConfig.getRecordKey()
                     + I18nManager.translate("easyadd.message.record_2")), false);
         }
         if (!recordedPoints.isEmpty()) updateRecordingDisplay();
@@ -403,7 +408,7 @@ public class EasyAddManager {
     }
     
     /**
-     * 记录当前玩家位置作为顶点
+     * 根据向导模式记录玩家位置或准心命中的方块
      */
     public void recordCurrentPosition() {
         if (currentState != EasyAddState.RECORDING_POINTS) {
@@ -419,7 +424,12 @@ public class EasyAddManager {
             message("vizedit.error.session");
             return;
         }
-        BlockPos pos = client.player.getBlockPos();
+        BlockPos pos = crosshair ? CrosshairTarget.find(client) : client.player.getBlockPos();
+        if (pos == null) {
+            recordingErrorKey = "crosshairadd.miss";
+            message(recordingErrorKey);
+            return;
+        }
         recordingErrorKey = null;
         recordedPoints.add(pos);
 
@@ -751,7 +761,7 @@ public class EasyAddManager {
      */
     public void cancelEasyAdd() {
         if (MinecraftClient.getInstance().player != null) {
-            MinecraftClient.getInstance().player.sendMessage(Text.of(I18nManager.translate("easyadd.message.cancel")), false);
+            MinecraftClient.getInstance().player.sendMessage(Text.of(I18nManager.translate(crosshair ? "crosshairadd.cancel" : "easyadd.message.cancel")), false);
         }
         resetState();
     }
@@ -776,6 +786,7 @@ public class EasyAddManager {
         customAltitudeData = null;
         selectedColor = "#FFFFFF"; // 重置颜色
         previewAreaData = null;
+        crosshair = false;
         visualMode = false;
         EasyAddVisualController.clear();
 
@@ -812,6 +823,14 @@ public class EasyAddManager {
         return Packets.getFileNameForDimension(currentDimension.substring("minecraft:".length()));
     }
     
+    String commandRoot() { return crosshair ? "/areahint crosshairadd " : "/areahint easyadd "; }
+
+    String titleKey(String step) {
+        return (crosshair ? "commandui.crosshairadd." : "commandui.easyadd.") + step + ".title";
+    }
+
+    boolean isCrosshair() { return crosshair; }
+
     // Getters
     public EasyAddState getCurrentState() { return currentState; }
     public String getAreaName() { return areaName; }

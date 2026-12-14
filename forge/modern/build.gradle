@@ -110,7 +110,7 @@ def sources = tasks.register('prepareForgeSources', Sync) {
         filter { String line -> line.replace('areahint.neoforge','areahint.forge') }
         include '**/ModInitializer.java','**/ClientModInitializer.java','**/Registration.java'
     }
-    from(new File(repo, 'src/main/java')) { include 'areahint/font/**' }
+    from(new File(repo, 'src/main/java')) { include 'areahint/font/**', 'areahint/easyadd/CrosshairRay.java' }
     from([new File(node,'src/main/java'), new File(node,'src/client/java'),new File(shared,'main/java'),new File(shared,'client/java')]) {
         exclude '**/modmenu/**','**/AreashintDataGenerator.java','**/RecolorClientCommand.java',
                 '**/AreahintPayloadTypes.java','**/AreahintPayload.java'

@@ -28,7 +28,7 @@ final class LegacyEditing {
         switch (args[0]) {
             case "editviz": case "vizedit": mode = "editor"; break;
             case "boundviz": mode = "bounds"; break;
-            case "addarea": case "easyadd":
+            case "addarea": case "easyadd": case "crosshairadd":
                 mode = args.length == 1 ? "new" : args[1];
                 break;
             default: return false;
@@ -40,12 +40,12 @@ final class LegacyEditing {
         String dimension = ClassicAreas.dimension(player.dimension);
         Session session = session(player, dimension);
         if ("new".equals(mode) || "editor".equals(mode)) {
-            session.createOnly = "easyadd".equals(args[0]) || "addarea".equals(args[0]);
+            session.createOnly = ClassicEasyAdd.isCommand(args[0]);
             session.token = UUID.randomUUID().toString();
             session.started = System.nanoTime();
         }
         if ("cancel".equals(mode)) session.token = "";
-        if (("easyadd".equals(args[0]) || "addarea".equals(args[0])) && args.length > 1) {
+        if (ClassicEasyAdd.isCommand(args[0]) && args.length > 1) {
             if (session.token.isEmpty() && !"cancel".equals(mode)) {
                 LegacyForge.reply(player,"vizedit.client.invalid_session","");
                 return true;
@@ -55,7 +55,7 @@ final class LegacyEditing {
             LegacyChannel.send(player,"easy\n"+dimension+"\n"+session.token+"\n"+parameters);
             return true;
         }
-        send(player, areas, session, mode);
+        send(player, areas, session, "new".equals(mode) && "crosshairadd".equals(args[0]) ? "crosshairadd" : mode);
         return true;
     }
 
@@ -111,7 +111,7 @@ final class LegacyEditing {
         String snapshot = areas.snapshot(session.dimension);
         if ("sync".equals(action) || session.snapshot==null) policy(player,areas);
         boolean sent = LegacyChannel.send(player, action + "\n" + session.dimension + "\n" + session.token + "\n" + snapshot);
-        if (sent && ("sync".equals(action) || "new".equals(action) || "editor".equals(action))) descriptions(player,areas,session);
+        if (sent && ("sync".equals(action) || "new".equals(action) || "crosshairadd".equals(action) || "editor".equals(action))) descriptions(player,areas,session);
         if (!sent) LegacyForge.reply(player, "vizedit.error.size", "");
         session.snapshot = snapshot;
         if ("sync".equals(action)) session.dataVersion = areas.dataVersion();

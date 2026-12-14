@@ -13,6 +13,7 @@ final class ClassicEasyAddTest {
     private static final String DIM = "minecraft:overworld";
 
     static void verify(Path game) throws IOException {
+        verifyCrosshair();
         ClassicAreas areas = ClassicAreas.open(game.resolve("config").toFile(), "easyadd-fit");
         JsonObject parent = rectangle("Parent", 1, null, 0, 0, 15, 10);
         JsonObject otherParent = rectangle("Other", 1, null, 10, 0, 30, 10);
@@ -172,6 +173,31 @@ final class ClassicEasyAddTest {
         areas.documents.review("approve", id, admin, "admin", true, 2, "", areas);
         check(ClassicChanges.shape(rectangle("expected", 1, null, 3, 0, 10, 10))
                 .equals(ClassicChanges.shape(areas.area(DIM, "Proposed"))), "调整后的申请应按当前邻区落盘");
+    }
+
+    private static void verifyCrosshair() {
+        check(ClassicMenu.commands("crosshair").contains("crosshairadd"), "面板应可搜索准心添加");
+        check("easyadd".equals(ClassicCompletions.node("crosshairadd")), "准心添加应沿用建域权限");
+        ClassicEditor draft = new ClassicEditor();
+        draft.load(DIM, "[]");
+        ClassicEasyAdd.apply(draft, new String[0], 60, true);
+        ClassicEasyAdd.apply(draft, new String[]{"name", "Far"}, 60);
+        ClassicEasyAdd.apply(draft, new String[]{"surface", ""}, 60);
+        ClassicEasyAdd.apply(draft, new String[]{"level", "1"}, 60);
+        ClassicEasyAdd.recordBlock(draft, -303, 82, 0);
+        ClassicEasyAdd.recordBlock(draft, -300, 84, 0);
+        ClassicEasyAdd.recordBlock(draft, -300, 10, 5);
+        ClassicEasyAdd.apply(draft, new String[]{"undo"}, 60);
+        check(ClassicEasyAdd.isCrosshair(), "撤回应保留准心取点方式");
+        ClassicEasyAdd.recordBlock(draft, -300, 85, 6);
+        ClassicEasyAdd.apply(draft, new String[]{"finish"}, 60);
+        ClassicEasyAdd.apply(draft, new String[]{"altitude", "auto"}, 60);
+        JsonObject altitude = draft.draft().getAsJsonObject("altitude");
+        check(altitude.get("min").getAsInt() == 77 && altitude.get("max").getAsInt() == 95, "高度应取自尚未撤回的方块");
+        ClassicEasyAdd.apply(draft, new String[]{"cancel"}, 60);
+        ClassicEasyAdd.apply(draft, new String[0], 60);
+        check(!ClassicEasyAdd.isCrosshair(), "重启普通建域应恢复玩家取点");
+        ClassicEasyAdd.reset();
     }
 
     private static ClassicEditor recording(String world, String name, String parent, int x0, int z0, int x1, int z1) {

@@ -522,9 +522,8 @@ public class ClientNetworking {
             AreashintClient.LOGGER.info("处理EasyAdd命令: " + action);
             areahint.easyadd.EasyAddManager manager = areahint.easyadd.EasyAddManager.getInstance();
             
-            if (action.equals("easyadd_start")) {
-                AreashintClient.LOGGER.info("执行easyadd_start");
-                manager.startEasyAdd();
+            if (action.equals("easyadd_start") || action.equals("easyadd_crosshair_start")) {
+                manager.startEasyAdd(action.equals("easyadd_crosshair_start"));
             } else if (action.equals("expandarea_start")) {
                 AreashintClient.LOGGER.info("执行expandarea_start");
                 System.out.println("DEBUG: 开始执行 expandarea_start");

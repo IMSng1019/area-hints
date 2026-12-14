@@ -20,7 +20,7 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
     private final Listeners<AreaSnapshot> updates = new Listeners<>();
     private final Listeners<PlayerAreaChange> changes = new Listeners<>();
     private final Map<String, Snapshot> snapshots = new HashMap<>();
-    private final Map<String, QueryStatus> missing = new HashMap<>();
+    private final Map<String, ErrorCode> missing = new HashMap<>();
     private final Map<UUID, Sample> players = new HashMap<>();
     private final Set<UUID> respawns = new HashSet<>();
     private final Listeners<AreaChange> events = new Listeners<>();
@@ -68,13 +68,24 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
         respawns.clear();
     }
 
-    public void failed(String dimensionId) {
-        missing.put(dimensionId, QueryStatus.LOAD_FAILED);
+    public void failed(String dimensionId) { failed(dimensionId, null); }
+
+    // 只缓存公开错误码，不向联动模组传递异常原文或本地路径。
+    public void failed(String dimensionId, Throwable failure) {
+        ErrorCode error = failure instanceof IOException && failure.getCause() == null
+                ? ErrorCode.FILE_READ_FAILED : ErrorCode.LOAD_FAILED;
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ApiArgumentException) {
+                error = ((ApiArgumentException) cause).error();
+                break;
+            }
+        }
+        missing.put(dimensionId, error);
         snapshots.remove(dimensionId);
     }
 
     public void waiting(String dimensionId) {
-        if (!missing.containsKey(dimensionId)) missing.put(dimensionId, QueryStatus.NOT_READY);
+        missing.putIfAbsent(dimensionId, ErrorCode.NOT_READY);
         snapshots.remove(dimensionId);
     }
 
@@ -105,7 +116,7 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
                 Delta.emit(events, previous, next, reason, actor, split);
             });
         } catch (RuntimeException error) {
-            failed(id);
+            failed(id, error);
             LOG.log(Level.WARNING, "无法发布域名快照 " + id, error);
             return;
         }
@@ -155,16 +166,25 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
 
     public Subscription onChange(Consumer<AreaChange> listener) { return events.add(listener); }
 
-    public Optional<AreaView> findById(UUID id) {
-        if (!running()) return Optional.empty();
+    public Optional<AreaView> findById(UUID id) { return queryById(id).value(); }
+
+    public Query<AreaView> queryById(UUID id) {
+        if (!running()) return result(QueryStatus.NO_SESSION, null);
         AreaView result = null;
         for (Snapshot snapshot : snapshots.values()) {
             AreaView view = snapshot.findById(id).orElse(null);
             if (view == null) continue;
-            if (result != null) return Optional.empty();
+            if (result != null) return result(QueryStatus.AMBIGUOUS, null);
             result = view;
         }
-        return Optional.ofNullable(result);
+        if (result != null) return Query.ready(result);
+        // 任一维度尚不可用时，不能可靠地断言全服没有这个 ID。
+        if (!missing.isEmpty()) {
+            for (ErrorCode error : missing.values())
+                if (error != ErrorCode.NOT_READY) return Query.of(QueryStatus.LOAD_FAILED, error, null);
+            return result(QueryStatus.NOT_READY, null);
+        }
+        return result(QueryStatus.NOT_FOUND, null);
     }
 
     public List<String> dimensions() {
@@ -201,27 +221,27 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
 
     private boolean running() {
         if (host == null) return false;
-        if (owner != Thread.currentThread()) throw new IllegalStateException("Use the owning game thread");
+        if (owner != Thread.currentThread()) throw new ApiStateException(ErrorCode.WRONG_THREAD, "Use the owning game thread");
         return true;
     }
 
     private static <T> Query<T> result(QueryStatus status, T value) {
-        return new Query<T>() {
-            public QueryStatus status() { return status; }
-            public Optional<T> value() { return Optional.ofNullable(value); }
-        };
+        return Query.of(status, status.error(), value);
     }
 
     public Query<AreaSnapshot> snapshot(String id) {
         if (!running()) return result(QueryStatus.NO_SESSION, null);
         Snapshot s = snapshots.get(id);
-        return s == null ? result(missing.getOrDefault(id, QueryStatus.UNKNOWN_DIMENSION), null)
-                : result(QueryStatus.READY, s);
+        if (s != null) return Query.ready(s);
+        ErrorCode error = missing.get(id);
+        if (error == null) return result(QueryStatus.UNKNOWN_DIMENSION, null);
+        if (error == ErrorCode.NOT_READY) return result(QueryStatus.NOT_READY, null);
+        return Query.of(QueryStatus.LOAD_FAILED, error, null);
     }
 
     public Query<AreaLocation> locate(String id, double x, double y, double z) {
         Query<AreaSnapshot> s = snapshot(id);
-        return result(s.status(), s.value().map(data -> data.locate(x, y, z)).orElse(null));
+        return Query.of(s.status(), s.error(), s.value().map(data -> data.locate(x, y, z)).orElse(null));
     }
 
     public Query<AreaLocation> locatePlayer(UUID id) {
@@ -296,7 +316,7 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
         Snapshot s = snapshots.get(p.dimension);
         if (s == null) {
             // 保留最后一个可用位置用于断线清理，数据恢复时重建初始基线。
-            if (old != null && missing.get(p.dimension) == QueryStatus.LOAD_FAILED) recovering.add(id);
+            if (old != null && missing.containsKey(p.dimension) && missing.get(p.dimension) != ErrorCode.NOT_READY) recovering.add(id);
             return;
         }
         if (recovering.remove(id)) old = null;
@@ -361,9 +381,25 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
         return actor == null || id == null ? Optional.empty() : host.approval(actor.id, id);
     }
 
-    public boolean cancel(EditContext context, String id) {
+    public Query<ApprovalInfo> queryApproval(EditContext context, String id) {
+        if (!running()) return result(QueryStatus.NO_SESSION, null);
         Actor actor = live(context);
-        return actor != null && id != null && canWrite() && host.cancel(actor.id, id);
+        if (actor == null) return Query.of(QueryStatus.DENIED, ErrorCode.INVALID_CONTEXT, null);
+        Optional<ApprovalInfo> info = id == null ? Optional.empty() : host.approval(actor.id, id);
+        return info.map(Query::ready).orElseGet(() ->
+                Query.of(QueryStatus.NOT_FOUND, ErrorCode.APPROVAL_UNAVAILABLE, null));
+    }
+
+    public boolean cancel(EditContext context, String id) { return cancelDetailed(context, id).status(); }
+
+    public ApiResult<Boolean> cancelDetailed(EditContext context, String id) {
+        if (!running()) return ApiResult.of(false, ErrorCode.NO_SESSION);
+        Actor actor = live(context);
+        if (actor == null) return ApiResult.of(false, ErrorCode.INVALID_CONTEXT);
+        if (id == null) return ApiResult.of(false, ErrorCode.APPROVAL_UNAVAILABLE);
+        if (!canWrite()) return ApiResult.of(false, ErrorCode.CALLBACK_LIMIT);
+        boolean done = host.cancel(actor.id, id);
+        return ApiResult.of(done, done ? ErrorCode.OK : ErrorCode.CANCEL_FAILED);
     }
 
     public void approvalChanged(ApprovalInfo info) {
@@ -376,7 +412,7 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
     public Subscription onApproval(EditContext context, Consumer<ApprovalInfo> listener) {
         Actor actor = live(context);
         Objects.requireNonNull(listener);
-        if (actor == null) throw new IllegalArgumentException("Inactive player");
+        if (actor == null) throw new ApiArgumentException(ErrorCode.INVALID_CONTEXT, "Inactive player");
         UUID id = actor.id;
         return approvals.add(info -> {
             // 监听权限按每次通知时的真实在线身份重新检查，停服即释放订阅。
@@ -385,55 +421,61 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
         });
     }
 
-    private EditStatus validate(Actor actor, AreaEdit edit) throws IOException {
-        if (actor == null) return EditStatus.DENIED;
-        if (edit == null) return EditStatus.INVALID;
-        if (!host.position(actor.id).dimension.equals(edit.dimensionId())) return EditStatus.DENIED;
+    private EditResult validate(Actor actor, AreaEdit edit) throws IOException {
+        if (actor == null) return EditResult.of(EditStatus.DENIED, host == null ? ErrorCode.NO_SESSION : ErrorCode.INVALID_CONTEXT);
+        if (edit == null) return EditResult.of(EditStatus.INVALID);
+        if (!host.position(actor.id).dimension.equals(edit.dimensionId()))
+            return EditResult.of(EditStatus.DENIED, ErrorCode.DIMENSION_MISMATCH);
+        Snapshot s = snapshots.get(edit.dimensionId());
         if (edit.target() == null) {
-            Snapshot s = snapshots.get(edit.dimensionId());
-            if (s == null || s != edit.snapshot() || (s.file != null && !matchesDisk(s))) return EditStatus.CONFLICT;
-            if (edit.kind() == AreaEdit.Kind.CREATE && s.file == null) return EditStatus.INVALID;
+            if (s == null || s != edit.snapshot()) return EditResult.of(EditStatus.CONFLICT, ErrorCode.STALE_SNAPSHOT);
+            if (edit.kind() == AreaEdit.Kind.CREATE && s.file == null) return EditResult.of(EditStatus.INVALID);
         } else {
-            if (!(edit.target() instanceof View)) return EditStatus.INVALID;
-            if (checked((View) edit.target()) == null) return EditStatus.CONFLICT;
+            if (!(edit.target() instanceof View)) return EditResult.of(EditStatus.INVALID);
+            if (s == null || s.file == null || !currentView(edit.target()))
+                return EditResult.of(EditStatus.CONFLICT, ErrorCode.STALE_SNAPSHOT);
+            if (s.findByName(edit.target().name()).size() != 1)
+                return EditResult.of(EditStatus.CONFLICT, ErrorCode.AREA_NAME_CONFLICT);
         }
+        if (s.file != null && !matchesDisk(s)) return EditResult.of(EditStatus.CONFLICT, ErrorCode.FILE_CHANGED);
         if (edit.minY() != null && !Double.isFinite(edit.minY()) || edit.maxY() != null && !Double.isFinite(edit.maxY())
-                || edit.minY() != null && edit.maxY() != null && edit.minY() > edit.maxY()) return EditStatus.INVALID;
+                || edit.minY() != null && edit.maxY() != null && edit.minY() > edit.maxY())
+            return EditResult.of(EditStatus.INVALID, ErrorCode.INVALID_ALTITUDE);
         if (edit.kind() == AreaEdit.Kind.BOUNDARY || edit.kind() == AreaEdit.Kind.CREATE) {
-            if (edit.vertices().size() < 3) return EditStatus.INVALID;
+            if (edit.vertices().size() < 3) return EditResult.of(EditStatus.INVALID, ErrorCode.INVALID_VERTICES);
             for (Vertex point : edit.vertices())
-                if (point == null || !Double.isFinite(point.x()) || !Double.isFinite(point.z())) return EditStatus.INVALID;
+                if (point == null || !Double.isFinite(point.x()) || !Double.isFinite(point.z()))
+                    return EditResult.of(EditStatus.INVALID, ErrorCode.INVALID_VERTICES);
         }
         return null;
     }
 
-    public EditPermission permission(EditContext context, AreaEdit edit) {
+    public EditResult preflight(EditContext context, AreaEdit edit) {
         Actor actor = live(context);
         try {
-            return validate(actor, edit) == null ? host.permission(actor.id, edit) : EditPermission.DENIED;
-        } catch (IOException invalid) { return EditPermission.DENIED; }
+            EditResult failure = validate(actor, edit);
+            return failure == null ? host.preflight(actor.id, edit) : failure;
+        } catch (IOException invalid) { return EditResult.of(EditStatus.IO_ERROR, ErrorCode.FILE_READ_FAILED); }
+    }
+
+    public EditPermission permission(EditContext context, AreaEdit edit) {
+        EditStatus status = preflight(context, edit).status();
+        if (status == EditStatus.APPLIED) return EditPermission.DIRECT;
+        return status == EditStatus.PENDING_APPROVAL ? EditPermission.REQUIRES_APPROVAL : EditPermission.DENIED;
     }
 
     public EditResult submit(EditContext context, AreaEdit edit) {
         Actor actor = live(context);
         try {
-            EditStatus failure = validate(actor, edit);
-            if (failure != null) return EditResult.of(failure);
-            if (!canWrite()) return EditResult.of(EditStatus.DENIED);
+            EditResult failure = validate(actor, edit);
+            if (failure != null) return failure;
+            if (!canWrite()) return EditResult.of(EditStatus.DENIED, ErrorCode.CALLBACK_LIMIT);
             EditResult[] result = new EditResult[1];
             withSource(AreaChange.Origin.API_EDIT, actor.id, false, () -> result[0] = host.edit(actor.id, edit));
             return result[0];
         } catch (IOException error) {
-            return EditResult.of(EditStatus.IO_ERROR);
+            return EditResult.of(EditStatus.IO_ERROR, ErrorCode.FILE_READ_FAILED);
         }
-    }
-
-    // 只接受当前快照中的唯一目标，并防止覆盖管理员尚未执行重载的磁盘修改。
-    private Snapshot checked(View view) throws IOException {
-        Snapshot s = snapshots.get(view.dimensionId());
-        if (s == null || s.file == null || s.findByName(view.name()).size() != 1 ||
-                s.findByName(view.name()).get(0) != view) return null;
-        return matchesDisk(s) ? s : null;
     }
 
     private boolean matchesDisk(Snapshot s) throws IOException {
@@ -445,15 +487,26 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
         }
     }
 
-    FieldWriteStatus write(AreaView target, Map<Extensions.Field<?>, JsonElement> changes) {
-        if (!(target instanceof View) || !running() || !canWrite()) return FieldWriteStatus.DENIED;
+    ApiResult<FieldWriteStatus> write(AreaView target, Map<Extensions.Field<?>, JsonElement> changes) {
+        if (!(target instanceof View)) return FieldWriteStatus.DENIED;
+        if (!running()) return ApiResult.of(FieldWriteStatus.DENIED, ErrorCode.NO_SESSION);
+        if (!canWrite()) return ApiResult.of(FieldWriteStatus.DENIED, ErrorCode.CALLBACK_LIMIT);
         View view = (View) target;
+        Snapshot s = snapshots.get(view.dimensionId());
+        if (s == null || s.file == null || !currentView(view))
+            return ApiResult.of(FieldWriteStatus.CONFLICT, ErrorCode.STALE_SNAPSHOT);
+        if (s.findByName(view.name()).size() != 1)
+            return ApiResult.of(FieldWriteStatus.CONFLICT, ErrorCode.AREA_NAME_CONFLICT);
+        byte[] original;
         try {
-            Snapshot s = snapshots.get(view.dimensionId());
-            if (s == null || s.file == null || !currentView(view) || s.findByName(view.name()).size() != 1)
-                return FieldWriteStatus.CONFLICT;
-            byte[] original = Files.readAllBytes(s.file);
-            if (!equivalent(s.json, new String(original, StandardCharsets.UTF_8))) return FieldWriteStatus.CONFLICT;
+            original = Files.readAllBytes(s.file);
+        } catch (IOException failure) {
+            LOG.log(Level.WARNING, "读取域名扩展字段失败", failure);
+            return ApiResult.of(FieldWriteStatus.IO_ERROR, ErrorCode.FILE_READ_FAILED);
+        }
+        try {
+            if (!equivalent(s.json, new String(original, StandardCharsets.UTF_8)))
+                return ApiResult.of(FieldWriteStatus.CONFLICT, ErrorCode.FILE_CHANGED);
             JsonArray records = new JsonParser().parse(s.json).getAsJsonArray();
             JsonObject area = records.get(view.ordinal).getAsJsonObject();
             JsonObject fields = child(area, "extensions");
@@ -480,7 +533,8 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
             if (result == FieldWriteStatus.UNCHANGED) return result;
             if (fields.entrySet().isEmpty()) area.remove("extensions");
             String next = records.toString();
-            if (sync && !host.fits(Extensions.outbound(next))) return FieldWriteStatus.INVALID;
+            if (sync && !host.fits(Extensions.outbound(next)))
+                return ApiResult.of(FieldWriteStatus.INVALID, ErrorCode.SYNC_TOO_LARGE);
             AreaIds.replace(s.file, original, next);
             boolean broadcast = sync;
             withSource(AreaChange.Origin.FIELD_WRITE, null, false, () -> {
@@ -495,9 +549,9 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
             return result;
         } catch (IOException failure) {
             LOG.log(Level.WARNING, "写入域名扩展字段失败", failure);
-            return FieldWriteStatus.IO_ERROR;
+            return ApiResult.of(FieldWriteStatus.IO_ERROR, ErrorCode.FILE_WRITE_FAILED);
         } catch (JsonParseException malformed) {
-            return FieldWriteStatus.CONFLICT;
+            return ApiResult.of(FieldWriteStatus.CONFLICT, ErrorCode.FILE_CHANGED);
         } catch (IllegalStateException malformed) {
             return FieldWriteStatus.INVALID;
         }

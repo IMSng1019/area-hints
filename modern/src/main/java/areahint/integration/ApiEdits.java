@@ -1,6 +1,7 @@
 package areahint.integration;
 
 import areahint.Areashint;
+import areahint.api.internal.EditErrors;
 import areahint.api.v1.*;
 import areahint.approval.ApprovalManager;
 import areahint.data.AreaData;
@@ -48,11 +49,15 @@ public final class ApiEdits {
     }
 
     static EditPermission permission(UUID actor, AreaEdit edit) {
-        return switch (evaluate(actor, edit, true).status()) {
+        return switch (preflight(actor, edit).status()) {
             case APPLIED -> EditPermission.DIRECT;
             case PENDING_APPROVAL -> EditPermission.REQUIRES_APPROVAL;
             default -> EditPermission.DENIED;
         };
+    }
+
+    static EditResult preflight(UUID actor, AreaEdit edit) {
+        return evaluate(actor, edit, true);
     }
 
     public static EditResult submit(UUID actor, AreaEdit edit) {
@@ -62,17 +67,18 @@ public final class ApiEdits {
     // 预检完整走一遍本次操作的权限、边界和冲突校验，正式提交重新校验且仅在此时保存。
     private static EditResult evaluate(UUID actor, AreaEdit edit, boolean preview) {
         var server = Areashint.getServer();
-        if (server == null || !server.isSameThread()) return EditResult.of(EditStatus.DENIED);
+        if (server == null) return EditResult.of(EditStatus.DENIED, ErrorCode.NO_SESSION);
+        if (!server.isSameThread()) return EditResult.of(EditStatus.DENIED, ErrorCode.WRONG_THREAD);
         var player = server.getPlayerList().getPlayer(actor);
-        if (player == null) return EditResult.of(EditStatus.DENIED);
+        if (player == null) return EditResult.of(EditStatus.DENIED, ErrorCode.PLAYER_OFFLINE);
         String dimension = ServerPlayerCompat.world(player).dimension().identifier().toString();
-        if (!dimension.equals(edit.dimensionId())) return EditResult.of(EditStatus.DENIED);
+        if (!dimension.equals(edit.dimensionId())) return EditResult.of(EditStatus.DENIED, ErrorCode.DIMENSION_MISMATCH);
         try {
             if (edit.kind() == AreaEdit.Kind.DIMENSION_NAME || edit.kind() == AreaEdit.Kind.DIMENSION_COLOR) {
                 return dimension(player, edit, preview);
             }
             String name = ServerAreaApi.fileName(dimension);
-            if (name == null) return EditResult.of(EditStatus.INVALID);
+            if (name == null) return EditResult.of(EditStatus.INVALID, ErrorCode.UNKNOWN_DIMENSION);
             Path file = WorldFolderManager.getWorldDimensionFile(name);
             String type = dimension.substring("minecraft:".length());
             if (edit.kind() != AreaEdit.Kind.RECOLOR && edit.kind() != AreaEdit.Kind.SUBTITLE) {
@@ -86,15 +92,21 @@ public final class ApiEdits {
                     (before, after) -> ApprovalManager.submitPresentationIfRequired(player, operation, file, before, after),
                     () -> ServerNetworking.sendAreaDataToAll(type), preview ? strategy(player, operation) : null);
         } catch (VizEditChangeService.EditException failure) {
-            return EditResult.of(switch (failure.getMessage()) {
-                case "vizedit.error.denied" -> EditStatus.DENIED;
-                case "vizedit.error.conflict", "vizedit.error.duplicate", "vizedit.error.description_conflict" -> EditStatus.CONFLICT;
-                case "vizedit.error.no_changes" -> EditStatus.APPLIED;
-                default -> EditStatus.INVALID;
-            });
+            String key = failure.getMessage();
+            return switch (key) {
+                case "vizedit.error.denied" -> EditResult.of(EditStatus.DENIED);
+                case "vizedit.error.no_changes" -> EditResult.of(EditStatus.APPLIED);
+                case "vizedit.error.conflict", "vizedit.error.duplicate", "vizedit.error.description_conflict" ->
+                        EditResult.of(EditStatus.CONFLICT, EditErrors.code(key, edit.kind()));
+                default -> EditResult.of(EditStatus.INVALID, EditErrors.code(key, edit.kind()));
+            };
         } catch (IOException | RuntimeException failure) {
             Areashint.LOGGER.warn("提交域名修改失败: {} / {}", dimension, edit.kind(), failure);
-            return EditResult.of(EditStatus.IO_ERROR);
+            if (failure instanceof IOException || failure instanceof JsonParseException) {
+                return EditResult.of(EditStatus.IO_ERROR, preview || failure instanceof JsonParseException
+                        ? ErrorCode.FILE_READ_FAILED : ErrorCode.IO_ERROR);
+            }
+            return EditResult.of(EditStatus.IO_ERROR, ErrorCode.INTERNAL_ERROR);
         }
     }
 
@@ -117,7 +129,7 @@ public final class ApiEdits {
         var permissions = VizEditServerService.permissions(player, current);
         if (target != null) {
             JsonObject row = VizEditChangeService.index(current).get(target);
-            if (row == null) return EditResult.of(EditStatus.CONFLICT);
+            if (row == null) return EditResult.of(EditStatus.CONFLICT, ErrorCode.AREA_NOT_FOUND);
             if (!allowed(edit, JsonHelper.fromJsonSingle(row), permissions)) return EditResult.of(EditStatus.DENIED);
         }
         VizEditChangeService.DescriptionContext descriptions = null;
@@ -131,7 +143,7 @@ public final class ApiEdits {
                 DimensionalNameManager.getDimensionalName(dimension), ProfileCompat.name(player.getGameProfile()),
                 permissions, descriptions);
         areahint.api.internal.AreaIds.ensure(prepared.document());
-        if (!ApprovalManager.fitsSync(prepared.document())) return EditResult.of(EditStatus.INVALID);
+        if (!ApprovalManager.fitsSync(prepared.document())) return EditResult.of(EditStatus.INVALID, ErrorCode.SYNC_TOO_LARGE);
         EditStatus status = strategy(player, "vizedit");
         if (preview) return EditResult.of(status);
         if (status == EditStatus.PENDING_APPROVAL) return EditResult.pending(ApprovalManager.submitVizEdit(player, file, prepared));
@@ -196,7 +208,7 @@ public final class ApiEdits {
         JsonArray current = JsonParser.parseString(Files.readString(file)).getAsJsonArray();
         JsonArray next = dimensionPatch(current, edit, ProfileCompat.name(player.getGameProfile()));
         if (current.equals(next)) return EditResult.of(EditStatus.APPLIED);
-        if (!ApprovalManager.fitsDimensionSync(next)) return EditResult.of(EditStatus.INVALID);
+        if (!ApprovalManager.fitsDimensionSync(next)) return EditResult.of(EditStatus.INVALID, ErrorCode.SYNC_TOO_LARGE);
         if (preview) return EditResult.of(strategy(player, operation));
         String request = ApprovalManager.submitDocument(player, operation, file, next, edit.dimensionId(), List.of());
         if (request != null) return EditResult.pending(request);
@@ -269,11 +281,11 @@ public final class ApiEdits {
         int index = -1;
         for (int i = 0; i < areas.size(); i++) {
             if (name.equals(areas.get(i).getName())) {
-                if (index >= 0) return EditResult.of(EditStatus.CONFLICT);
+                if (index >= 0) return EditResult.of(EditStatus.CONFLICT, ErrorCode.AREA_NAME_CONFLICT);
                 index = i;
             }
         }
-        if (index < 0) return EditResult.of(EditStatus.CONFLICT);
+        if (index < 0) return EditResult.of(EditStatus.CONFLICT, ErrorCode.AREA_NOT_FOUND);
         AreaData target = areas.get(index);
         if (!permission.test(target, areas)) return EditResult.of(EditStatus.DENIED);
 
@@ -281,20 +293,21 @@ public final class ApiEdits {
         JsonObject after = before.deepCopy();
         if (kind == AreaEdit.Kind.RECOLOR) {
             String color = normalizeColor(value);
-            if (color == null) return EditResult.of(EditStatus.INVALID);
+            if (color == null) return EditResult.of(EditStatus.INVALID, ErrorCode.INVALID_COLOR);
             after.addProperty("color", color);
         } else if (value.isEmpty()) {
             after.remove("subtitle");
             after.remove("subtitlecolor");
         } else {
             String subtitle = SubtitleCommand.normalizeSubtitle(value);
-            if (subtitle == null || subtitle.length() > 32767) return EditResult.of(EditStatus.INVALID);
+            if (subtitle == null || subtitle.length() > 32767)
+                return EditResult.of(EditStatus.INVALID, ErrorCode.INVALID_SUBTITLE);
             after.addProperty("subtitle", subtitle);
             after.addProperty("subtitlecolor", target.getSubtitleColor());
         }
         if (before.equals(after)) return EditResult.of(EditStatus.APPLIED);
         document.set(index, after);
-        if (!ApprovalManager.fitsSync(document)) return EditResult.of(EditStatus.INVALID);
+        if (!ApprovalManager.fitsSync(document)) return EditResult.of(EditStatus.INVALID, ErrorCode.SYNC_TOO_LARGE);
         if (preview != null) return EditResult.of(preview);
         String requestId = approval.submit(before, after);
         if (requestId != null) return EditResult.pending(requestId);

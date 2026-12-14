@@ -2,10 +2,11 @@ package areahint.api.v1;
 
 import java.util.*;
 
-// 坐标均为方块单位。面心和面积采用 XZ 平面上的多边形，重叠检测同时考虑维度和高度。
+/** 以方块为单位的几何运算，可在只读快照上执行。 */
 public final class AreaGeometry {
     private AreaGeometry() {}
 
+    /** 按高度范围和 XZ 射线法判断单个域名。坐标必须有限，不检查上级域名。 */
     public static boolean contains(AreaView area, double x, double y, double z) {
         check(x, y, z);
         return y >= area.minY().orElse(Double.NEGATIVE_INFINITY)
@@ -14,7 +15,7 @@ public final class AreaGeometry {
 
     private static void check(double x, double y, double z) {
         if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z))
-            throw new IllegalArgumentException("Coordinates must be finite");
+            throw new ApiArgumentException(ErrorCode.INVALID_COORDINATES, "Coordinates must be finite");
     }
 
     private static boolean inside(List<Vertex> polygon, double x, double z) {
@@ -32,6 +33,7 @@ public final class AreaGeometry {
         return (b.x() - a.x()) * (c.z() - a.z()) - (b.z() - a.z()) * (c.x() - a.x());
     }
 
+    /** 计算 XZ 平面多边形面积，单位为平方方块。 */
     public static double area(AreaView area) {
         List<Vertex> p = area.vertices();
         double sum = 0;
@@ -39,9 +41,10 @@ public final class AreaGeometry {
         return Math.abs(sum) * 0.5;
     }
 
-    // 以首点为原点累计带符号三角形面积，避免远离世界原点时两大数相减丢精度。
+    /** 计算水平质心。凹多边形的质心可能在域外，面积为零时返回首点。 */
     public static Vertex center(AreaView area) {
         List<Vertex> p = area.vertices();
+        // 以首点为原点累计带符号三角形面积，避免远离世界原点时两大数相减丢精度。
         Vertex origin = p.get(0);
         double sum = 0, x = 0, z = 0;
         for (int i = 2; i < p.size(); i++) {
@@ -55,6 +58,7 @@ public final class AreaGeometry {
         return new Vertex(origin.x() + x / (3 * sum), origin.z() + z / (3 * sum));
     }
 
+    /** 计算到最近水平轮廓线段的距离，域内点同样计算到边界的距离。 */
     public static double distanceToBoundary(AreaView area, double x, double z) {
         check(x, 0, z);
         List<Vertex> p = area.vertices();
@@ -70,6 +74,7 @@ public final class AreaGeometry {
         return best;
     }
 
+    /** 检查同维度内两个域名的高度和水平范围是否相交，边界接触也算相交。 */
     public static boolean intersects(AreaView first, AreaView second) {
         if (!first.dimensionId().equals(second.dimensionId())
                 || first.minY().orElse(Double.NEGATIVE_INFINITY) > second.maxY().orElse(Double.POSITIVE_INFINITY)
@@ -93,6 +98,7 @@ public final class AreaGeometry {
         return Math.min(a, b) <= Math.max(c, d) && Math.min(c, d) <= Math.max(a, b);
     }
 
+    /** 优先返回当前位置最深的命中域名，否则计算到各域名的三维距离，无普通域名时为空。 */
     public static Optional<AreaView> nearestArea(AreaSnapshot snapshot, double x, double y, double z) {
         Optional<AreaView> here = snapshot.locate(x, y, z).leaf();
         if (here.isPresent()) return here;

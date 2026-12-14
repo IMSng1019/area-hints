@@ -1,0 +1,201 @@
+# Areas Hint Java API 1.4.0 接口参考
+
+[接入指南](README.md) · [错误码](ERRORS.md) · [扩展字段](FIELDS.md) · [兼容与迁移](COMPATIBILITY.md) · [公开源码](src/main/java/areahint/api/v1/)
+
+`areahint.api.v1` 下的类型可供联动模组使用。服务端负责玩法判定和保存，客户端可以展示本地玩家命中的域名与公开信息。本文中 `server` 和 `client` 分别表示 `AreasHintApi.server()` 和 `AreasHintApi.client()`。
+
+- [读取结果](#读取结果)
+- [入口与能力检测](#入口与能力检测)
+- [实时查询](#实时查询)
+- [位置和层级](#位置和层级)
+- [域名数据和几何](#域名数据和几何)
+- [监听变化](#监听变化)
+- [编辑和审批](#编辑和审批)
+- [扩展字段](#扩展字段)
+- [脚本接口](#脚本接口)
+
+## 读取结果
+
+[ApiResult&lt;S&gt;](src/main/java/areahint/api/v1/ApiResult.java) 将业务状态和本次操作的具体原因放在同一个结果中。状态枚举自身只提供通用原因。例如 `field.setDetailed(area, value).error()` 可以区分类型错误和字节超限，`FieldWriteStatus.INVALID.error()` 只能表示字段值无效。
+
+| 要做的事 | 保留的简明调用 | 需要具体原因时使用 |
+| --- | --- | --- |
+| 查询位置或快照 | `query.status()`、`query.value()` | 同一个 `Query<T>` 上的 `error()`、`code()` |
+| 跨维度查 UUID | `server.findById(id)` | `server.queryById(id)` → `Query<AreaView>` |
+| 预检权限和参数 | `server.permission(actor, edit)` | `server.preflight(actor, edit)` → `EditResult` |
+| 提交修改 | `server.submit(actor, edit)` | 直接读取本次返回的 `EditResult` |
+| 查询审批 | `server.approval(actor, id)` | `server.queryApproval(actor, id)` → `Query<ApprovalInfo>` |
+| 撤回申请 | `server.cancel(actor, id)` | `server.cancelDetailed(actor, id)` → `ApiResult<Boolean>` |
+| 设置、删除字段 | `field.set(area, value)`、`field.remove(area)` | `setDetailed(area, value)`、`removeDetailed(area)` → `ApiResult<FieldWriteStatus>` |
+| 提交字段事务 | `transaction.commit()` | `transaction.commitDetailed()` → `ApiResult<FieldWriteStatus>` |
+
+同一写入只调用一次。详细结果的 `status()` 已含原业务状态。使用 `error()` 返回的 `ErrorCode` 编写分支，`code()` 记录稳定的 `AH-XXXX` 编号，`ErrorCode.fromCode(code)` 可反查枚举。`message()` 供开发者阅读，`details()` 是只读映射，具体键随错误变化。`success()` 仅在 `error() == ErrorCode.OK` 时为真。`retryable()` 提示条件变化后是否值得重试，不能保证重复写入安全。
+
+非法调用仍可能抛出异常，例如注册无效字段的 `ApiArgumentException` 和在错误线程执行实时操作的 `ApiStateException`。二者分别继承 `IllegalArgumentException` 和 `IllegalStateException`，可读取 `error()`、`code()` 和 `getMessage()`。详见[错误码与排查建议](ERRORS.md)。
+
+编写适配器时可用 `ApiResult.of(status, error[, details])` 封装结果。`Query.ready(value)`、`Query.of(status, error, value)` 要求成功时有值、失败时值为 `null`。`EditResult.of(status[, error])` 表示普通结果，`pending(requestId)` 表示有编号的待审申请，`preview(permission)` 把原有权限结论转换为预检结果。这些构造方法只封装数据，不会发出请求。
+
+## 入口与能力检测
+
+| `AreasHintApi` 静态方法 | 返回值和用途 |
+| --- | --- |
+| `version()` | 接口版本字符串，例如 `1.4.0` |
+| `supports(ApiFeature)` | 当前本体是否实现某项能力。需兼容 1.0.0 或 1.3.0 时先看[可选联动检查](COMPATIBILITY.md#同时兼容多个-api-版本) |
+| `diagnostics()` | 版本、已注册字段和当前进程两端的会话状态、监听器数量，不含字段值 |
+| `server()`、`client()` | 分别取得 `ServerAreas`、`ClientAreas`，实时访问应在对应端的游戏线程进行 |
+| `fields(owner)` | 传入加载器提供的联动模组容器，取得该模组的 `FieldRegistry` |
+
+`ApiFeature` 按用途分组如下。
+
+| 用途 | 常量 |
+| --- | --- |
+| 定位与域名数据 | `QUERY`、`CLIENT`、`HIERARCHY`、`GEOMETRY`、`PERSISTENT_IDS` |
+| 事件与脚本 | `PLAYER_EVENTS`、`CHANGE_EVENTS`、`SCRIPT` |
+| 内置编辑 | `AREA_EDIT`、`APPROVAL`、`DIMENSION_EDIT`、`DESCRIPTION` |
+| 扩展字段 | `CUSTOM_FIELDS`、`FIELD_TRANSACTIONS`、`FIELD_EDITORS` |
+| 诊断 | `ERROR_CODES` |
+
+## 实时查询
+
+维度 ID 使用完整命名空间，例如 `minecraft:overworld`。坐标为世界坐标，X、Y、Z 均须是有限数，Y 表示高度。`Query<T>.value()` 仅在 `QueryStatus.READY` 时有值。
+
+| 调用 | 返回值和语义 |
+| --- | --- |
+| `server.locate(dimensionId, x, y, z)` | `Query<AreaLocation>`，在指定维度定位 |
+| `server.locatePlayer(playerId)` | `Query<AreaLocation>`，用在线玩家 UUID 取得当前坐标和路径 |
+| `server.snapshot(dimensionId)` | `Query<AreaSnapshot>`，读取指定维度的最新快照 |
+| `server.dimensions()` | 有可用快照的维度 ID 列表，按字符串排序 |
+| `server.queryById(id)` | 使用普通域名 UUID 查询，区分未命中、跨维度重号和数据不可用 |
+| `server.playersIn(area)` | 命中路径包含该视图的在线玩家 UUID 列表，包括站在下级内的玩家。过期视图返回空列表 |
+| `server.description(area)` | 从当前视图读取可选描述。联合域名成员共享描述 |
+| `client.current()` | `Query<AreaLocation>`，读取本地玩家位置 |
+| `client.snapshot()` | `Query<AreaSnapshot>`，读取本地玩家当前维度快照 |
+
+下面的例子分别处理查询失败、仅命中维度域名和命中普通域名三种情况。
+
+```java
+import areahint.api.v1.*;
+import java.util.UUID;
+
+public final class AreaLookup {
+    public static String describe(UUID playerId) {
+        Query<AreaLocation> result = AreasHintApi.server().locatePlayer(playerId);
+        if (!result.success()) return result.code() + " " + result.message();
+        AreaLocation here = result.value().get();
+        return here.leaf()
+            .map(area -> area.displayName() + " (" + area.id() + ")")
+            .orElse(here.dimension().displayName());
+    }
+}
+```
+
+## 位置和层级
+
+`AreaLocation` 和 `AreaSnapshot` 都有 `sessionId()`、`revision()`、`source()`、`dimension()`。缓存应区分会话、完整维度 ID 和快照版本。`DataSource.SERVER` 表示服务端，`SYNCED` 表示同步副本，`PERSONAL` 表示个人目录。
+
+`AreaLocation.path()` 返回从顶级到最深命中的普通域名路径。`leaf()` 为路径最后一项，域外为空。`displayName()` 优先使用最深命中项的显示名，域外回退到维度显示名。`DimensionView` 通过 `id()`、`displayName()`、`level()`、`color()` 和 `signature()` 提供维度信息。维度等级为 0.5，不计入 `path()`。`supportsPolygons()` 表示该维度有普通域名数据源，数据源可以是空数组。
+
+[AreaSnapshot](src/main/java/areahint/api/v1/AreaSnapshot.java) 可交给后台任务查询。下列层级方法接受**同一快照**内的 `AreaView`。持有旧视图时，用新快照的 `findById(old.id())` 重新取得对象。
+
+| 方法 | 规则 |
+| --- | --- |
+| `areas()`、`findByName(name)`、`findById(id)` | 全部记录、精确匹配真实名称的列表、当前维度内可选的 UUID 匹配项 |
+| `members(displayName)` | 所有有效显示名相同的记录，含未设置联合域名但真实名称相同的记录 |
+| `parent(area)`、`children(area)` | 直接上级、直接下级。上级必须名称唯一且等级数字恰好小 1 |
+| `ancestors(area)`、`descendants(area)` | 所有上级从近到远排列，所有下级按层遍历，均不含自身 |
+| `siblings(area)`、`root(area)` | 同一上级下的其他域名、所在分支的顶级域名。一级域名的同级为其他一级域名，上级链断开时无法取得根 |
+| `locate(x, y, z)`、`nearestArea(x, y, z)` | 直接返回 `AreaLocation`、可选的最近普通域名。数据固定在这份快照内 |
+
+例如“王都 → 王宫 → 内殿”中，`ancestors(内殿)` 的顺序为“王宫、王都”，站在内殿时 `path()` 的顺序为“王都、王宫、内殿”。前者读取配置的层级，后者依据实际位置逐级判定。
+
+## 域名数据和几何
+
+[AreaView](src/main/java/areahint/api/v1/AreaView.java) 是只读记录。长期绑定使用 `id()`，显示时使用 `displayName()`。旧服务端副本的临时 UUID 规则见[迁移说明](COMPATIBILITY.md#uuid-与旧存档迁移)。
+
+| 方法 | 数据 |
+| --- | --- |
+| `id()`、`dimensionId()` | 普通域名 UUID、完整维度 ID |
+| `name()`、`level()`、`baseName()` | 真实名称、整数等级、可选的上级名称引用 `base-name` |
+| `surfaceName()`、`displayName()` | 可选的联合域名 `surfacename`、有效显示名。后者优先使用联合域名 |
+| `color()`、`subtitle()`、`subtitleColor()` | 颜色默认 `#FFFFFF`，副字幕及副字幕颜色可为空 |
+| `type()`、`gamemode()`、`signatures()` | 类型默认 `rural`，可选的游戏模式，合并单个和多个签名的只读列表 |
+| `vertices()`、`bounds()` | 一级顶点列表和由一级顶点计算的水平包围盒 |
+| `minY()`、`maxY()` | `OptionalDouble`，空表示对应方向没有高度限制 |
+
+`new Vertex(x, z)` 通过 `x()`、`z()` 读取水平坐标。`new Bounds(minX, minZ, maxX, maxZ)` 通过 `minX()`、`minZ()`、`maxX()`、`maxZ()` 读取边界。包围盒适合初筛，精确计算使用 [AreaGeometry](src/main/java/areahint/api/v1/AreaGeometry.java) 的静态方法。
+
+| 方法 | 规则 |
+| --- | --- |
+| `contains(area, x, y, z)` | 判断单个多边形及其高度，包含高度上下限。水平轮廓按射线法判定，不检查上级是否命中 |
+| `intersects(first, second)` | 同时考虑维度、高度和水平轮廓，边界接触算相交 |
+| `area(area)`、`center(area)` | 水平面积和质心。退化多边形面积为零时质心回退到首点，凹多边形质心可能在域外 |
+| `distanceToBoundary(area, x, z)` | 到最近水平边界线段的距离，域内也可大于零 |
+| `nearestArea(snapshot, x, y, z)` | 优先返回最深的命中项，域外按三维距离选择。没有普通域名时为空 |
+
+## 监听变化
+
+监听器返回 `Subscription`，停用时调用 `close()` 取消该次注册。每条通知里应尽快完成工作，耗时计算可以交给持有不可变快照的后台任务。
+
+| 关注点 | 注册方法 |
+| --- | --- |
+| 玩家所在域名变化 | `server.onPlayerChange(listener)`、`client.onLocalChange(listener)` |
+| 首次载入及后续快照变化 | 两端的 `onSnapshotChanged(listener)`，接收新快照 |
+| 重载完成 | `server.onReload(runnable)`，内容相同时也会收到通知 |
+| 记录或维度变化 | 两端均实现 `AreaEvents`。`onChange(listener)` 订阅全部，`onChange(kind, listener)` 按 `AreaChange.Kind` 过滤 |
+
+`PlayerAreaChange.playerId()` 标识玩家。`before()`、`after()` 返回可选的位置结果。比较路径时按维度、UUID 和真实名称跳过共同前缀。`left()` 从内向外排列，`entered()` 从外向内排列。`cause()` 返回的 `ChangeCause` 可能为首次采样或恢复 `INITIAL`、移动或同维度传送 `POSITION`、跨维度 `DIMENSION_CHANGE`、重生 `RESPAWN`、数据引起的路径变更 `DATA_CHANGE` 或离线 `DISCONNECT`。发放奖励时先筛选原因并自行去重。
+
+`AreaChange.kinds()` 可同时包括多种变化。以下快捷方法均接收 `Consumer<AreaChange>`。
+
+| 方法 | 类别及条件 |
+| --- | --- |
+| `onAreaCreated`、`onAreaDeleted` | `CREATED`、`DELETED`，首次载入只发布快照 |
+| `onAreaRenamed`、`onAreaUpdated` | `RENAMED` 为真实名称变化，`UPDATED` 为已有记录的内置数据变化。仅扩展字段变化时使用 `onFieldChanged` |
+| `onBoundaryChanged`、`onHierarchyChanged` | `BOUNDARY` 对应顶点、二级顶点或高度，`HIERARCHY` 对应等级或上级引用 |
+| `onAreaSplit` | 服务端识别的 `SPLIT` 也有 `DELETED` 类别，`splitResults()` 返回新记录，每条新记录还有单独的 `CREATED` 事件 |
+| `onFieldChanged` | `FIELD`。`changedFields()` 以模组 ID 为键，值为发生变化的字段名集合，点按字面含义处理 |
+| `onDimensionChanged` | `DIMENSION` 对应维度显示名、颜色或签名变化 |
+
+用 `previous()`、`current()` 对比维度快照。新增时 `before()` 为空，删除时 `after()` 为空，维度属性变化时两者均为空。`changedKeys()` 提供更新时差异的顶层键名。`origin()` 返回 `AreaChange.Origin`，包括 `STORAGE`、`SYNC`、`RELOAD`、`API_EDIT`、`FIELD_WRITE`、`APPROVAL` 和 `SPLIT`。`actor()` 仅在操作者已知时提供玩家 UUID。客户端同步只能观察副本中的差异。
+
+快照、数据变化、重载和审批通知触发的主动回写，每条通知链最多一次，每刻最多 32 次。多项扩展字段修改可以合并为一笔事务。监听器中先过滤字段和来源，避免循环触发。
+
+## 编辑和审批
+
+在服务端取得真实玩家的 `server.context(playerId)`，其 `EditContext.playerId()` 绑定当前实体和服务端会话。操作人必须与目标在同一维度，重生或重新连接后重新取得上下文。请直接使用最新服务端视图或快照构造 [AreaEdit](src/main/java/areahint/api/v1/AreaEdit.java)。
+
+| `AreaEdit` 静态方法 | 参数约定 |
+| --- | --- |
+| `create(snapshot, name, level, baseName, vertices, minY, maxY)` | 顶级为 `1`、`baseName` 为 `null`。下级填写直接上级真实名称 |
+| `delete(area)`、`rename(area, name)` | 删除目标，或修改真实名称 |
+| `boundary(area, vertices)` | 按轮廓顺序传入至少三个有限坐标的 `Vertex`，整体替换边界 |
+| `altitude(area, minY, maxY)` | 高度参数为 `Double`，各端可用 `null` 解除限制。下限不得高于上限 |
+| `recolor(area, color)`、`subtitle(area, text)` | 颜色例如 `#12ABEF`，空字符串清除副字幕 |
+| `surfaceName(area, name)`、`description(area, text)` | 设置联合域名或描述，空字符串清除 |
+| `dimensionName(snapshot, name)`、`dimensionColor(snapshot, color)` | 修改快照对应维度的名称或颜色 |
+
+`kind()` 返回 `AreaEdit.Kind`，`dimensionId()` 返回目标维度。创建与维度编辑通过 `snapshot()` 取快照，其他操作通过 `target()` 取普通域名，另一项为 `null`。按操作种类读取 `value()`、`level()`、`baseName()`、`vertices()`、`minY()` 和 `maxY()`。
+
+1. 可选预检。`permission(actor, edit)` 给出 `EditPermission.DIRECT`、`REQUIRES_APPROVAL` 或 `DENIED`。`preflight(actor, edit)` 返回详细结果，`EditStatus.APPLIED` 表示可直接提交，`PENDING_APPROVAL` 表示需要审批。预检不会写入或生成申请。
+2. 正式提交。`submit(actor, edit)` 重新验证身份、目标、权限和审批策略。读取 `EditResult.status()`，`APPLIED` 表示已生效。若为 `PENDING_APPROVAL`，保存 `requestId()` 提供的申请编号，等待审批。
+3. 查询和监听。`queryApproval(actor, requestId)` 的查询成功仅说明读到了摘要。检查 `ApprovalInfo.status()` 的 `ApprovalStatus` 了解审批进度，另有 `requestId()`、`applicant()`、`operation()`。`onApproval(actor, listener)` 接收当前会话内可见的审批变化。
+4. 撤回申请。对仍允许撤回的申请调用 `cancelDetailed(actor, requestId)`。若撤回成功，撤回操作的结果为成功，审批单随后处于 `CANCELLED` 状态。
+
+## 扩展字段
+
+[详细指南与完整示例](FIELDS.md)列出支持类型、容量限制和编解码规则。
+
+| 类型 | 调用与用途 |
+| --- | --- |
+| `FieldRegistry` | `register(key, type)` 注册标量，`registerList(key, elementType)` 注册列表，`registerJson(key)` 注册对象，`registerCodec(key, type, codec)` 使用自定义类型。`fields()` 枚举当前模组的已注册字段 |
+| `FieldVisibility` | 默认 `SERVER_ONLY`。`SYNCED` 会公开整个值。完整注册重载在类型参数之后依次接受 `visibility`、`copyOnSplit`、`inherit`，后两项默认关闭 |
+| `AreaField<T>` | `owner()`、`key()`、`visibility()`、`copyOnSplit()`、`inheritable()` 读取定义。`get(area)` 仅读本地，`getInherited(area)` 在开启继承后可向上查找。写入和删除用 `setDetailed`、`removeDetailed` |
+| `FieldTransaction` | `registry.transaction(area)` 绑定同一模组和域名，链式 `set(field, value)`、`remove(field)`，最后 `commitDetailed()` 一次。任一无效操作会使整批作废 |
+| `FieldCodec<T>` | `encode(value)` 输出 JSON 值，`decode(json)` 读取只读容器和 `BigDecimal` 数字。解码可能在后台运行 |
+| `FieldEditor` | `registry.registerEditor(field, editor)` 绑定客户端入口。`label()` 返回本地化标题，`open(area)` 打开界面。涉及玩家操作的字段写入必须由联动模组在服务端鉴权 |
+
+## 脚本接口
+
+`AreaScripts.player(uuidString)` 和 `AreaScripts.at(dimensionId, x, y, z)` 在服务端调用，`AreaScripts.local()` 在客户端调用。传给 `player` 的字符串须能解析成 UUID。
+
+返回的只读 `Map<String, Object>` 包含 `status`、`code`、`success`、`error`、`message`、`retryable` 和 `details`。`error` 为枚举名字符串。定位成功后可读 `dimension`、`displayName`、`source`、`path`。仅命中普通域名时才有 `id`、`name`、`level`、`color` 和 `signatures`。参见 [KubeJS 服务端脚本示例](examples/kubejs/server_scripts/area_hints.js)。

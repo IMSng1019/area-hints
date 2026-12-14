@@ -197,7 +197,7 @@ public final class ClassicAreas {
         try {
             loadDocuments(command);
         } catch (IOException e) {
-            if (api != null) api.failed();
+            if (api != null) api.failed(e);
             throw e;
         }
     }

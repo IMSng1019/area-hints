@@ -64,6 +64,95 @@ class ApiRuntimeTest implements Host {
         CLIENT.stop();
     }
 
+    @Test void scriptsExposeStructuredStatusWithoutChangingLegacyResults() {
+        assertEquals("AH-1001", AreaScripts.local().get("code"));
+        start();
+        Map<String,Object> outside = AreaScripts.player(player.toString());
+        assertEquals("READY", outside.get("status"));
+        assertEquals("AH-0000", outside.get("code"));
+        assertEquals(true, outside.get("success"));
+        assertFalse(outside.containsKey("id"));
+        Map<String,Object> missing = AreaScripts.at("other:unknown", 0, 0, 0);
+        assertEquals("UNKNOWN_DIMENSION", missing.get("error"));
+        assertEquals(false, missing.get("success"));
+        assertThrows(UnsupportedOperationException.class, missing::clear);
+    }
+
+    @Test void stableCodesAreUniqueAndKeepLegacyStatuses() {
+        Set<String> codes = new HashSet<>();
+        for (ErrorCode error : ErrorCode.values()) {
+            assertTrue(error.code().matches("AH-[0-9]{4}"));
+            assertTrue(codes.add(error.code()), error.code());
+            assertFalse(error.message().trim().isEmpty());
+            assertEquals(error, ErrorCode.fromCode(error.code()).get());
+        }
+        assertFalse(ErrorCode.fromCode("AH-????").isPresent());
+        assertTrue(AreasHintApi.supports(ApiFeature.ERROR_CODES));
+        assertEquals("1.4.0", AreasHintApi.version());
+        assertEquals(ErrorCode.PERMISSION_DENIED, EditPermission.DENIED.error());
+        assertEquals(ErrorCode.APPROVAL_PENDING, EditResult.pending("a").error());
+        assertEquals(ErrorCode.APPROVAL_REJECTED, new ApprovalInfo("a", player, ApprovalStatus.REJECTED, "edit").error());
+        assertEquals(ErrorCode.OK, EditResult.of(EditStatus.APPLIED).error());
+        assertEquals(ErrorCode.NO_SESSION, SERVER.snapshot(WORLD).error());
+        assertEquals(ErrorCode.NO_SESSION, SERVER.queryById(player).error());
+        assertEquals(ErrorCode.NO_SESSION, SERVER.preflight(null, null).error());
+        assertEquals(ErrorCode.NO_SESSION, SERVER.cancelDetailed(null, "a").error());
+    }
+
+    @Test void lookupDistinguishesMissingDuplicateAndUnreadable() throws Exception {
+        start();
+        String json = AreaIds.migrate(Files.write(folder.resolve("areas.json"), data().getBytes(UTF_8)));
+        SERVER.publish(WORLD, "主世界", json, null, false);
+        UUID id = SERVER.snapshot(WORLD).value().get().areas().get(0).id();
+        assertEquals("AH-2001", SERVER.queryById(player).code());
+        assertTrue(SERVER.queryById(id).success());
+        SERVER.publish("other:world", "镜像", json, null, false);
+        assertEquals("AH-2002", SERVER.queryById(id).code());
+        assertFalse(SERVER.findById(id).isPresent());
+        SERVER.publish(WORLD, "主世界", "[" + json.substring(1, json.length()-1) + "," + json.substring(1), null, false);
+        assertEquals(QueryStatus.LOAD_FAILED, SERVER.snapshot(WORLD).status());
+        assertEquals(ErrorCode.DUPLICATE_AREA_ID, SERVER.locatePlayer(player).error());
+        assertEquals(ErrorCode.DUPLICATE_AREA_ID, SERVER.queryById(player).error());
+        SERVER.publish(WORLD, "主世界", json, null, false);
+        assertTrue(SERVER.snapshot(WORLD).success());
+        SERVER.waiting(WORLD);
+        assertTrue(SERVER.locatePlayer(player).retryable());
+        assertEquals(ErrorCode.NOT_READY, SERVER.locatePlayer(player).error());
+        assertEquals(ErrorCode.INVALID_COORDINATES,
+                assertThrows(ApiArgumentException.class, () -> SERVER.locate("other:world", 0, Double.NaN, 0)).error());
+        java.util.concurrent.FutureTask<Query<AreaSnapshot>> task =
+                new java.util.concurrent.FutureTask<>(() -> SERVER.snapshot(WORLD));
+        new Thread(task).start();
+        Throwable failure = assertThrows(java.util.concurrent.ExecutionException.class, task::get).getCause();
+        assertEquals(ErrorCode.WRONG_THREAD, ((ApiStateException) failure).error());
+    }
+
+    @Test void detailedEditAndApprovalErrorsPreserveTheDecision() throws Exception {
+        Path file = Files.write(folder.resolve("areas.json"), data().getBytes(UTF_8));
+        SERVER.start(DataSource.SERVER, this);
+        SERVER.publish(WORLD, "主世界", data(), file, false);
+        AreaView area = SERVER.snapshot(WORLD).value().get().areas().get(0);
+        AreaEdit edit = AreaEdit.subtitle(area, "测试");
+        EditContext actor = SERVER.context(player).get();
+        assertEquals(EditStatus.DENIED, SERVER.preflight(actor, edit).status());
+        assertEquals(EditPermission.DENIED, SERVER.permission(actor, edit));
+        assertEquals(ErrorCode.INVALID_ALTITUDE, SERVER.submit(actor, AreaEdit.altitude(area, 5d, 3d)).error());
+        assertEquals("AH-3002", SERVER.preflight(actor, AreaEdit.boundary(area, Collections.emptyList())).code());
+        assertEquals(ErrorCode.APPROVAL_PENDING, SERVER.submit(actor, edit).error());
+        assertEquals(ErrorCode.APPROVAL_UNAVAILABLE, SERVER.queryApproval(actor, "hidden").error());
+        assertEquals(ErrorCode.CANCEL_FAILED, SERVER.cancelDetailed(actor, "hidden").error());
+        Files.write(file, "[]".getBytes(UTF_8));
+        assertEquals(ErrorCode.FILE_CHANGED, SERVER.submit(actor, edit).error());
+        AreaField<String> field = Extensions.registry("diagnostic").register("music", String.class);
+        assertEquals(ErrorCode.FILE_CHANGED, field.setDetailed(area, "曲").error());
+        Files.delete(file);
+        assertEquals(ErrorCode.FILE_READ_FAILED, SERVER.submit(actor, edit).error());
+        assertEquals(ErrorCode.FILE_READ_FAILED, field.setDetailed(area, "曲").error());
+        entity = new Object();
+        assertEquals(ErrorCode.INVALID_CONTEXT, SERVER.submit(actor, edit).error());
+        assertEquals(ErrorCode.INVALID_CONTEXT, SERVER.queryApproval(actor, "hidden").error());
+    }
+
     @Test void locationAndImmutablePaths() {
         start();
         ServerAreas api = AreasHintApi.server();

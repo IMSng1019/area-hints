@@ -16,21 +16,23 @@ public final class Extensions implements FieldRegistry {
     }
 
     static FieldRegistry registry(String id) {
-        if (id == null || id.trim().isEmpty()) throw new IllegalArgumentException("Unknown mod container");
+        if (id == null || id.trim().isEmpty())
+            throw new ApiArgumentException(ErrorCode.FIELD_OWNER_MISMATCH, "Unknown mod container");
         return OWNERS.computeIfAbsent(id, Extensions::new);
     }
 
     @Override
     public <T> AreaField<T> register(String key, Class<T> type, FieldVisibility visibility,
                                      boolean copyOnSplit, boolean inherit) {
-        if (!FieldValues.supported(type)) throw new IllegalArgumentException(key);
+        if (!FieldValues.supported(type)) throw new ApiArgumentException(ErrorCode.INVALID_FIELD_DEFINITION, key);
         return define(key, type, null, null, visibility, copyOnSplit, inherit);
     }
 
     @Override
     public <T> AreaField<List<T>> registerList(String key, Class<T> elementType, FieldVisibility visibility,
                                                boolean copyOnSplit, boolean inherit) {
-        if (!FieldValues.supported(elementType)) throw new IllegalArgumentException(key);
+        if (!FieldValues.supported(elementType))
+            throw new ApiArgumentException(ErrorCode.INVALID_FIELD_DEFINITION, key);
         return define(key, List.class, elementType, null, visibility, copyOnSplit, inherit);
     }
 
@@ -43,7 +45,8 @@ public final class Extensions implements FieldRegistry {
     @Override
     public <T> AreaField<T> registerCodec(String key, Class<T> type, FieldCodec<T> codec,
                                          FieldVisibility visibility, boolean copyOnSplit, boolean inherit) {
-        if (type == null || type.isPrimitive() || codec == null) throw new IllegalArgumentException(key);
+        if (type == null || type.isPrimitive() || codec == null)
+            throw new ApiArgumentException(ErrorCode.INVALID_FIELD_DEFINITION, key);
         return define(key, type, null, codec, visibility, copyOnSplit, inherit);
     }
 
@@ -52,12 +55,12 @@ public final class Extensions implements FieldRegistry {
     private <T> AreaField<T> define(String key, Class<?> type, Class<?> elementType, FieldCodec<T> codec,
                                     FieldVisibility visibility, boolean copyOnSplit, boolean inherit) {
         if (key == null || !key.matches("[a-zA-Z0-9_.-]{1,128}") || visibility == null)
-            throw new IllegalArgumentException("Invalid extension field");
+            throw new ApiArgumentException(ErrorCode.INVALID_FIELD_DEFINITION, "Invalid extension field");
         Field<?> field = definitions.computeIfAbsent(key,
                 k -> new Field<>(namespace, k, type, elementType, codec, visibility, copyOnSplit, inherit));
         if (field.type != type || field.elementType != elementType || field.codec != codec ||
                 field.visibility != visibility || field.copy != copyOnSplit || field.inherit != inherit)
-            throw new IllegalStateException("Conflicting field: " + namespace + "/" + key);
+            throw new ApiStateException(ErrorCode.FIELD_ALREADY_REGISTERED, "Conflicting field: " + namespace + "/" + key);
         return (AreaField<T>) field;
     }
 
@@ -96,7 +99,7 @@ public final class Extensions implements FieldRegistry {
     // 编辑入口仅在客户端注册，不代表任何编辑授权；关闭旧订阅不会撤下新的入口。
     @Override
     public Subscription registerEditor(AreaField<?> field, FieldEditor editor) {
-        if (!owns(field)) throw new IllegalArgumentException("Unknown field");
+        if (!owns(field)) throw new ApiArgumentException(ErrorCode.FIELD_OWNER_MISMATCH, "Unknown field");
         return ((Field<?>) field).bind(Objects.requireNonNull(editor));
     }
 
@@ -138,7 +141,7 @@ public final class Extensions implements FieldRegistry {
         public boolean inheritable() { return inherit; }
 
         synchronized Subscription bind(FieldEditor next) {
-            if (editor != null) throw new IllegalStateException("Editor already registered");
+            if (editor != null) throw new ApiStateException(ErrorCode.FIELD_ALREADY_REGISTERED, "Editor already registered");
             editor = next;
             return new Subscription() {
                 private boolean closed;
@@ -166,15 +169,24 @@ public final class Extensions implements FieldRegistry {
 
         @SuppressWarnings("unchecked")
         JsonElement encode(Object value) {
-            if (!type.isInstance(value)) return null;
+            if (value == null) throw new FieldValues.Invalid(ErrorCode.INVALID_FIELD_VALUE);
+            if (!type.isInstance(value)) throw new FieldValues.Invalid(ErrorCode.FIELD_TYPE_MISMATCH);
             try {
                 Object formatted = codec == null ? value : codec.encode((T) value);
                 JsonElement json = FieldValues.encode(formatted, elementType);
                 // 自定义编码结果也必须能被声明的解码器读回。
-                return codec != null && decode(json) == null ? null : json;
+                if (codec != null && decode(json) == null) throw new FieldValues.Invalid(ErrorCode.FIELD_CODEC_FAILED);
+                return json;
+            } catch (FieldValues.Invalid failure) {
+                throw failure;
             } catch (RuntimeException invalid) {
-                return null;
+                throw new FieldValues.Invalid(codec == null ? ErrorCode.INVALID_FIELD_VALUE : ErrorCode.FIELD_CODEC_FAILED);
             }
+        }
+
+        private ApiResult<FieldWriteStatus> failure(FieldValues.Invalid issue) {
+            issue.details.put("field", owner + ":" + key);
+            return ApiResult.of(FieldWriteStatus.INVALID, issue.error, issue.details);
         }
 
         public Optional<T> get(AreaView area) {
@@ -195,12 +207,24 @@ public final class Extensions implements FieldRegistry {
         }
 
         public FieldWriteStatus set(AreaView area, T value) {
-            JsonElement encoded = encode(value);
-            if (encoded == null) return FieldWriteStatus.INVALID;
+            return setDetailed(area, value).status();
+        }
+
+        public ApiResult<FieldWriteStatus> setDetailed(AreaView area, T value) {
+            JsonElement encoded;
+            try {
+                encoded = encode(value);
+            } catch (FieldValues.Invalid issue) {
+                return failure(issue);
+            }
             return ApiRuntime.SERVER.write(area, Collections.singletonMap(this, encoded));
         }
 
         public FieldWriteStatus remove(AreaView area) {
+            return removeDetailed(area).status();
+        }
+
+        public ApiResult<FieldWriteStatus> removeDetailed(AreaView area) {
             return ApiRuntime.SERVER.write(area, Collections.singletonMap(this, null));
         }
     }
@@ -210,27 +234,37 @@ public final class Extensions implements FieldRegistry {
 
     // 只在提交时校验会话及版本，非法操作不可被同一事务中的后续有效操作掩盖。
     private final class Transaction implements FieldTransaction {
+        private static final int MAX_FIELDS = 256;
         private final AreaView area;
         private final Map<Field<?>, JsonElement> changes = new LinkedHashMap<>();
-        private FieldWriteStatus failure;
+        private ApiResult<FieldWriteStatus> failure;
         private boolean committed;
 
         Transaction(AreaView area) { this.area = area; }
 
+        private void checkOpen() {
+            if (committed) throw new ApiStateException(ErrorCode.TRANSACTION_CLOSED, "Transaction already committed");
+        }
+
         private boolean accept(AreaField<?> field) {
-            if (committed) throw new IllegalStateException("Transaction already committed");
+            checkOpen();
             if (failure != null) return false;
-            if (!owns(field)) failure = FieldWriteStatus.DENIED;
-            else if (changes.size() == 256 && !changes.containsKey(field)) failure = FieldWriteStatus.INVALID;
+            if (!owns(field)) failure = ApiResult.of(FieldWriteStatus.DENIED, ErrorCode.FIELD_OWNER_MISMATCH);
+            else if (changes.size() == MAX_FIELDS && !changes.containsKey(field)) {
+                failure = ApiResult.of(FieldWriteStatus.INVALID, ErrorCode.TRANSACTION_TOO_LARGE,
+                        Collections.singletonMap("maxFields", MAX_FIELDS));
+            }
             return failure == null;
         }
 
         public <T> FieldTransaction set(AreaField<T> field, T value) {
             if (accept(field)) {
                 Field<?> actual = (Field<?>) field;
-                JsonElement encoded = actual.encode(value);
-                if (encoded == null) failure = FieldWriteStatus.INVALID;
-                else changes.put(actual, encoded);
+                try {
+                    changes.put(actual, actual.encode(value));
+                } catch (FieldValues.Invalid issue) {
+                    failure = actual.failure(issue);
+                }
             }
             return this;
         }
@@ -241,7 +275,11 @@ public final class Extensions implements FieldRegistry {
         }
 
         public FieldWriteStatus commit() {
-            if (committed) throw new IllegalStateException("Transaction already committed");
+            return commitDetailed().status();
+        }
+
+        public ApiResult<FieldWriteStatus> commitDetailed() {
+            checkOpen();
             committed = true;
             if (failure != null) return failure;
             if (changes.isEmpty()) return FieldWriteStatus.UNCHANGED;

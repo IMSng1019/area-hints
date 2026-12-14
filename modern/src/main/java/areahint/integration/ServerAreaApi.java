@@ -64,7 +64,7 @@ public final class ServerAreaApi implements Host {
         try {
             publish(id, AreaIds.migrate(file), file);
         } catch (IOException failure) {
-            API.failed(id);
+            API.failed(id, failure);
             Areashint.LOGGER.warn("读取服务端域名快照失败: {}", file, failure);
         }
     }
@@ -97,6 +97,10 @@ public final class ServerAreaApi implements Host {
 
     public EditPermission permission(UUID actor, AreaEdit edit) {
         return ApiEdits.permission(actor, edit);
+    }
+
+    @Override public EditResult preflight(UUID actor, AreaEdit edit) {
+        return ApiEdits.preflight(actor, edit);
     }
 
     public Optional<ApprovalInfo> approval(UUID actor, String requestId) {

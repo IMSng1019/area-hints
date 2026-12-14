@@ -13,7 +13,7 @@ def compileApi = tasks.register('compileAreaHintsApi', JavaCompile) {
     destinationDirectory = layout.buildDirectory.dir('classes/area-hints-api')
 }
 def apiJar = tasks.register('areaHintsApiJar', Jar) {
-    archiveFileName = 'area-hints-api-1.3.0.jar'
+    archiveFileName = 'area-hints-api-1.4.0.jar'
     destinationDirectory = layout.buildDirectory.dir('api')
     from(compileApi)
 }

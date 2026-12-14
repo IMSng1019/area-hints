@@ -1,6 +1,8 @@
 package areahint.classic;
 
+import areahint.api.internal.EditErrors;
 import areahint.api.v1.AreaEdit;
+import areahint.api.v1.ErrorCode;
 import areahint.api.v1.EditPermission;
 import areahint.api.v1.Vertex;
 import areahint.api.v1.EditResult;
@@ -60,10 +62,18 @@ public final class ClassicCommands {
 
     // 预检只执行与提交相同的规则，既不创建审批单，也不更新玩家正在进行的命令会话。
     static EditPermission permission(ClassicAreas areas, UUID id, String player, boolean operator, AreaEdit edit) {
+        switch (preflight(areas,id,player,operator,edit).status()) {
+            case APPLIED: return EditPermission.DIRECT;
+            case PENDING_APPROVAL: return EditPermission.REQUIRES_APPROVAL;
+            default: return EditPermission.DENIED;
+        }
+    }
+
+    static EditResult preflight(ClassicAreas areas, UUID id, String player, boolean operator, AreaEdit edit) {
         synchronized (areas) {
             EditResult result = apply(areas,id,player,operator,edit,true);
-            if (result.status() != EditStatus.APPLIED) return EditPermission.DENIED;
-            return !operator && areas.approvalEnabled(false) ? EditPermission.REQUIRES_APPROVAL : EditPermission.DIRECT;
+            if (result.status() != EditStatus.APPLIED || operator || !areas.approvalEnabled(false)) return result;
+            return EditResult.of(EditStatus.PENDING_APPROVAL);
         }
     }
 
@@ -98,7 +108,8 @@ public final class ClassicCommands {
         try {
             action.require(ClassicIntegrations.permission(id,action.node(),!action.isDim() || operator));
             JsonObject original = action.isDim() ? action.dimension(dim) : areas.area(dim,target);
-            if (original == null && edit.kind() != AreaEdit.Kind.CREATE) return EditResult.of(EditStatus.CONFLICT);
+            if (original == null && edit.kind() != AreaEdit.Kind.CREATE)
+                return EditResult.of(EditStatus.CONFLICT,ErrorCode.AREA_NOT_FOUND);
             Session s = new Session(op,dim,target,original);
             s.value = edit.value();
             String receipt;
@@ -130,11 +141,16 @@ public final class ClassicCommands {
         } catch (IOException failure) {
             String key = String.valueOf(failure.getMessage());
             if (key.endsWith(".denied")) return EditResult.of(EditStatus.DENIED);
-            if (key.endsWith(".conflict") || key.endsWith(".duplicate")) return EditResult.of(EditStatus.CONFLICT);
+            if (key.endsWith(".conflict") || key.endsWith(".duplicate")) {
+                // 旧版重命名将名称非法和重名都报告为冲突，保留原状态并细分原因。
+                if (edit.kind() == AreaEdit.Kind.RENAME && key.endsWith(".duplicate") && !validName(edit.value()))
+                    return EditResult.of(EditStatus.CONFLICT,ErrorCode.INVALID_NAME);
+                return EditResult.of(EditStatus.CONFLICT,EditErrors.code(key,edit.kind()));
+            }
             if (key.endsWith(".no_changes")) return EditResult.of(EditStatus.APPLIED);
             if (key.startsWith("vizedit.error.") || key.startsWith("approval.error.") || key.startsWith("description."))
-                return EditResult.of(EditStatus.INVALID);
-            return EditResult.of(EditStatus.IO_ERROR);
+                return EditResult.of(EditStatus.INVALID,EditErrors.code(key,edit.kind()));
+            return EditResult.of(EditStatus.IO_ERROR,check ? ErrorCode.FILE_READ_FAILED : ErrorCode.IO_ERROR);
         } catch (IllegalArgumentException | IllegalStateException malformed) {
             return EditResult.of(EditStatus.INVALID);
         }
@@ -437,7 +453,7 @@ public final class ClassicCommands {
             }
             fields.add("vertices",points);
             if (create) {
-                if (edit.level() < 1) invalid();
+                if (edit.level() < 1) throw new IOException("vizedit.error.level");
                 fields.addProperty("name",s.target);
                 fields.addProperty("level",edit.level());
                 if (edit.baseName() != null) fields.addProperty("base-name",edit.baseName());

@@ -1,5 +1,7 @@
 package areahint.api.internal;
 
+import areahint.api.v1.ApiArgumentException;
+import areahint.api.v1.ErrorCode;
 import com.google.gson.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -13,10 +15,16 @@ public final class AreaIds {
     static UUID read(JsonObject row) {
         JsonElement field = row.get("id");
         if (field == null || field.isJsonNull()) return null;
-        String value = field.getAsString();
-        UUID id = UUID.fromString(value);
-        if (!id.toString().equalsIgnoreCase(value)) throw new IllegalArgumentException("Invalid area UUID");
-        return id;
+        if (field.isJsonPrimitive() && field.getAsJsonPrimitive().isString()) {
+            String value = field.getAsString();
+            try {
+                UUID id = UUID.fromString(value);
+                if (id.toString().equalsIgnoreCase(value)) return id;
+            } catch (IllegalArgumentException invalid) {
+                // 格式不正确和非标准的 UUID 都归入同一个诊断编号。
+            }
+        }
+        throw new ApiArgumentException(ErrorCode.INVALID_AREA_ID, "Invalid area UUID");
     }
 
     public static boolean ensure(JsonArray records) {
@@ -30,7 +38,7 @@ public final class AreaIds {
                 row.addProperty("id", id.toString());
                 changed = true;
             }
-            if (!seen.add(id)) throw new IllegalArgumentException("Duplicate area UUID: " + id);
+            if (!seen.add(id)) throw new ApiArgumentException(ErrorCode.DUPLICATE_AREA_ID, "Duplicate area UUID: " + id);
         }
         return changed;
     }

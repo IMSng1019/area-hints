@@ -42,7 +42,7 @@ final class Snapshot implements AreaSnapshot, DimensionView {
         if (json != null) {
             for (JsonElement element : new JsonParser().parse(json).getAsJsonArray()) {
                 View view = new View(id, views.size(), element.getAsJsonObject());
-                if (byId.put(view.id(), view) != null) throw new IllegalArgumentException("Duplicate area UUID");
+                if (byId.put(view.id(), view) != null) throw new ApiArgumentException(ErrorCode.DUPLICATE_AREA_ID, "Duplicate area UUID");
                 views.add(view);
                 groups.computeIfAbsent(view.displayName(), ignored -> new ArrayList<>()).add(view);
                 named.computeIfAbsent(view.name(), ignored -> new ArrayList<>()).add(view);
@@ -116,7 +116,7 @@ final class Snapshot implements AreaSnapshot, DimensionView {
 
     public AreaLocation locate(double x, double y, double z) {
         if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z))
-            throw new IllegalArgumentException("Coordinates must be finite");
+            throw new ApiArgumentException(ErrorCode.INVALID_COORDINATES, "Coordinates must be finite");
         List<AreaView> path = new ArrayList<>();
         if (lookup != null) for (int i : lookup.locate(x, y, z)) path.add(areas.get(i));
         return new Location(Collections.unmodifiableList(path));

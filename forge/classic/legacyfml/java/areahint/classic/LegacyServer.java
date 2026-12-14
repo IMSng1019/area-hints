@@ -55,7 +55,7 @@ final class LegacyServer {
         try {
             reload();
         } catch (IOException e) {
-            api.failed();
+            api.failed(e);
             // 保留目录上下文，服主可修复 JSON 后执行 reload 恢复检测。
             LOG.error("无法读取域名文件", e);
         }

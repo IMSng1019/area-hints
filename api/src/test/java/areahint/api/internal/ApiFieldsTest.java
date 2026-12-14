@@ -32,9 +32,11 @@ class ApiFieldsTest {
     private final FieldRegistry music = Extensions.registry("api_test_music");
     private final FieldRegistry quest = Extensions.registry("api_test_quest");
     private final List<Boolean> saved = new ArrayList<>();
+    private boolean acceptsSync = true;
     private final Host host = new Host() {
         @Override public Position position(UUID playerId) { return null; }
         @Override public Iterable<UUID> online() { return Collections.emptyList(); }
+        @Override public boolean fits(String data) { return acceptsSync && Host.super.fits(data); }
         @Override public void saved(String dimensionId, boolean sync) {
             assertEquals(DIM, dimensionId);
             saved.add(sync);
@@ -66,6 +68,71 @@ class ApiFieldsTest {
 
     @AfterEach void stop() { ApiRuntime.SERVER.stop(); }
 
+    @Test void detailedResultsKeepLegacyStatusAndReportActualUtf8Length() throws IOException {
+        AreaField<String> track = music.register("detail_track", String.class);
+        open(SOURCE);
+        String longName = String.join("", Collections.nCopies(6000, "域"));
+        ApiResult<FieldWriteStatus> result = track.setDetailed(area(), longName);
+        assertFalse(result.success());
+        assertEquals(INVALID, result.status());
+        assertEquals(ErrorCode.FIELD_TOO_LARGE, result.error());
+        assertEquals("AH-6002", result.code());
+        assertEquals("api_test_music:detail_track", result.details().get("field"));
+        assertEquals(18000, result.details().get("actualBytes"));
+        assertEquals(16384, result.details().get("maxBytes"));
+        assertThrows(UnsupportedOperationException.class, () -> result.details().clear());
+        assertEquals(INVALID, track.set(area(), longName));
+        assertEquals(ErrorCode.INVALID_FIELD_VALUE, track.setDetailed(area(), "\uD83D").error());
+        assertEquals(SOURCE, persisted());
+        assertEquals(CREATED, track.setDetailed(area(), "序曲").status());
+        assertEquals(REMOVED, track.removeDetailed(area()).status());
+        assertEquals(ErrorCode.OK, track.removeDetailed(area()).error());
+    }
+
+    @Test @SuppressWarnings({"rawtypes", "unchecked"})
+    void detailedValidationDistinguishesTypeSizeAndNesting() throws IOException {
+        open(SOURCE);
+        AreaField raw = music.register("number", Long.class);
+        assertEquals(ErrorCode.FIELD_TYPE_MISMATCH, raw.setDetailed(area(), "1").error());
+        AreaField<List<String>> titles = music.registerList("titles", String.class);
+        String escaped = String.join("", Collections.nCopies(12000, "\u0001"));
+        ApiResult<FieldWriteStatus> result = titles.setDetailed(area(), Collections.singletonList(escaped));
+        assertEquals(ErrorCode.FIELD_TOO_LARGE, result.error());
+        assertEquals(72004, result.details().get("actualBytes"));
+        assertEquals(65536, result.details().get("maxBytes"));
+        String block = String.join("", Collections.nCopies(16000, "x"));
+        ApiResult<FieldWriteStatus> interrupted = titles.setDetailed(area(), Collections.nCopies(6, block));
+        assertEquals(ErrorCode.FIELD_TOO_LARGE, interrupted.error());
+        assertEquals(80000, interrupted.details().get("minimumBytes"));
+        assertFalse(interrupted.details().containsKey("actualBytes"));
+        assertEquals(ErrorCode.FIELD_COMPLEXITY_LIMIT, titles.setDetailed(area(), Collections.nCopies(4096, "")).error());
+        assertEquals(ErrorCode.FIELD_TYPE_MISMATCH, titles.setDetailed(area(), Arrays.asList("一", null)).error());
+        assertTrue(saved.isEmpty());
+    }
+
+    @Test void transactionsKeepFirstFailureAndRejectReusingCommittedObjects() throws IOException {
+        open(SOURCE);
+        AreaField<String> score = music.register("song_score", String.class);
+        AreaField<String> foreign = quest.register("song_score", String.class);
+        FieldTransaction batch = music.transaction(area()).set(score, "曲目").remove(foreign).set(score, null);
+        ApiResult<FieldWriteStatus> result = batch.commitDetailed();
+        assertEquals(DENIED, result.status());
+        assertEquals(ErrorCode.FIELD_OWNER_MISMATCH, result.error());
+        assertEquals(ErrorCode.TRANSACTION_CLOSED, assertThrows(ApiStateException.class, batch::commit).error());
+        assertEquals(ErrorCode.TRANSACTION_CLOSED,
+                assertThrows(ApiStateException.class, () -> batch.remove(score)).error());
+        assertEquals(ErrorCode.INVALID_FIELD_DEFINITION,
+                assertThrows(ApiArgumentException.class, () -> music.register("bad/key", String.class)).error());
+        assertEquals(ErrorCode.FIELD_ALREADY_REGISTERED,
+                assertThrows(ApiStateException.class, () -> music.register("song_score", UUID.class)).error());
+        FieldTransaction many = music.transaction(area());
+        for (int i = 0; i <= 256; i++) many.set(music.register("number_" + i, Integer.class), i);
+        assertEquals(ErrorCode.TRANSACTION_TOO_LARGE, many.commitDetailed().error());
+        assertEquals(UNCHANGED, music.transaction(area()).commitDetailed().status());
+        assertEquals(SOURCE, persisted());
+        assertTrue(saved.isEmpty());
+    }
+
     @Test void writesAreVersionedAndIsolatedByOwner() throws IOException {
         AreaField<Boolean> enabled = music.register("enabled", Boolean.class, FieldVisibility.SYNCED);
         AreaField<Boolean> questEnabled = quest.register("enabled", Boolean.class);
@@ -91,6 +158,21 @@ class ApiFieldsTest {
         assertFalse(stored.has("extensions"));
         assertTrue(stored.get("legacy").getAsBoolean());
         assertTrue(stored.get("base-name").isJsonNull());
+    }
+
+    @Test void syncCapacityIsIndependentOfIndividualFieldLimits() throws IOException {
+        AreaField<Integer> local = music.register("private_gain", Integer.class);
+        AreaField<String> title = music.register("public_title", String.class, FieldVisibility.SYNCED);
+        open(SOURCE);
+        acceptsSync = false;
+        ApiResult<FieldWriteStatus> result = music.transaction(area()).set(local, 5).set(title, "曲").commitDetailed();
+        assertEquals(INVALID, result.status());
+        assertEquals(ErrorCode.SYNC_TOO_LARGE, result.error());
+        assertEquals(INVALID, title.set(area(), "曲"));
+        assertEquals(SOURCE, persisted());
+        assertTrue(saved.isEmpty());
+        assertTrue(local.setDetailed(area(), 5).success());
+        assertEquals(Collections.singletonList(false), saved);
     }
 
     @Test void reloadPreservesPrivateValuesButSyncAndSplitUseIndependentFilters() throws IOException {
@@ -252,6 +334,9 @@ class ApiFieldsTest {
         open(SOURCE);
         assertEquals(INVALID, field.set(area(), new StringBuilder()));
         assertEquals(INVALID, field.set(area(), new StringBuilder("无效")));
+        assertEquals(ErrorCode.FIELD_CODEC_FAILED, field.setDetailed(area(), new StringBuilder()).error());
+        assertEquals(ErrorCode.FIELD_CODEC_FAILED,
+                music.transaction(area()).set(field, new StringBuilder("无效")).commitDetailed().error());
         assertEquals(CREATED, field.set(area(), new StringBuilder("国王")));
         field.get(area()).get().append("城堡");
         assertEquals("国王", field.get(area()).get().toString());

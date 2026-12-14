@@ -1,18 +1,30 @@
-# Areas Hint Java API v1.3.0
+# Areas Hint Java API v1.4.0
 
 联动模组通过 [`areahint.api.v1`](src/main/java/areahint/api/v1/) 访问域名。游戏服务端负责玩法判定和保存，客户端可读取本地玩家所在域名、边界与公开字段。
 
+## 文档导航
+
+| 目标 | 对应文档 |
+| --- | --- |
+| 第一次接入、编译 SDK、注册事件 | [引入依赖](#引入依赖)和[联动示例](#联动示例) |
+| 按类型和方法查找用法 | [接口参考](REFERENCE.md)及[带中文 JavaDoc 的公开源码](src/main/java/areahint/api/v1/) |
+| 识别失败原因、记录日志、决定是否重试 | [统一错误码手册](ERRORS.md) |
+| 自定义字段、批量写入、继承与同步 | [扩展字段指南](FIELDS.md) |
+| 升级旧版、迁移 UUID、检查版本与线程 | [兼容矩阵、版本记录与常见问题](COMPATIBILITY.md) |
+
+**从 1.3.0 升级**　原有方法和业务状态可继续使用。查询与编辑结果可直接读取 `code()` 和 `error()`。需要详细诊断的字段写入可换为 `setDetailed`、`removeDetailed` 或 `commitDetailed`。这些调用本身会写入，同一次操作只选一种写法。要同时运行在旧版模组上，请先做[能力检测](COMPATIBILITY.md#同时兼容多个-api-版本)。
+
 ## 引入依赖
 
-在 Areas Hint 仓库根目录运行 `.\gradlew.bat :1.20.4:areaHintsApiJar`，得到 `versions/1.20.4/build/api/area-hints-api-1.3.0.jar`。将这个 Java 8 接口包复制到联动项目的 `libs/`，在联动项目的 `build.gradle` 中添加以下编译依赖。
+在 Areas Hint 仓库根目录运行 `.\gradlew.bat :1.20.4:areaHintsApiJar`，得到 `versions/1.20.4/build/api/area-hints-api-1.4.0.jar`。将这个 Java 8 接口包复制到联动项目的 `libs/`，在联动项目的 `build.gradle` 中添加以下编译依赖。
 
 ```groovy
 dependencies {
-    compileOnly files('libs/area-hints-api-1.3.0.jar')
+    compileOnly files('libs/area-hints-api-1.4.0.jar')
 }
 ```
 
-运行时安装与当前游戏、加载器匹配且包含 API v1 的 Areas Hint 本体。联动模组无需打包接口类。若联动是可选功能，先检查模组 ID（Fabric 为 `areas-hint`，Forge 和 NeoForge 为 `areas_hint`）和 `areahint.api.v1.AreasHintApi` 类是否存在，再加载引用 API 的联动类。
+运行时安装与当前游戏、加载器匹配且包含 API v1 的 Areas Hint 本体。联动模组无需打包接口类。要在 IDE 中查看中文 JavaDoc，可将 `api/src/main/java` 作为接口包的源码目录关联。若联动是可选功能，先检查模组 ID（Fabric 为 `areas-hint`，Forge 和 NeoForge 为 `areas_hint`）和 `areahint.api.v1.AreasHintApi` 类是否存在，再加载引用 API 的联动类。
 
 ## 注册与生命周期
 
@@ -112,8 +124,42 @@ public final class MusicIntegration implements AutoCloseable {
 
 ## 处理返回值
 
+### 新版错误诊断
+
+`Query<T>`、`EditResult`、`ApprovalInfo` 和详细字段结果都实现了 `ApiResult<S>`。保留原始结果，用 `status()` 判断业务进度，按 `error()` 区分具体原因。日志使用 `code()` 给出的稳定编号。详见[全部编号及处理建议](ERRORS.md#编号索引)。
+
+下面的例子由服务端处理玩家发起的改色请求。预检只判断当前操作是否允许，正式提交可能因数据变化或权限调整失败。发生冲突时先刷新并让玩家核对目标，避免重复提交。
+
+```java
+import areahint.api.v1.*;
+import java.util.Optional;
+import java.util.UUID;
+
+public final class AreaRecolor {
+    public static String request(UUID playerId, UUID areaId, String color) {
+        ServerAreas server = AreasHintApi.server();
+        Optional<EditContext> actor = server.context(playerId);
+        if (!actor.isPresent()) return "玩家上下文不可用";
+        Query<AreaView> target = server.queryById(areaId);
+        if (!target.success()) return target.code() + " " + target.message();
+        AreaEdit edit = AreaEdit.recolor(target.value().get(), color);
+        EditResult check = server.preflight(actor.get(), edit);
+        if (!check.success() && check.status() != EditStatus.PENDING_APPROVAL)
+            return check.code() + " " + check.message();
+
+        EditResult result = server.submit(actor.get(), edit);
+        if (result.status() == EditStatus.PENDING_APPROVAL)
+            return "已提交申请 " + result.requestId().get();
+        if (result.error() == ErrorCode.INVALID_COLOR) return "请使用 #RRGGBB 格式的颜色";
+        return result.code() + " " + result.message();
+    }
+}
+```
+
+### 原有状态与返回值
+
 - **查询。** `server().locate("minecraft:overworld", 100, 64, 200)` 和 `locatePlayer` 返回 `Query<AreaLocation>`。仅 `READY` 有值，`leaf()` 为空表示未命中普通域名。`NOT_READY`、`NO_SESSION`、`PLAYER_OFFLINE`、`UNKNOWN_DIMENSION`、`LOAD_FAILED` 表示当前无法判断。示例为简洁起见将这些情况合并成空结果。
-- **名称与层级。** `path()` 从顶级排到最深命中项，0.5 级维度域名单独从 `dimension()` 读取。按真实 `name()` 判断身份。`displayName()` 可显示联合域名，在域外回退到维度域名。`snapshot(dimensionId)` 的 `findByName` 返回全部同名结果，写入要求唯一匹配。
+- **名称与层级。** `path()` 从顶级排到最深命中项，0.5 级维度域名单独从 `dimension()` 读取。长期关联使用持久化的 `id()`，按名称筛选时使用 `name()`。`displayName()` 可显示联合域名，在域外回退到维度域名。`snapshot(dimensionId)` 的 `findByName` 返回全部同名结果，写入要求唯一匹配。
 - **事件。** 从“王都 / 王宫”走到“王都 / 码头”，`left()` 仅含王宫，`entered()` 仅含码头。`POSITION` 包括同维度传送。首次采样、跨维度、重生、数据变更和离线有独立原因。仅曲目或颜色变化时用 `onSnapshotChanged` 刷新缓存。客户端可用 `onLocalChange` 监听本地玩家。
 - **内置字段。** `AreaEdit.subtitle(area, text)` 可设置副字幕。请从真实的服务端操作中取得玩家 UUID，提交时重新取得 `context`。`APPLIED` 表示已生效，`PENDING_APPROVAL` 可通过 `requestId()` 追踪申请。`DENIED`、`INVALID`、`CONFLICT`、`IO_ERROR` 分别代表拒绝、参数错误、冲突和读写失败。
 
@@ -144,4 +190,4 @@ public final class MusicIntegration implements AutoCloseable {
 
 - 管理员可用 `/areahint api` 查看接口版本、字段定义和监听器数量。
 - `/areahint fields` 打开本地注册的编辑器选择界面。经典 Forge 1.14.4 和 1.16.5 用 `/areahint fields [序号]`，1.7.10、1.8.9、1.12.2 用 `/areahintfields [序号]`。编辑器由联动模组提供，写入请求仍须在服务端自行授权。
-- [KubeJS 服务端脚本示例](examples/kubejs/server_scripts/area_hints.js) 使用 `Java.loadClass` 加载 `AreaScripts`。脚本环境需要允许加载该类。`player(uuid字符串)`、`at(维度,x,y,z)`、`local()` 返回只读 Map。先检查 `status` 是否为 `READY`，域名外没有 `name` 和 `id`。只有 `local()` 在客户端线程调用。
+- [KubeJS 服务端脚本示例](examples/kubejs/server_scripts/area_hints.js) 使用 `Java.loadClass` 加载 `AreaScripts`。脚本环境需要允许加载该类。`player(uuid字符串)`、`at(维度,x,y,z)`、`local()` 返回只读 Map。先检查 `status` 是否为 `READY`，域名外没有 `name` 和 `id`。只有 `local()` 在客户端线程调用。1.4.0 起可通过 `result.get("code")` 读取诊断编号。

@@ -50,8 +50,8 @@ public final class ClassicApiServer<P> implements Host {
         areas = null;
     }
 
-    public void failed() {
-        for (int id = -1; id <= 1; id++) ApiRuntime.SERVER.failed(ClassicAreas.dimension(id));
+    public void failed(Throwable failure) {
+        for (int id = -1; id <= 1; id++) ApiRuntime.SERVER.failed(ClassicAreas.dimension(id), failure);
     }
 
     void publish(String id, String title, ClassicAreas.Dimension dimension) {
@@ -96,6 +96,13 @@ public final class ClassicApiServer<P> implements Host {
         return ClassicCommands.permission(areas,id,names.apply(player),operators.test(player),edit);
     }
 
+    @Override public EditResult preflight(UUID id, AreaEdit edit) {
+        P player = players.get(id);
+        if (areas == null) return EditResult.of(EditStatus.DENIED,ErrorCode.NOT_READY);
+        if (player == null) return EditResult.of(EditStatus.DENIED,ErrorCode.PLAYER_OFFLINE);
+        return ClassicCommands.preflight(areas,id,names.apply(player),operators.test(player),edit);
+    }
+
     @Override public Optional<ApprovalInfo> approval(UUID id, String requestId) {
         P player = players.get(id);
         if (areas == null || player == null) return Optional.empty();
@@ -127,7 +134,8 @@ public final class ClassicApiServer<P> implements Host {
 
     @Override public EditResult edit(UUID id, AreaEdit edit) {
         P player = players.get(id);
-        if (areas == null || player == null) return EditResult.of(EditStatus.DENIED);
+        if (areas == null) return EditResult.of(EditStatus.DENIED,ErrorCode.NOT_READY);
+        if (player == null) return EditResult.of(EditStatus.DENIED,ErrorCode.PLAYER_OFFLINE);
         return ClassicCommands.edit(areas,id,names.apply(player),operators.test(player),edit);
     }
 }

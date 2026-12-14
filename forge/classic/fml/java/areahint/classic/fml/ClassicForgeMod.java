@@ -74,7 +74,7 @@ public final class ClassicForgeMod {
         try {
             loadAreas(event.getServer());
         } catch (IOException failure) {
-            api.failed();
+            api.failed(failure);
             LOGGER.error("无法读取域名配置，可在修正文件后执行 /areahint reload", failure);
         }
     }

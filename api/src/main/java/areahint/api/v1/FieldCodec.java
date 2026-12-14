@@ -1,10 +1,10 @@
 package areahint.api.v1;
 
-// 只处理 JSON 值，解码得到的 Map 和 List 均只读，数字用 BigDecimal 保留精度。
+/** 业务类型与 JSON 值之间的转换器。编解码器应当线程安全且无副作用。 */
 public interface FieldCodec<T> {
-    // 支持字符串、布尔值、有限数字、List、字符串键 Map 和嵌套 null，根值不能为 null。
+    /** 返回字符串、布尔、有限数字、列表或字符串键映射。允许嵌套空值，根值不可为空。 */
     Object encode(T value);
 
-    // 解码可能在后台快照查询中运行，应保持纯函数，遇到无效值可抛出 IllegalArgumentException。
+    /** 将只读 JSON 值转换为业务类型。数字为 {@link java.math.BigDecimal}，数据非法时可抛出 {@link IllegalArgumentException}。 */
     T decode(Object json);
 }

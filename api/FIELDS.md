@@ -81,6 +81,19 @@ public final class PlaylistFields {
 }
 ```
 
+## 根据错误码处理写入
+
+从 1.4.0 起，用 `field.setDetailed(area, value)` 写入、`field.removeDetailed(area)` 删除，或用 `fields.transaction(area).set(...).commitDetailed()` 提交整批。三者都返回 `ApiResult<FieldWriteStatus>`。只需要原状态时继续用 `set`、`remove`、`commit`，对同一次请求避免重复调用。
+
+| 现象 | 详细结果 | 建议 |
+| --- | --- | --- |
+| 写入 `INVALID` | `AH-6001` 类型不匹配、`AH-6002` 字节超限、`AH-6004` 结构过深或过大、`AH-6005` 编解码失败 | 检查 `details().get("field")` 指向的字段和对应上限 |
+| 单个字段合规，整份公开数据过大 | `AH-8001` | 检查同步投影的总量，考虑缩小公开值 |
+| 写入 `CONFLICT` | `AH-3010` 旧视图、`AH-7003` 磁盘已变化 | 核对文件后刷新，按 UUID 获取当前域名 |
+| 写入 `DENIED` | `AH-6006` 注册方不一致、`AH-1005` 监听回写超限 | 核对注册表或将多次回写合并为一个事务 |
+
+事务提交报告首个暂存失败，任何失败都会取消整批写入。已提交事务再次调用 `set`、`remove` 或提交方法会抛出 `ApiStateException`，错误码为 `AH-6010`。查看[完整编号、字节数与示例](ERRORS.md#实际示例)。
+
 ## 数据归属与可见性
 
 每个域名的 `extensions` 对象以加载器登记的模组 ID 为命名空间。字段名允许 1 至 128 个英文字母、数字、下划线、点和短横线。点属于键名。通过 `fields.fields()` 得到当前注册方的只读字段列表，每项提供 `owner()`、`key()`、`visibility()`、`copyOnSplit()` 和 `inheritable()`。

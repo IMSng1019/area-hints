@@ -2,6 +2,7 @@ package areahint.integration;
 
 import areahint.api.v1.AreaEdit;
 import areahint.api.v1.EditStatus;
+import areahint.api.v1.ErrorCode;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,6 +36,28 @@ class ApiEditsTest {
         Files.writeString(file, ORIGINAL.replace("花园", "宫殿"));
         assertEquals(EditStatus.CONFLICT, ApiEdits.apply(file, "宫殿", AreaEdit.Kind.RECOLOR, "#123456",
                 (area, all) -> true, approval, sync, null).status());
+    }
+
+    @Test void previewAndSubmitDistinguishRejectionsWithoutSideEffects(@TempDir Path folder) throws Exception {
+        Path file = Files.writeString(folder.resolve("areas.json"), ORIGINAL);
+        ApiEdits.Approval approval = (old, next) -> fail("失败的编辑不得创建申请");
+        Runnable sync = () -> fail("失败的编辑不得发包");
+        for (EditStatus preview : new EditStatus[]{EditStatus.PENDING_APPROVAL, null}) {
+            var invalid = ApiEdits.apply(file, "宫殿", AreaEdit.Kind.RECOLOR, "#ZZZZZZ",
+                    (area, all) -> true, approval, sync, preview);
+            assertEquals(EditStatus.INVALID, invalid.status());
+            assertEquals(ErrorCode.INVALID_COLOR, invalid.error());
+            assertEquals(ErrorCode.PERMISSION_DENIED, ApiEdits.apply(file, "宫殿", AreaEdit.Kind.RECOLOR,
+                    "#ZZZZZZ", (area, all) -> false, approval, sync, preview).error());
+            assertEquals(ErrorCode.INVALID_SUBTITLE, ApiEdits.apply(file, "宫殿", AreaEdit.Kind.SUBTITLE,
+                    " /n ", (area, all) -> true, approval, sync, preview).error());
+            assertEquals(ErrorCode.AREA_NOT_FOUND, ApiEdits.apply(file, "旧名字", AreaEdit.Kind.RECOLOR,
+                    "#123456", (area, all) -> true, approval, sync, preview).error());
+        }
+        assertEquals(ORIGINAL, Files.readString(file));
+        Files.writeString(file, ORIGINAL.replace("花园", "宫殿"));
+        assertEquals(ErrorCode.AREA_NAME_CONFLICT, ApiEdits.apply(file, "宫殿", AreaEdit.Kind.RECOLOR,
+                "#123456", (area, all) -> true, approval, sync, null).error());
     }
 
     @Test void pendingSubtitleReturnsPersistedRequestIdAndKeepsLiveRecord(@TempDir Path folder) throws Exception {

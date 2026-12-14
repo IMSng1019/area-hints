@@ -69,7 +69,7 @@ public final class ClientAreaApi implements Host {
                 }
                 API.publish(id, name, json, null, false, color, signature);
             } catch (IOException failure) {
-                API.failed(id);
+                API.failed(id, failure);
                 AreashintClient.LOGGER.warn("读取客户端域名快照失败: {}", id, failure);
             }
         }

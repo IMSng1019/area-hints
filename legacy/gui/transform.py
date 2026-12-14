@@ -68,6 +68,11 @@ def apply(root: Path, version: str):
     for path in java.rglob("*.java"):
         source = path.read_text(encoding="utf-8")
         updated = adapt_widgets(adapt_drawing(source), numbers)
+        if path.name == "TitleFontTexture.java":
+            updated = updated.replace("LegacyGui.texture(", "LegacyGui.tintedTexture(")
+            if numbers == (1, 16, 5):
+                updated = updated.replace("image.setColor(", "image.setPixelColor(")
+                updated = updated.replace("RenderSystem.setShaderColor(", "RenderSystem.color4f(")
         if numbers < (1, 18, 2) and (re.search(r"extends (?:\w+)?Screen\b", updated)
                                       or path.name in ("BookDescriptionScreenUtil.java", "DescriptionKeyHandler.java")):
             updated = re.sub(r"(?<![\w.])close\(\)|(?<=\bthis\.)close\(\)|(?<=\bsuper\.)close\(\)|(?<=\bscreen\.)close\(\)",

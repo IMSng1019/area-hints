@@ -468,6 +468,17 @@ public final class GuiActions {
         if (screen==null) throw new IllegalStateException("当前没有打开的游戏界面");
         boolean classic=legacy(screen);
         switch(action) {
+            case "drop-title-font":
+                // 只向配置面板的公开拖放回调投递本轮测试字体，兼容各代混淆名称。
+                if (!screen.getClass().getSimpleName().equals("AreasHintConfigScreen")) throw new IllegalStateException("不在配置面板");
+                for (Method method : screen.getClass().getDeclaredMethods()) {
+                    if (java.lang.reflect.Modifier.isPublic(method.getModifiers()) && method.getReturnType()==void.class
+                            && Arrays.equals(method.getParameterTypes(),new Class<?>[]{List.class})) {
+                        method.invoke(screen, Collections.singletonList(java.nio.file.Paths.get("ingame-test", "title-sample.ttf")));
+                        return true;
+                    }
+                }
+                throw new IllegalStateException("未找到文件拖放回调");
             case "click":
                 double x, y;
                 if (request.has("widgetId")) {

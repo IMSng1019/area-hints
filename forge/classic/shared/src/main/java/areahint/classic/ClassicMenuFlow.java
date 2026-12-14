@@ -18,6 +18,7 @@ public final class ClassicMenuFlow {
         Iterable<String> soundIds();
         String keyName(int configKey);
         void previewSound(String id,float pitch);
+        default boolean supportsFontDrop() { return false; }
     }
     public static final class Entry {
         public final String label, search;
@@ -32,6 +33,8 @@ public final class ClassicMenuFlow {
         public String text = "";
         public boolean searchable, multiline;
         public int offset, limit=128;
+        Entry fontRow;
+        areahint.font.TitleFont fontPreview;
         public Consumer<String> submit;
         public IntConsumer key;
         private final Consumer<Page> builder;
@@ -240,6 +243,7 @@ public final class ClassicMenuFlow {
     }
 
     public void keyDecision(String decision) { settings.keyDecision(decision); }
+    public void dropFont(List<java.nio.file.Path> paths) { settings.dropFont(paths); }
     void game(String cmd) {
         host.close();
         host.command("/areahint "+cmd);

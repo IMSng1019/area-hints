@@ -70,6 +70,16 @@ public final class ClassicMenuLayout {
                 paint.box(left+1,y+1,right-1,y+19,hover?0xff50616c:0xff35434b);
             }
             paint.text(labels.get(index),left+6,y+6,button ? 0xffffffff : 0xffccd3d7);
+            if (rows.get(index)==page.fontRow && page.fontPreview!=null) {
+                String sample=ui.t("screen.areahint.config.font.sample");
+                float origin=right-8-page.fontPreview.width(sample,paint::width);
+                if (origin>left+12+paint.width(labels.get(index))) {
+                    page.fontPreview.walk(sample,paint::width,(glyph,missing,x,rgb,n) -> {
+                        if (glyph==null) paint.text(missing,Math.round(origin+x),y+6,0xffffffff);
+                        else ClassicFontTexture.draw(glyph,origin+x,y+6,1,0xffffffff);
+                    });
+                }
+            }
         }
         int fy=height-23;
         button(left,fy,left+36,"‹"); button(right-36,fy,right,"›");

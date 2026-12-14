@@ -2,6 +2,7 @@
 from collections import Counter
 from contextlib import contextmanager
 import json
+from pathlib import Path
 from zipfile import ZipFile
 
 from command_coverage import is_classic
@@ -617,6 +618,59 @@ def settings_draft(ctx):
         _settings_draft(ui, panel)
 
 
+def title_font(ctx):
+    from hud_cases import _capture, _hold
+    sample = next((Path(s) for s in ("C:/Windows/Fonts/georgiab.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+                                      "/System/Library/Fonts/Supplemental/Georgia Bold.ttf") if Path(s).is_file()), None)
+    if sample is None:
+        raise GameUnavailable("缺少本机测试用 TTF 字体")
+    target = Path(ctx.game_dir) / "areas-hint" / "title-font.ttf"
+    assert not target.exists(), "本用例只使用无预设字体的独立实例"
+    (ctx.channel / "title-sample.ttf").write_bytes(sample.read_bytes())
+    with session(ctx) as ui:
+        def settings():
+            ui.click(ui.label_button(ui.panel(), "commandui.button.settings"))
+            screen = ui.screen("AreasHintConfigScreen")
+            for _ in range(12):
+                if any(w.get("inList") and plain(w["text"]) in {ui.labels["screen.areahint.config.font.drop"],
+                       ui.labels["screen.areahint.config.font.reset"]} for w in _actionable(screen, "button")):
+                    return screen
+                screen = ui.page_next(screen)
+            raise AssertionError("配置面板缺少标题字体按钮")
+
+        def finish(screen, action):
+            ui.click(ui.label_button(screen, "screen.areahint.config." + action))
+            ui.screen(_PANEL)
+            ui.leave()
+
+        for action in ("cancel", "done"):
+            screen = settings()
+            ui.capture("default-" + action, screen)
+            ui.call("drop-title-font")
+            screen = ui.snapshot()
+            assert not target.exists()
+            ui.capture("preview-" + action, screen)
+            finish(screen, action)
+            assert target.exists() == (action == "done")
+        assert target.read_bytes() == sample.read_bytes()
+        game = ui.game
+        game.place(201.5, 16.5)
+        game.call("look", yaw=0.0, pitch=85.0)
+        title = "Area 123 域名"
+        game.add(rectangle("QaTitleFont", 206, 12, 8, surfacename=title, color="#55FFFF",
+                           subtitle="North 北方/nSouth 南方", subtitlecolor="#FF55FF"))
+        game.place(209.5, 16.5)
+        _hold(game, game.config().get("hintRender", "OpenGL").lower(), title)
+        game.call("hud", action="clear-chat")
+        _capture(ctx, "mixed")
+        screen = settings()
+        ui.click(ui.label_button(screen, "screen.areahint.config.font.reset"))
+        assert target.exists()
+        finish(ui.snapshot(), "done")
+        assert not target.exists()
+        ui.evidence["checks"].extend(["拖入预览与取消", "保存 TTF", "显示中英混排标题和两行副字幕", "恢复默认字体"])
+
+
 def panel_navigation(ctx):
     with session(ctx) as ui:
         view = ui.menu() if ui.classic else ui.panel()
@@ -664,4 +718,5 @@ def scenarios(target):
              Scenario("gui.confirmation", "从真实菜单取消、执行并恢复显示开关", confirmation, visual=True)]
     if not is_classic(target):
         cases.append(Scenario("gui.settings-draft", "设置草稿、取消及点击完成后写入配置", settings_draft, visual=True))
+        cases.append(Scenario("gui.title-font", "拖入标题字体、预览、保存和恢复默认", title_font, visual=True))
     return cases

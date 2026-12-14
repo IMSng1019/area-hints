@@ -36,8 +36,14 @@ public final class LegacyGui {
 
     public static void texture(MatrixStack matrices, Identifier id, int x, int y, int u, int v,
                                int w, int h, int textureWidth, int textureHeight) {
-        RenderSystem.setShader(net.minecraft.client.render.GameRenderer::getPositionTexProgram);
         RenderSystem.setShaderColor(1, 1, 1, 1);
+        tintedTexture(matrices, id, x, y, u, v, w, h, textureWidth, textureHeight);
+    }
+
+    // 绘制白色字形图集时保留调用方设置的文字颜色和透明度。
+    public static void tintedTexture(MatrixStack matrices, Identifier id, int x, int y, int u, int v,
+                                     int w, int h, int textureWidth, int textureHeight) {
+        RenderSystem.setShader(net.minecraft.client.render.GameRenderer::getPositionTexProgram);
         RenderSystem.setShaderTexture(0, id);
         DrawableHelper.drawTexture(matrices, x, y, u, v, w, h, textureWidth, textureHeight);
     }

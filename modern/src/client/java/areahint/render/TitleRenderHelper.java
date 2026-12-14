@@ -2,6 +2,7 @@ package areahint.render;
 
 import areahint.config.ClientConfig;
 import areahint.data.ConfigData;
+import areahint.font.TitleFont;
 import areahint.util.GuiMatrixCompat;
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
@@ -137,6 +138,8 @@ public final class TitleRenderHelper {
 
         List<String> lines = new ArrayList<>();
         int maxUnscaledWidth = Math.max(80, (int) (screenWidth * 0.70f / Math.max(subtitleScale, 0.1f)));
+        TitleFont custom = ClientConfig.titleFonts().current();
+        if (custom != null) return List.copyOf(custom.wrap(normalized, maxUnscaledWidth, textRenderer::width));
         StringBuilder currentLine = new StringBuilder();
 
         for (int i = 0; i < normalized.length(); i++) {
@@ -187,8 +190,10 @@ public final class TitleRenderHelper {
     private static void storeCachedSubtitleLines(Font textRenderer, String normalizedText,
                                                  int screenWidth, float subtitleScale, List<String> lines) {
         synchronized (SUBTITLE_LINE_CACHE_LOCK) {
+            TitleFont font = ClientConfig.titleFonts().current();
             SUBTITLE_LINE_CACHE.addFirst(new SubtitleLineCacheEntry(
-                new WeakReference<>(textRenderer), normalizedText, screenWidth, subtitleScale, lines));
+                new WeakReference<>(textRenderer), font == null ? null : new WeakReference<>(font),
+                normalizedText, screenWidth, subtitleScale, lines));
             while (SUBTITLE_LINE_CACHE.size() > SUBTITLE_LINE_CACHE_LIMIT) {
                 SUBTITLE_LINE_CACHE.removeLast();
             }
@@ -198,10 +203,13 @@ public final class TitleRenderHelper {
     /**
      * 分行缓存条目；字体渲染器只弱引用，资源重载后不会被缓存长期持有。
      */
-    private record SubtitleLineCacheEntry(WeakReference<Font> textRenderer, String text,
+    private record SubtitleLineCacheEntry(WeakReference<Font> textRenderer, WeakReference<TitleFont> custom, String text,
                                           int screenWidth, float subtitleScale, List<String> lines) {
         private boolean matches(Font renderer, String candidateText, int candidateWidth, float candidateScale) {
+            // 已被回收的旧字体不能命中恢复默认后的分行缓存。
+            TitleFont font = ClientConfig.titleFonts().current();
             return renderer != null && textRenderer.get() == renderer && screenWidth == candidateWidth
+                && (font == null ? custom == null : custom != null && custom.get() == font)
                 && Float.compare(subtitleScale, candidateScale) == 0 && text.equals(candidateText);
         }
     }
@@ -235,7 +243,8 @@ public final class TitleRenderHelper {
         GuiMatrixCompat.scale(drawContext, scale, scale);
 
         Component text = Component.nullToEmpty(line);
-        int textWidth = textRenderer.width(text);
+        TitleFont custom = ClientConfig.titleFonts().current();
+        int textWidth = custom == null ? textRenderer.width(text) : Math.round(custom.width(line, textRenderer::width));
         int finalX = -textWidth / 2;
         int finalY = 0;
 
@@ -244,8 +253,42 @@ public final class TitleRenderHelper {
             drawContext.fill(finalX - 4, finalY - 2, finalX + textWidth + 4, finalY + textRenderer.lineHeight + 2, bgColor);
         }
 
-        drawTextWithColor(drawContext, textRenderer, text, line, finalX, finalY, color, alpha);
+        if (custom == null) {
+            drawTextWithColor(drawContext, textRenderer, text, line, finalX, finalY, color, alpha);
+        } else {
+            drawCustom(drawContext, textRenderer, custom, line, -textWidth / 2f, color, alpha, false);
+        }
         GuiMatrixCompat.pop(drawContext);
+    }
+
+    /** 预览与实际标题共用字形、缺字回退和阴影，预览不修改当前配置。 */
+    public static void preview(GuiGraphicsExtractor context, Font renderer, TitleFont custom,
+                               String sample, int right, int y, int available) {
+        if (custom == null || available < 15) return;
+        float width = custom.width(sample, renderer::width);
+        if (width <= 0) return;
+        float scale = Math.min(1.5f, available / width);
+        GuiMatrixCompat.push(context);
+        GuiMatrixCompat.translate(context, right - width * scale, y - 4.5f * scale);
+        GuiMatrixCompat.scale(context, scale, scale);
+        drawCustom(context, renderer, custom, sample, 0, "#FFFFFF", 1, true);
+        GuiMatrixCompat.pop(context);
+    }
+
+    private static void drawCustom(GuiGraphicsExtractor context, Font renderer, TitleFont custom,
+                                   String line, float left, String color, float alpha, boolean preview) {
+        long now = System.currentTimeMillis();
+        boolean perChar = FlashColorHelper.isPerCharMode(color);
+        int base = FlashColorHelper.isFlashMode(color) ? FlashColorHelper.getWholeColor(color, now) : parseHexColor(color);
+        custom.walk(line, renderer::width, (glyph, missing, offset, rgb, index) -> {
+            int tint = rgb != -1 ? rgb : perChar ? FlashColorHelper.getCharColor(color, now, index) : base;
+            int argb = getAlphaColor(tint, alpha);
+            if (glyph == null) {
+                context.text(renderer, Component.literal(missing), Math.round(left + offset), 0, argb);
+            } else {
+                TitleFontTexture.draw(context, glyph, left + offset, argb, preview);
+            }
+        });
     }
 
     private static void drawTextWithColor(GuiGraphicsExtractor drawContext, Font textRenderer, Component text,

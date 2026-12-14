@@ -85,6 +85,7 @@ def sources = tasks.register('prepareNeoSources', Sync) {
     from('../versions/1.20.4/src/main/java') {
         include '**/ModInitializer.java','**/ClientModInitializer.java','**/Registration.java','**/ClientSendMessageEvents.java'
     }
+    from(new File(repo, 'src/main/java')) { include 'areahint/font/**' }
     from([new File(node,'src/main/java'), new File(node,'src/client/java'),new File(shared,'main/java'),new File(shared,'client/java')]) {
         exclude '**/modmenu/**','**/AreashintDataGenerator.java','**/RecolorClientCommand.java'
         filteringCharset = 'UTF-8'

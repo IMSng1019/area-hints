@@ -19,6 +19,7 @@ public final class ClassicClientSettings {
         FIELDS.put("settp","teleportFormat");
     }
     private static Path file;
+    static areahint.font.TitleFontStore titleFonts;
     // 集成服首次创建世界时读取客户端已保存的配置快照。
     private static volatile ConfigData current = new ConfigData();
     private static final int[] BW = {0,0x555555,0xaaaaaa,0xffffff};
@@ -52,6 +53,7 @@ public final class ClassicClientSettings {
 
     public static void load(File gameDir) throws IOException {
         file = gameDir.toPath().resolve("areas-hint/config.json");
+        titleFonts = new areahint.font.TitleFontStore(file.getParent());
         JsonObject json = read();
         current = GSON.fromJson(json, ConfigData.class).copy();
         ClassicLanguage.initClient(gameDir);

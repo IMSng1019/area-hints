@@ -1,6 +1,7 @@
 package areahint.classic;
 
 import areahint.data.ConfigData;
+import areahint.font.TitleFontStore;
 import java.io.IOException;
 import java.util.*;
 
@@ -11,6 +12,7 @@ final class ClassicMenuSettings {
         FIELDS.put("enabled","enabled"); FIELDS.put("frequency","frequency");
         FIELDS.put("replacesoundevent","sound_event"); FIELDS.put("soundlevel","sound_level");
         FIELDS.put("hintrender","hint_render"); FIELDS.put("titlestyle","title_style");
+        FIELDS.put("font","font");
         FIELDS.put("hideParentTitleOnReturn","hide_parent_title_on_return");
         FIELDS.put("titlesize","title_size"); FIELDS.put("replacesubtitlesize","subtitle_size");
         FIELDS.put("replacebutton","record_key"); FIELDS.put("language","language");
@@ -22,6 +24,7 @@ final class ClassicMenuSettings {
     private static final List<String> LANGUAGE_NAMES=Arrays.asList("Deutsch","Pirate Speak","English","Español","Français","日本語","한국어","Русский","简体中文","简体中文（喵）","繁體中文");
     private final ClassicMenuFlow ui;
     private ConfigData draft;
+    private TitleFontStore.Draft fontDraft;
     private ClassicMenuFlow.Page form, standaloneParent;
     private ClassicMenuFlow.Page keyConfirmation;
     private Runnable confirmKey;
@@ -43,8 +46,15 @@ final class ClassicMenuSettings {
 
     void open() {
         draft=ClassicClientSettings.get().copy();
+        fontDraft=ClassicClientSettings.titleFonts.edit();
         ui.open(t("screen.areahint.config.title"),p -> {
-            for (String field:FIELDS.keySet()) p.action(label(field)+"   "+value(field),() -> select(field));
+            for (String field:FIELDS.keySet()) {
+                p.action(label(field)+"   "+value(field),() -> select(field));
+                if ("font".equals(field)) {
+                    p.fontRow=p.entries.get(p.entries.size()-1);
+                    p.fontPreview=fontDraft.preview();
+                }
+            }
             p.info(t("screen.areahint.config.group.singleplayer_dimension_names"));
             for (String id : ConfigData.DEFAULT_DIMENSION_NAMES.keySet()) {
                 String label = t("screen.areahint.config.dimension." + id.substring("minecraft:".length()));
@@ -56,7 +66,7 @@ final class ClassicMenuSettings {
             }
             p.action(t("screen.areahint.config.done"),() -> { if (save()) ui.back(); });
             p.action(t("screen.areahint.config.cancel"),ui::back);
-            p.action(t("screen.areahint.config.reset"),() -> { draft=new ConfigData(); ui.refresh(); });
+            p.action(t("screen.areahint.config.reset"),() -> { draft=new ConfigData(); fontDraft.reset(); ui.refresh(); });
         });
         form=ui.page;
     }
@@ -65,6 +75,13 @@ final class ClassicMenuSettings {
         select(field);
     }
     private boolean save() {
+        if (form!=null) {
+            try { fontDraft.save(); }
+            catch (IOException | SecurityException error) {
+                ui.showError("screen.areahint.config.font.save_failed");
+                return false;
+            }
+        }
         try {
             ClassicClientSettings.save(draft);
             ui.host.applySettings();
@@ -83,6 +100,8 @@ final class ClassicMenuSettings {
             case "titlestyle": return t("commandui.titlestyle."+draft.getTitleStyle());
             case "hideParentTitleOnReturn": return on(draft.shouldHideParentTitleOnReturn());
             case "titlesize": return size(draft.getTitleSize());
+            case "font": return t(fontDraft.preview()!=null ? "screen.areahint.config.font.reset" :
+                    ui.host.supportsFontDrop() ? "screen.areahint.config.font.drop" : "screen.areahint.config.font.path");
             case "replacesubtitlesize": return size(draft.getSubtitleSize());
             case "replacesoundevent": return "none".equals(draft.getSoundEvent()) ? t("commandui.common.none") : draft.getSoundEvent()+" ×"+draft.getSoundPitch();
             case "language": return language(draft.getLanguage());
@@ -112,8 +131,28 @@ final class ClassicMenuSettings {
             finish();
         } catch (IllegalArgumentException e) { ui.showError("vizedit.client.invalid_fields"); }
     }
+    void dropFont(List<java.nio.file.Path> paths) {
+        if (ui.page==null || ui.page!=form) return;
+        if (fontDraft.drop(paths)) {
+            ui.refresh();
+            ui.status=t("screen.areahint.config.font.ready");
+        } else ui.showError("screen.areahint.config.font.invalid");
+    }
+
     private void select(String op) {
         switch (op) {
+            case "font":
+                if (fontDraft.preview()!=null) {
+                    fontDraft.reset();
+                    ui.status="";
+                    ui.refresh();
+                } else {
+                    ui.input(t("screen.areahint.config.font.path"),"",4096,path -> {
+                        if (fontDraft.paste(path)) finish();
+                        else ui.showError("screen.areahint.config.font.invalid");
+                    });
+                }
+                return;
             case "enabled": draft.setEnabled(!draft.isEnabled()); ui.refresh(); return;
             case "hideParentTitleOnReturn": draft.setHideParentTitleOnReturn(!draft.shouldHideParentTitleOnReturn()); ui.refresh(); return;
             case "bound": draft.setBoundVizEnabled(!draft.isBoundVizEnabled()); ui.refresh(); return;

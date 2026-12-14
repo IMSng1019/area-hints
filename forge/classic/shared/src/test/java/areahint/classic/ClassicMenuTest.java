@@ -73,6 +73,10 @@ final class ClassicMenuTest {
         ClassicMenuFlow ui=screen[0];
         ui.start(null,null);
         click(ui,"commandui.button.settings");
+        click(ui,"screen.areahint.config.font");
+        ui.page.submit.accept(game.resolve("missing.ttf").toString());
+        check(ui.status.equals("screen.areahint.config.font.invalid"));
+        ui.back();
         double initial=ClassicClientSettings.get().getFrequency();
         String hideParentTitle = "screen.areahint.config.hide_parent_title_on_return";
         click(ui,hideParentTitle);

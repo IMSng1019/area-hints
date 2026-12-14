@@ -11,6 +11,11 @@ import com.mojang.blaze3d.matrix.MatrixStack;
 abstract class NativeMenuScreen extends Screen implements ClassicMenuLayout.Paint {
     private MatrixStack matrices;
     NativeMenuScreen() { super(new TranslationTextComponent("commandui.title")); }
+    public boolean supportsFontDrop() { return true; }
+    abstract void fontFiles(java.util.List<java.nio.file.Path> paths);
+    @Override public void addPacks(java.util.List<java.nio.file.Path> paths) {
+        fontFiles(paths);
+    }
     abstract void drawMenu(int mx,int my);
     void focus(TextFieldWidget field) { setListener(field); }
     TextFieldWidget field(int x,int y,int width,String label) {

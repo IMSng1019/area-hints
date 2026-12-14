@@ -3,10 +3,14 @@ package areahint.gui;
 import areahint.AreashintClient;
 import areahint.config.ClientConfig;
 import areahint.data.ConfigData;
+import areahint.font.TitleFontStore;
 import areahint.i18n.I18nManager;
+import areahint.render.TitleRenderHelper;
 import areahint.render.VulkanModCompat;
 import com.mojang.blaze3d.platform.InputConstants;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -41,6 +45,10 @@ public class AreasHintConfigScreen extends Screen {
     private static final String[] TELEPORT_FORMATS = {"tp", "minecraft:tp", "teleport", "minecraft:teleport"};
 
     private final Screen parent;
+    private final TitleFontStore.Draft fontDraft = ClientConfig.titleFonts().edit();
+    private Button fontButton;
+    private String fontStatus;
+    private long fontStatusUntil;
     private ConfigData draft;
     private ConfigListWidget list;
     private boolean listeningForKey;
@@ -105,6 +113,8 @@ public class AreasHintConfigScreen extends Screen {
         this.list.addButton("screen.areahint.config.sound_level", List.of(this.soundLevelSlider, this.soundLevelInput));
 
         this.list.addGroup("screen.areahint.config.group.title");
+        this.fontButton = cycleButton(fontButtonText(), button -> changeFont());
+        this.list.addButton("screen.areahint.config.font", this.fontButton);
         this.list.addButton("screen.areahint.config.hint_render", cycleButton(renderText(draft.getHintRender()), button -> {
             draft.setHintRender(nextRenderMode(draft.getHintRender()));
             button.setMessage(renderText(draft.getHintRender()));
@@ -182,17 +192,94 @@ public class AreasHintConfigScreen extends Screen {
         }));
     }
 
+    private Component fontButtonText() {
+        return Component.literal(t(fontDraft.preview() == null ? "screen.areahint.config.font.drop" : "screen.areahint.config.font.reset"));
+    }
+
+    private void changeFont() {
+        if (fontDraft.preview() != null) {
+            fontDraft.reset();
+            fontStatus = null;
+            fontButton.setMessage(fontButtonText());
+            return;
+        }
+        //? if >=26.3 {
+        /*// 26.3 不再提供 TinyFD，点击时可粘贴路径，也可在原面板直接拖入。
+        var field = new areahint.commandui.WizardTextInputScreen.FieldSpec("screen.areahint.config.font.path", null, "", 4096);
+        var input = new areahint.commandui.WizardTextInputScreen(this, "screen.areahint.config.font", List.of(field),
+                null, null, null, values -> {
+                    boolean accepted = fontDraft.paste(values.get(0));
+                    areahint.util.ClientScreenCompat.setScreen(this.minecraft, this);
+                    showFontStatus(accepted ? "screen.areahint.config.font.ready" : "screen.areahint.config.font.invalid");
+                }, null);
+        input.setReturnToParentOnCancel(true);
+        areahint.util.ClientScreenCompat.setScreen(this.minecraft, input);
+        *///?} else {
+        // 全屏时也能点击按钮选择文件，和直接拖入共用验证、预览流程。
+        try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            var filters = stack.pointers(stack.UTF8("*.ttf"));
+            String path = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(
+                    t("screen.areahint.config.font"), "", filters, "TrueType", false);
+            if (path != null) importFont(List.of(Path.of(path)));
+        } catch (RuntimeException | LinkageError unavailable) {
+            showFontStatus("screen.areahint.config.font.drop");
+        }
+        //?}
+    }
+
+    @Override
+    public void onFilesDrop(List<Path> paths) {
+        importFont(paths);
+    }
+
+    private void importFont(List<Path> paths) {
+        if (fontDraft.drop(paths)) {
+            fontButton.setMessage(fontButtonText());
+            showFontStatus("screen.areahint.config.font.ready");
+        } else {
+            showFontStatus("screen.areahint.config.font.invalid");
+        }
+    }
+
+    private void showFontStatus(String key) {
+        fontStatus = key;
+        fontStatusUntil = System.currentTimeMillis() + 4000;
+    }
+
+    private void drawFontPreview(GuiGraphicsExtractor context, int x, int y, int left) {
+        // 像素箭头与托盘由界面绘制，不依赖字体是否包含图标字符。
+        int color = fontDraft.preview() == null ? 0xffdbedff : 0xffa0ffb3;
+        context.fill(x + 10, y + 4, x + 12, y + 11, color);
+        for (int i = 0; i < 4; i++) {
+            context.fill(x + 7 + i, y + 8 + i, x + 15 - i, y + 9 + i, color);
+        }
+        context.fill(x + 5, y + 12, x + 7, y + 16, color);
+        context.fill(x + 15, y + 12, x + 17, y + 16, color);
+        context.fill(x + 7, y + 14, x + 15, y + 16, color);
+        int space = x - left - this.font.width(t("screen.areahint.config.font")) - 14;
+        TitleRenderHelper.preview(context, this.font, fontDraft.preview(),
+                t("screen.areahint.config.font.sample"), x - 8, y + 10, space);
+    }
+
     private void addFooterButtons() {
         int y = this.height - 26;
         int totalWidth = BOTTOM_BUTTON_WIDTH * 3 + 8;
         int x = (this.width - totalWidth) / 2;
         this.addRenderableWidget(Button.builder(Component.literal(t("screen.areahint.config.reset")), button -> {
             this.draft = new ConfigData();
+            this.fontDraft.reset();
+            this.fontStatus = null;
             this.frequencyUsesCustomInput = false;
             this.rebuildList();
         }).bounds(x, y, BOTTOM_BUTTON_WIDTH, BUTTON_HEIGHT).build());
         this.addRenderableWidget(Button.builder(Component.literal(t("screen.areahint.config.cancel")), button -> this.onClose()).bounds(x + BOTTOM_BUTTON_WIDTH + 4, y, BOTTOM_BUTTON_WIDTH, BUTTON_HEIGHT).build());
         this.addRenderableWidget(Button.builder(Component.literal(t("screen.areahint.config.done")), button -> {
+            try {
+                fontDraft.save();
+            } catch (IOException | SecurityException error) {
+                showFontStatus("screen.areahint.config.font.save_failed");
+                return;
+            }
             applyDraft();
             this.onClose();
         }).bounds(x + (BOTTOM_BUTTON_WIDTH + 4) * 2, y, BOTTOM_BUTTON_WIDTH, BUTTON_HEIGHT).build());
@@ -272,7 +359,9 @@ public class AreasHintConfigScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         super.extractRenderState(context, mouseX, mouseY, delta);
-        context.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
+        boolean notice = fontStatus != null && System.currentTimeMillis() < fontStatusUntil;
+        context.centeredText(this.font, notice ? Component.literal(t(fontStatus)) : this.title,
+                this.width / 2, 12, notice ? 0xFFFFDD77 : 0xFFFFFFFF);
     }
 
     private Button cycleButton(Component message, Button.OnPress action) {
@@ -838,6 +927,7 @@ public class AreasHintConfigScreen extends Screen {
                     widgetX -= widget.getWidth();
                     widget.setPosition(widgetX, y + 2);
                     widget.extractRenderState(context, mouseX, mouseY, tickDelta);
+                    if (widget == fontButton) drawFontPreview(context, widgetX, y + 2, x + 4);
                     widgetX -= INPUT_GAP;
                 }
             }

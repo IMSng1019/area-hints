@@ -3,6 +3,7 @@ package areahint.config;
 import areahint.AreashintClient;
 import areahint.data.ConfigData;
 import areahint.file.FileManager;
+import areahint.font.TitleFontStore;
 import areahint.render.VulkanModCompat;
 
 import java.io.IOException;
@@ -17,6 +18,12 @@ public class ClientConfig {
     private static ConfigData config = new ConfigData();
     // 配置是否已经加载
     private static boolean loaded = false;
+    private static TitleFontStore titleFonts;
+
+    public static TitleFontStore titleFonts() {
+        if (titleFonts == null) titleFonts = new TitleFontStore(AreashintClient.getConfigDir());
+        return titleFonts;
+    }
     
     /**
      * 初始化配置
@@ -40,6 +47,7 @@ public class ClientConfig {
     public static void load() {
         Path configFile = AreashintClient.getConfigFile();
         config = FileManager.readConfigData(configFile);
+        titleFonts = new TitleFontStore(configFile.getParent());
         loaded = true;
         AreashintClient.LOGGER.info("已加载配置: 频率={}, 渲染方式={}, 域名标题样式={}, 域名标题大小={}, 副字幕大小={}",
                 config.getFrequency(), config.getHintRender(), config.getTitleStyle(), config.getTitleSize(), config.getSubtitleSize());

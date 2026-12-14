@@ -98,6 +98,7 @@ def classicConfigModel = tasks.register('prepareClassicConfig', Sync) {
     from(new File(repo, 'src/main/java/areahint/approval/JsonDocumentTransaction.java')) { into 'areahint/approval' }
     from(new File(repo, 'src/main/java/areahint/xaero/MinimapLevels.java')) { into 'areahint/xaero' }
     from(new File(repo, 'src/main/java/areahint/render/AreaTitleVisibility.java')) { into 'areahint/render' }
+    from(new File(repo, 'src/main/java')) { include 'areahint/font/**' }
     from(new File(repo, 'src/main/java/areahint/vizedit/geometry/BoundaryTerrainCache.java')) {
         into 'areahint/vizedit/geometry'
         // Java 8 沿用主版水陆缓存和取样预算，只展开缓存条目的 record 声明。

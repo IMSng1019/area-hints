@@ -60,6 +60,11 @@ loom {
 // 根资源是所有构建节点的唯一翻译与元数据来源，保留 Stonecutter 已配置的节点资源目录。
 sourceSets.main.resources.srcDir(rootProject.file('src/main/resources'))
 sourceSets.client.resources.srcDir(rootProject.file('src/client/resources'))
+// 标题字体排版不依赖 Minecraft 映射，与旧版和经典 Forge 共用实现。
+sourceSets.main.java.srcDir(tasks.register('prepareTitleFont', Sync) {
+    from(rootProject.file('src/main/java')) { include 'areahint/font/**' }
+    into layout.buildDirectory.dir('generated/titleFont')
+})
 
 fabricApi {
     configureDataGeneration {

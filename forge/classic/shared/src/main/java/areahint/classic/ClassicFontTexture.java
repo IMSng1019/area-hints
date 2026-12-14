@@ -1,0 +1,64 @@
+package areahint.classic;
+
+import areahint.font.TitleFont;
+import org.lwjgl.opengl.GL11;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
+
+import static areahint.font.TitleFont.SIDE;
+
+/** 经典 Forge 使用固定管线绘制相同的字形图集，离开时恢复原版纹理、颜色和混合状态。 */
+final class ClassicFontTexture {
+    private static final ClassicFontTexture[] SLOTS = new ClassicFontTexture[TitleFont.PAGES];
+    private static final IntBuffer BUFFER = ByteBuffer.allocateDirect(SIDE * SIDE * 4).order(ByteOrder.nativeOrder()).asIntBuffer();
+    private final int id = GL11.glGenTextures();
+    private TitleFont.Page page;
+    private int revision;
+
+    static void draw(TitleFont.Glyph glyph, float x, float y, float scale, int argb) {
+        if (glyph.width == 0 || glyph.height == 0) return;
+        int slot = glyph.page.slot;
+        if (SLOTS[slot] == null) SLOTS[slot] = new ClassicFontTexture();
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT);
+        try {
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            SLOTS[slot].bind(glyph.page);
+            int shadow = (argb & 0xff000000) | ((argb & 0xfcfcfc) >> 2);
+            quad(glyph, x + scale, y + scale, scale / TitleFont.SCALE, shadow);
+            quad(glyph, x, y, scale / TitleFont.SCALE, argb);
+        } finally {
+            GL11.glPopAttrib();
+        }
+    }
+
+    private void bind(TitleFont.Page next) {
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
+        if (page == next && revision == next.revision()) return;
+        BUFFER.clear();
+        BUFFER.put(next.pixels());
+        BUFFER.flip();
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, SIDE, SIDE, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BUFFER);
+        page = next;
+        revision = next.revision();
+    }
+
+    private static void quad(TitleFont.Glyph g, float x, float y, float unit, int color) {
+        float left = x + g.dx * unit, right = left + g.width * unit;
+        float top = y + g.dy * unit, bottom = top + g.height * unit;
+        float u = g.u / (float) SIDE, v = g.v / (float) SIDE;
+        float u1 = (g.u + g.width) / (float) SIDE, v1 = (g.v + g.height) / (float) SIDE;
+        GL11.glColor4f((color >> 16 & 255) / 255f, (color >> 8 & 255) / 255f, (color & 255) / 255f, (color >>> 24) / 255f);
+        GL11.glBegin(GL11.GL_QUADS);
+        GL11.glTexCoord2f(u, v); GL11.glVertex2f(left, top);
+        GL11.glTexCoord2f(u, v1); GL11.glVertex2f(left, bottom);
+        GL11.glTexCoord2f(u1, v1); GL11.glVertex2f(right, bottom);
+        GL11.glTexCoord2f(u1, v); GL11.glVertex2f(right, top);
+        GL11.glEnd();
+    }
+}

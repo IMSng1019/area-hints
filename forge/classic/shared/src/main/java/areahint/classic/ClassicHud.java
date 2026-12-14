@@ -1,6 +1,7 @@
 package areahint.classic;
 
 import areahint.render.AreaTitleVisibility;
+import areahint.font.TitleFont;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -143,9 +144,10 @@ public final class ClassicHud {
         line(painter,path,x,y,titleScale,alpha,cpu,millis);
         if (subtitle.isEmpty()) return;
         float scale = ClassicClientSettings.scale(true);
-        if (width!=wrapWidth || scale!=wrapScale || wrapFont!=painter) {
+        Object metrics = ClassicClientSettings.titleFonts.current()==null ? painter : ClassicClientSettings.titleFonts.current();
+        if (width!=wrapWidth || scale!=wrapScale || wrapFont!=metrics) {
             lines = wrap(painter,subtitle,width,scale);
-            wrapWidth=width; wrapScale=scale; wrapFont=painter;
+            wrapWidth=width; wrapScale=scale; wrapFont=metrics;
         }
         y += Math.round(painter.fontHeight()*titleScale)+4;
         for (String text : lines) {
@@ -160,6 +162,8 @@ public final class ClassicHud {
             for (String part : text.split("\\r?\\n")) if (!part.trim().isEmpty()) result.add(part.trim());
         } else {
             int limit = Math.max(80,(int)(width*.70f/scale));
+            TitleFont custom=ClassicClientSettings.titleFonts.current();
+            if (custom!=null) return custom.wrap(text,limit,p::width);
             StringBuilder line = new StringBuilder();
             int used = 0;
             for (int i=0;i<text.length();) {
@@ -180,6 +184,22 @@ public final class ClassicHud {
     }
 
     private static void line(Painter p,List<Part> parts,float center,float y,float scale,int alpha,boolean cpu,long millis) {
+        TitleFont custom=ClassicClientSettings.titleFonts.current();
+        if (custom!=null) {
+            float width=0;
+            for (Part part:parts) width+=custom.width(part.text,p::width);
+            float start=center-width*scale/2;
+            if (cpu) p.box(start-4*scale,y-2*scale,(width+8)*scale,(p.fontHeight()+4)*scale,(alpha/2)<<24);
+            for (Part part:parts) {
+                float origin=start;
+                start+=scale*custom.walk(part.text,p::width,(glyph,missing,x,rgb,index) -> {
+                    int color=alpha<<24 | (rgb==-1 ? ClassicClientSettings.rgb(part.color,millis,index) : rgb);
+                    if (glyph==null) p.text(missing,origin+x*scale,y,scale,color);
+                    else ClassicFontTexture.draw(glyph,origin+x*scale,y,scale,color);
+                });
+            }
+            return;
+        }
         int width = 0;
         for (Part part : parts) width+=p.width(part.text);
         float left = center-(width/2)*scale;

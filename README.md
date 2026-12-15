@@ -237,6 +237,8 @@ Unless LuckPerms explicitly configures the command node, `shrinkarea`, `addsigna
 
 For urbanization, non-OP players can select rural areas whose own `signature` names them or whose `signatures` list includes them. A parent's signature does not grant access. OPs with permission level 2 or above can select any eligible area. Non-OP requests require approval even when ordinary edit approval is disabled; OP changes apply immediately. The permission node `areahint.command.applyurbanarea` does not bypass the ownership check or grant approval authority.
 
+With Advanced Teleport (ATP) 1.2.0 installed on a Fabric 1.20.4 server or in singleplayer, saved `urban` areas automatically become ATP cities. ATP uses the X/Z polygon in `vertices` at all heights. Existing cities load at startup. Boundary edits update the same city, and deleting an area or reverting it to `rural` removes its city. Run `/areahint reload` after editing the files manually.
+
 ### Titles and display
 
 | Command | Purpose |

@@ -8,6 +8,8 @@ import areahint.network.ServerNetworking;
 import areahint.permission.PermissionNodes;
 import areahint.permission.PermissionService;
 import areahint.permission.LuckPermsCompat;
+import areahint.platform.ModPlatform;
+import areahint.urban.AtpCitySync;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -92,6 +94,9 @@ public class Areashint implements ModInitializer {
 			onServerStopped(server);
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(areahint.integration.ServerAreaApi::refreshAll);
+		if (ModPlatform.isModLoaded(AtpCitySync.MOD_ID)) {
+			ServerLifecycleEvents.SERVER_STARTED.register(AtpCitySync::start);
+		}
 		ServerTickEvents.END_SERVER_TICK.register(server -> areahint.api.internal.ApiRuntime.SERVER.tick());
 		ServerTickEvents.END_SERVER_TICK.register(server -> BlueMapCompat.onServerTick(System.currentTimeMillis()));
 
@@ -214,6 +219,7 @@ public class Areashint implements ModInitializer {
 	 * @param minecraftServer 服务器实例
 	 */
 	private void onServerStopped(MinecraftServer minecraftServer) {
+		AtpCitySync.stop();
 		areahint.mob.MobAreaProtection.clear();
 		areahint.api.internal.ApiRuntime.SERVER.stop();
 		BlueMapCompat.onServerStopped();

@@ -308,6 +308,14 @@
 "type": "urban"
 ```
 
+### Advanced Teleport 城市联动
+
+在 Fabric 1.20.4 的服务端或单人游戏中同时安装 Advanced Teleport（ATP）1.2.0 和域名模组即可启用。世界启动时，域名模组会把正式文件中所有 `"type": "urban"` 的域名注册为 ATP 城市。`submit_urban_area` 只控制申请入口，关闭后已保存的城市仍然生效。待审批的预览不会进入路网。
+
+ATP 使用当前维度中一级顶点围成的 X/Z 多边形，不限制高度。城市 ID 包含维度和域名 UUID，改名保留 ID，修改边界会更新同一座城市。删除域名、改为 `rural` 或移除 `type` 字段会注销对应城市，不影响其他来源的城市。
+
+手动编辑域名文件后，执行 `/areahint reload` 重新同步，再用 `/atp status` 检查路网版本和城市数量。某个维度的文件读取失败时，联动保留该维度已有的城市。若 ATP 拒绝自交或退化的多边形，可按服务端日志中的 ID 修正顶点，再次重载。
+
 ### `/areahint applyurbanarea`
 
 1. 在服务端全局配置中设置 `"submit_urban_area": true`，重启服务端加载。

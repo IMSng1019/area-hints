@@ -444,6 +444,8 @@ Minecraft 1.20.1 使用 NeoForged 早期的 47.1.106 发行版。域名 JSON、�
 
 LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名主签名或扩展签名的归属检查，也不会授予 OP 审批身份。上级域名的签名不授予城市化权限。城市化申请复用可视化预览、临时顶点编辑、打回修改、历史意见和离线回复，详见 [城市化与审批使用说明](COMMAND_USAGE.md#域名城市化)。
 
+在 Fabric 1.20.4 服务端或单人游戏中安装 Advanced Teleport（ATP）1.2.0 后，正式保存为 `urban` 的域名会自动注册为 ATP 城市。ATP 使用一级顶点围成的 X/Z 多边形，不限制高度。已有城市在启动时导入，边界修改、删除和恢复乡村都会同步。详见 [Advanced Teleport 城市联动](COMMAND_USAGE.md#advanced-teleport-城市联动)。
+
 ### 单个顶点编辑
 
 | 命令 | 说明 | 常见权限 |

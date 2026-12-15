@@ -212,6 +212,7 @@ public final class TestDriver {
         ticks++;
         openConfiguredWorld(mc);
         try {
+            GameKeys.repeatHeld(mc);
             if (finishingServer != null) {
                 if (finishingServer.isAlive()) return;
                 finishingServer = null;
@@ -347,7 +348,8 @@ public final class TestDriver {
                 return GameServer.submit(server, () -> GameServer.role(server, name, req.get("operator").getAsBoolean()));
             }
             case "key":
-                return GameKeys.apply(mc, req.get("name").getAsString(), req.get("down").getAsBoolean());
+                return GameKeys.apply(mc, req.get("name").getAsString(), req.get("down").getAsBoolean(),
+                        req.has("repeat") && req.get("repeat").getAsBoolean());
             case "look":
                 GameClient.look(GameClient.player(mc), req.get("yaw").getAsFloat(), req.get("pitch").getAsFloat());
                 return true;

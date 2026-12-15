@@ -107,20 +107,26 @@ public class UnifiedKeyHandler {
             return;
         }
 
-        boolean pressedThisTick = recordKeyBinding.consumeClick();
-        if (pressedThisTick && handleImmediateRecordKeyPress()) {
-            resetHoldState();
-            return;
+        // 一次按压只在开始时选择处理流程，键盘自动连发不能重置长按计时。
+        if (!waitingForIdleRelease && !waitingForEasyAddVisualRecordRelease && !waitingForCommandVisualRecordRelease) {
+            if (!recordKeyBinding.consumeClick()) {
+                areahint.description.DescriptionKeyHandler.clearSuppressedRecordKeyPress();
+                return;
+            }
+            if (handleImmediateRecordKeyPress()) {
+                resetHoldState();
+                return;
+            }
         }
 
+        // 松开当刻也要清空积压的连发事件，避免下一刻误触发短按。
+        drainRecordKeyPresses();
         if (waitingForEasyAddVisualRecordRelease) {
             handleEasyAddVisualRecordHoldProgress(client);
         } else if (waitingForCommandVisualRecordRelease) {
             handleCommandVisualRecordHoldProgress(client);
         } else if (waitingForIdleRelease) {
             handleIdleHoldProgress(client);
-        } else if (!pressedThisTick) {
-            areahint.description.DescriptionKeyHandler.clearSuppressedRecordKeyPress();
         }
     }
 

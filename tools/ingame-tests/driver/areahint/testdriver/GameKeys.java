@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
-/** 测试输入送到当前客户端的按键绑定或当前屏幕，模拟按下和松开各一次。 */
+/** 测试输入送到当前客户端的按键绑定或当前屏幕，按需模拟键盘自动连发。 */
 final class GameKeys {
     private static final Map<Integer, Boolean> legacyHeld = new HashMap<>();
     private static final Map<String, HeldKey> held = new HashMap<>();
@@ -14,6 +14,9 @@ final class GameKeys {
         final Object binding;
         final Object key;
         final int code;
+        boolean repeat;
+        int heldTicks;
+        int repeats;
 
         HeldKey(Object binding) throws ReflectiveOperationException {
             this.binding = binding;
@@ -26,6 +29,10 @@ final class GameKeys {
             key = configured;
             code = key instanceof Number ? ((Number) key).intValue()
                     : ((Number) Reflect.get(key, "getCode", "getValue", "method_1444", "m_84873_", "func_197937_c")).intValue();
+        }
+
+        void queuePress() throws ReflectiveOperationException {
+            Reflect.call(binding.getClass(), new String[]{"onKeyPressed", "click", "onTick", "method_1420", "m_90835_", "func_197981_a", "func_74507_a"}, key);
         }
 
         void setDown(boolean down) throws ReflectiveOperationException {
@@ -66,11 +73,20 @@ final class GameKeys {
         }
     }
 
-    static Object apply(Object mc, String name, boolean down) throws ReflectiveOperationException {
+    static void repeatHeld(Object mc) throws ReflectiveOperationException {
+        for (HeldKey input : held.values()) {
+            // 首次按下计为第 1 刻，从第 6 刻开始连发，面板打开后停止向游戏内排队。
+            if (input.repeat && ++input.heldTicks >= 5 && GameClient.screen(mc) == null) {
+                input.queuePress();
+                input.repeats++;
+            }
+        }
+    }
+
+    static Object apply(Object mc, String name, boolean down, boolean repeat) throws ReflectiveOperationException {
         HeldKey input = held.get(name);
         if (input == null) input = new HeldKey(mapping(mc, name));
         Object binding = input.binding;
-        Object key = input.key;
         int code = input.code;
         if (down) held.put(name, input);
         input.setDown(down);
@@ -80,18 +96,20 @@ final class GameKeys {
             // 打开界面时，实际输入经屏幕处理，避免关掉屏幕后世界再消费同一个按键。
             sendToScreen(screen, code);
         } else if (screen == null && down) {
-            Reflect.call(binding.getClass(), new String[]{"onKeyPressed", "click", "onTick", "method_1420", "m_90835_", "func_197981_a", "func_74507_a"}, key);
+            input.queuePress();
+            input.repeat = repeat;
         }
         Map<String, Object> receipt = new java.util.LinkedHashMap<>();
         receipt.put("code", code);
         receipt.put("down", down);
+        receipt.put("repeats", input.repeats);
         receipt.put("screen", screen == null ? null : screen.getClass().getName());
         try {
             receipt.put("queued", Reflect.field(binding, "timesPressed", "clickCount", "pressTime", "field_1661", "f_90818_", "field_151474_i"));
         } catch (NoSuchFieldException missingCounter) { /* 保留实际输入，按业务结果验收。 */ }
         if (down && Integer.valueOf(0).equals(receipt.get("queued")) && screen == null) {
             try {
-                Object registered = ((Map<?, ?>) Reflect.field(binding.getClass(), "KEY_TO_BINDINGS", "MAP", "field_1658", "f_90810_")).get(key);
+                Object registered = ((Map<?, ?>) Reflect.field(binding.getClass(), "KEY_TO_BINDINGS", "MAP", "field_1658", "f_90810_")).get(input.key);
                 Object owner = registered == null ? null : Reflect.field(registered, "translationKey", "name", "field_1660", "f_90814_");
                 receipt.put("keyOwner", owner);
             } catch (ReflectiveOperationException | ClassCastException legacyIndex) { /* 某些加载器允许多个绑定。 */ }

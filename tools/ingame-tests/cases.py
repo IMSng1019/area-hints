@@ -189,13 +189,15 @@ def _editor(game):
             game.wait(lambda: not game.state().get("screen"), "编辑器正常关闭会话")
 
 
-def _keys(game):
+def _keys(game, repeat=False):
     game.close()
-    game.call("key", name="bound", down=True)
+    game.call("key", name="bound", down=True, repeat=repeat)
     try:
         game.wait(lambda: bool(game.state().get("screen")), "空闲时长按绑定键打开指令面板")
     finally:
-        game.call("key", name="bound", down=False)
+        released = game.call("key", name="bound", down=False)
+    if repeat:
+        assert released["repeats"] > 0, "长按期间没有收到模拟的键盘连发事件"
     assert re.search(r"(command|menu|panel)", game.state()["screen"], re.I), "长按打开的界面不是指令面板"
     game.close()
 
@@ -259,6 +261,7 @@ def scenarios(target):
         ("commands.binding", "更改实际绑定键", _binding, ("replacebutton",)),
         ("gameplay.boundary", "步行进出一级与二级域名并读取标题", _cross_boundary, ()),
         ("gameplay.bound-key", "长按绑定键打开面板", _keys, ()),
+        ("gameplay.bound-key-repeat", "键盘连发时长按绑定键打开面板", lambda game: _keys(game, repeat=True), ()),
     ]
     for root, (key, values) in _SETTINGS.items():
         def run_setting(game, root=root, key=key, values=values):
@@ -286,7 +289,8 @@ def scenarios(target):
             game = Game(ctx)
             coverage = {"expected": sorted(required), "executed": [], "verified": []}
             ctx.command_coverage = coverage
-            needs_record_key = ident in {"gameplay.bound-key", "commands.easyadd", "commands.addarea", "commands.crosshairadd",
+            needs_record_key = ident in {"gameplay.bound-key", "gameplay.bound-key-repeat",
+                                         "commands.easyadd", "commands.addarea", "commands.crosshairadd",
                                          "commands.expandarea", "commands.shrinkarea", "commands.dividearea", "commands.addhint"}
             previous = game.bound_letter() if needs_record_key else None
             try:

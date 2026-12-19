@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>域名跳字参考库 · Areas Hint</title>
+  <link rel="stylesheet" href="gallery.css">
+  <script src="catalog.js" defer></script>
+  <script src="gallery.js" defer></script>
+  <script src="motion.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <div>
+        <div class="overline"><span class="mark">◈</span> AREAS HINT &nbsp; / &nbsp; FIELD NOTES</div>
+        <h1>域名跳字参考库</h1>
+        <p id="summary"></p>
+      </div>
+      <div class="row">
+        <button id="export">导出筛选结果 CSV</button>
+        <button id="preview" class="primary">▷ &nbsp;用自己的域名试播</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="quick" aria-label="重点对照">
+      <h2>两张对着看</h2>
+      <div id="pairs" class="row"></div>
+    </section>
+    <nav aria-label="筛选素材">
+      <div class="row" id="scopes">
+        <button data-scope="all" aria-pressed="true">全部游戏</button>
+        <button data-scope="six" aria-pressed="false">重点六款</button>
+        <button data-scope="region" aria-pressed="false">地名与发现</button>
+        <button data-scope="motion" aria-pressed="false">有动态证据</button>
+      </div>
+      <div class="row filters">
+        <input type="search" id="search" aria-label="搜索名称与说明" placeholder="搜索游戏、地点或特征">
+        <select id="style" aria-label="按排版筛选"><option value="">全部排版</option></select>
+        <select id="scene" aria-label="按场景筛选"><option value="">全部场景</option></select>
+        <button id="reset">清除筛选</button>
+      </div>
+    </nav>
+    <div id="fallback" hidden>
+      部分素材没有本地副本，仍可查看文字与出处。
+      <button id="online">从外站加载缺失的预览</button>
+    </div>
+    <div class="status">
+      <strong id="count" aria-live="polite"></strong>
+      <p id="tip">点击画面放大。单帧只能确认排版，动画时长以标明的片段为准。</p>
+    </div>
+    <div id="cards" class="grid"></div>
+    <noscript>请启用 JavaScript 或打开同目录的 README.md 阅读分组与来源。</noscript>
+  </main>
+
+  <footer class="wrap">
+    <p>资料整理于 2026 年 12 月。画面归各游戏与原发布者所有，用于设计研究。每张卡片均附出处，截图中的箭头、字幕和水印可能来自发布者。</p>
+    <p>本机优先读取 previews 目录中的查阅副本。副本缺失时可主动打开外站来源。试播使用原创排版与建议节奏。</p>
+  </footer>
+
+  <dialog id="viewer" aria-labelledby="viewerTitle">
+    <div class="dialogHead">
+      <h2 id="viewerTitle">原始画面</h2>
+      <div class="row"><button id="toggleCompare">并排对比</button><button data-close>关闭</button></div>
+    </div>
+    <div id="panels"></div>
+    <p id="pairNote"></p>
+  </dialog>
+
+  <dialog id="studio" aria-labelledby="studioTitle">
+    <div class="dialogHead">
+      <h2 id="studioTitle">同一个域名，两种跳字</h2>
+      <button data-close>关闭</button>
+    </div>
+    <p>试播使用原创排版。拖动时间轴可比较两侧的入场、停留和退场，时长为模组设计建议。</p>
+    <div class="row inputs">
+      <label>域名 <input id="domain" value="白鹭渡" maxlength="16"></label>
+      <label>副字幕 <input id="sub" value="望川郡 · 北岸" maxlength="24"></label>
+    </div>
+    <div class="studies">
+      <section>
+        <select id="left" aria-label="左侧试播样式"></select>
+        <div class="stage" aria-hidden="true"></div>
+        <p class="timing"></p>
+      </section>
+      <section>
+        <select id="right" aria-label="右侧试播样式"></select>
+        <div class="stage" aria-hidden="true"></div>
+        <p class="timing"></p>
+      </section>
+    </div>
+    <div class="row playback">
+      <button id="play" class="primary">播放</button>
+      <button id="again">从头播放</button>
+      <input type="range" id="time" min="0" value="900" max="3800" step="10" aria-label="试播进度，毫秒">
+      <output for="time" id="clock">0.90 s</output>
+    </div>
+  </dialog>
+</body>
+</html>

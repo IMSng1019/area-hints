@@ -53,7 +53,9 @@ public enum ErrorCode {
     FILE_CHANGED("AH-7003", "磁盘文件与快照不一致", true),
     IO_ERROR("AH-7004", "文件读写失败", false),
     SYNC_TOO_LARGE("AH-8001", "同步数据超过传输上限", false),
-    INTERNAL_ERROR("AH-9001", "内部处理异常", false);
+    INTERNAL_ERROR("AH-9001", "内部处理异常", false),
+    INVALID_QUICK_ACTION("AH-6101", "快捷操作注册参数无效", false),
+    QUICK_ACTION_ALREADY_REGISTERED("AH-6102", "快捷操作已注册", false);
 
     private final String code;
     private final String message;

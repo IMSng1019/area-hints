@@ -1,4 +1,4 @@
-# Areas Hint API 1.4.0 错误码手册
+# Areas Hint API 1.5.0 错误码手册
 
 [接入指南](README.md) · [接口参考](REFERENCE.md) · [扩展字段](FIELDS.md) · [兼容与迁移](COMPATIBILITY.md) · [ErrorCode 源码](src/main/java/areahint/api/v1/ErrorCode.java)
 
@@ -161,6 +161,13 @@ public final class TrackWriter {
 | `AH-6008` | `INVALID_FIELD_DEFINITION` | 字段定义无效 | 否 | 检查键名、类型、可见性与编解码器 |
 | `AH-6009` | `FIELD_ALREADY_REGISTERED` | 字段定义或编辑器注册冲突 | 否 | 复用相同定义，避免重复绑定编辑器 |
 | `AH-6010` | `TRANSACTION_CLOSED` | 事务已提交 | 否 | 新建事务再进行修改 |
+
+### 快捷操作
+
+| 编号 | ErrorCode | 含义 | 可重试 | 处理建议 |
+| --- | --- | --- | --- | --- |
+| `AH-6101` | `INVALID_QUICK_ACTION` | 快捷操作注册参数无效 | 否 | 核对模组容器、操作名格式、标题提供器和点击回调 |
+| `AH-6102` | `QUICK_ACTION_ALREADY_REGISTERED` | 同一模组已注册同名操作 | 否 | 避免在每次进服时重新注册，需要替换时先关闭旧订阅 |
 
 ### 文件存储
 

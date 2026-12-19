@@ -11,7 +11,7 @@ public final class Entrypoint extends AreasHintApi {
             ApiFeature.GEOMETRY, ApiFeature.PERSISTENT_IDS, ApiFeature.CUSTOM_FIELDS,
             ApiFeature.FIELD_TRANSACTIONS, ApiFeature.FIELD_EDITORS, ApiFeature.AREA_EDIT,
             ApiFeature.APPROVAL, ApiFeature.DIMENSION_EDIT, ApiFeature.DESCRIPTION,
-            ApiFeature.CHANGE_EVENTS, ApiFeature.SCRIPT, ApiFeature.ERROR_CODES);
+            ApiFeature.CHANGE_EVENTS, ApiFeature.SCRIPT, ApiFeature.ERROR_CODES, ApiFeature.QUICK_ACTIONS);
     protected boolean available(ApiFeature feature) { return FEATURES.contains(feature); }
     protected String report() {
         return "Areas Hint API " + version() + " | fields=" + Extensions.count() + " [" + Extensions.names() + "]"

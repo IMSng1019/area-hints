@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -42,6 +43,11 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
     private boolean notifying;
 
     private ApiRuntime() {}
+
+    @Override
+    public Subscription registerQuickAction(Object owner, String key, Supplier<String> label, Runnable action) {
+        return QuickActions.register(areahint.integration.ApiOwner.id(owner), key, label, action);
+    }
 
     public void start(DataSource source, Host host) {
         stop();

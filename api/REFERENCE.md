@@ -1,4 +1,4 @@
-# Areas Hint Java API 1.4.0 接口参考
+# Areas Hint Java API 1.5.0 接口参考
 
 [接入指南](README.md) · [错误码](ERRORS.md) · [扩展字段](FIELDS.md) · [兼容与迁移](COMPATIBILITY.md) · [公开源码](src/main/java/areahint/api/v1/)
 
@@ -39,7 +39,7 @@
 
 | `AreasHintApi` 静态方法 | 返回值和用途 |
 | --- | --- |
-| `version()` | 接口版本字符串，例如 `1.4.0` |
+| `version()` | 接口版本字符串，例如 `1.5.0` |
 | `supports(ApiFeature)` | 当前本体是否实现某项能力。需兼容 1.0.0 或 1.3.0 时先看[可选联动检查](COMPATIBILITY.md#同时兼容多个-api-版本) |
 | `diagnostics()` | 版本、已注册字段和当前进程两端的会话状态、监听器数量，不含字段值 |
 | `server()`、`client()` | 分别取得 `ServerAreas`、`ClientAreas`，实时访问应在对应端的游戏线程进行 |
@@ -54,6 +54,13 @@
 | 内置编辑 | `AREA_EDIT`、`APPROVAL`、`DIMENSION_EDIT`、`DESCRIPTION` |
 | 扩展字段 | `CUSTOM_FIELDS`、`FIELD_TRANSACTIONS`、`FIELD_EDITORS` |
 | 诊断 | `ERROR_CODES` |
+| 客户端快捷面板 | `QUICK_ACTIONS` |
+
+## 客户端快捷操作
+
+`client.registerQuickAction(owner, key, label, action)` 返回可重复关闭的 `Subscription`。传入加载器提供的模组容器、模组内唯一的操作名、`Supplier<String>` 本地化标题和 `Runnable` 点击操作。操作名允许 1 至 128 位英文字母、数字、点、下划线或连字符。不同模组可以使用相同的操作名。
+
+空标题隐藏该按钮。标题或操作回调抛出的运行时异常会记录到日志，其他入口仍可使用。撤销后已经显示的旧按钮不会再执行操作，下次重建面板时移除。见[注册示例](README.md#注册客户端快捷操作)。
 
 ## 实时查询
 

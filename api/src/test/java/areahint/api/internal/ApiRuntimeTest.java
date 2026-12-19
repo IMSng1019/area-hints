@@ -88,7 +88,7 @@ class ApiRuntimeTest implements Host {
         }
         assertFalse(ErrorCode.fromCode("AH-????").isPresent());
         assertTrue(AreasHintApi.supports(ApiFeature.ERROR_CODES));
-        assertEquals("1.4.0", AreasHintApi.version());
+        assertEquals("1.5.0", AreasHintApi.version());
         assertEquals(ErrorCode.PERMISSION_DENIED, EditPermission.DENIED.error());
         assertEquals(ErrorCode.APPROVAL_PENDING, EditResult.pending("a").error());
         assertEquals(ErrorCode.APPROVAL_REJECTED, new ApprovalInfo("a", player, ApprovalStatus.REJECTED, "edit").error());

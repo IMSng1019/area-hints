@@ -15,7 +15,7 @@ public abstract class AreasHintApi {
     }
 
     /** 返回接口版本号，与模组发行版本独立。 */
-    public static String version() { return "1.4.0"; }
+    public static String version() { return "1.5.0"; }
     /** 判断当前实现是否提供某项能力。 */
     public static boolean supports(ApiFeature feature) { return feature != null && INSTANCE.available(feature); }
     /** 返回接口版本、注册字段和各端监听器数量。 */

@@ -1,4 +1,4 @@
-# Areas Hint Java API v1.4.0
+# Areas Hint Java API v1.5.0
 
 联动模组通过 [`areahint.api.v1`](src/main/java/areahint/api/v1/) 访问域名。游戏服务端负责玩法判定和保存，客户端可读取本地玩家所在域名、边界与公开字段。
 
@@ -16,11 +16,11 @@
 
 ## 引入依赖
 
-在 Areas Hint 仓库根目录运行 `.\gradlew.bat :1.20.4:areaHintsApiJar`，得到 `versions/1.20.4/build/api/area-hints-api-1.4.0.jar`。将这个 Java 8 接口包复制到联动项目的 `libs/`，在联动项目的 `build.gradle` 中添加以下编译依赖。
+在 Areas Hint 仓库根目录运行 `.\gradlew.bat :1.20.4:areaHintsApiJar`，得到 `versions/1.20.4/build/api/area-hints-api-1.5.0.jar`。将这个 Java 8 接口包复制到联动项目的 `libs/`，在联动项目的 `build.gradle` 中添加以下编译依赖。
 
 ```groovy
 dependencies {
-    compileOnly files('libs/area-hints-api-1.4.0.jar')
+    compileOnly files('libs/area-hints-api-1.5.0.jar')
 }
 ```
 
@@ -42,6 +42,18 @@ dependencies {
 | Forge 1.7.10、1.8.9、1.12.2 | `Loader.instance().getIndexedModList().get(id)` |
 
 常规初始化只注册一次。普通监听器跨存档保留，审批监听器绑定服务端会话，停用联动时调用 `close()`。实时查询和写入在所属端游戏主线程执行，后台任务可持有不可变的 `AreaSnapshot` 并调用它的 `locate`。缓存结果时用 `sessionId()`、完整维度 ID 和 `revision()` 区分连接、维度与版本。
+
+## 注册客户端快捷操作
+
+API 1.5.0 起，联动模组可以在玩家长按绑定键打开的主面板中添加按钮。先按[兼容说明](COMPATIBILITY.md#同时兼容多个-api-版本)确认运行时支持 `QUICK_ACTIONS`。在客户端初始化时，用自己的模组容器注册，每个操作注册一次。下面的 `localize` 和 `openMap` 由联动模组实现。
+
+```java
+Subscription mapButton = AreasHintApi.client().registerQuickAction(
+        owner, "map", () -> localize("mymod.open_map"), this::openMap);
+// 停用时调用 mapButton.close()，切换世界无需重新注册。
+```
+
+按钮按注册顺序排列。面板每次打开或重建时重新取标题，返回空字符串可隐藏当前不可用的操作。点击按钮会先关闭主面板，再在客户端线程执行回调。按钮与域名字段、录点流程无关，玩家在域名外也可以使用。涉及服务端变更时，联动模组仍需校验玩家身份、权限和当前数据。
 
 ## 主要接口
 

@@ -119,6 +119,12 @@ public final class ClassicMenuFlow {
             p.action(t("commandui.button.settings"),settings::open);
             p.action(t("commandui.button.help"),() -> commands(true));
             if (approval) p.action(t(operator ? "approval.ui.requests" : "approval.ui.replies"),reviews::list);
+            for (areahint.api.internal.QuickActions.Entry entry : areahint.api.internal.QuickActions.entries()) {
+                p.action(entry.label, () -> {
+                    host.close();
+                    entry.run();
+                });
+            }
         });
     }
     public void choices(List<String> commands) {

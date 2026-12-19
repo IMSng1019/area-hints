@@ -149,6 +149,10 @@ final class ClientPresentation {
     static boolean localCommand(String command) {
         if (!("/areahint".equals(command) || command.startsWith("/areahint "))) return false;
         Minecraft mc=Minecraft.getInstance();
+        if ("/areahint api actions".equals(command.trim())) {
+            mc.ingameGUI.getChatGUI().printChatMessage(new StringTextComponent(areahint.api.internal.QuickActions.report()));
+            return true;
+        }
         if ("/areahint fields".equals(command) || command.startsWith("/areahint fields ")) {
             areahint.classic.ClassicApiClient.fields("/areahint fields",command.substring("/areahint fields".length()).trim(),
                     line -> mc.ingameGUI.getChatGUI().printChatMessage(new StringTextComponent(line)));

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "area_hints_example",
+  "version": "${version}",
+  "name": "Area Hints Quick Action Example",
+  "environment": "client",
+  "entrypoints": { "client": ["example.ExampleClient"] },
+  "depends": { "minecraft": "1.20.4", "java": ">=17" },
+  "suggests": { "areas-hint": "*" }
+}

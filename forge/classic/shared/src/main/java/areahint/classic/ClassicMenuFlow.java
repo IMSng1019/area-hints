@@ -1,5 +1,6 @@
 package areahint.classic;
 
+import areahint.api.internal.QuickActions;
 import com.google.gson.*;
 import java.text.Normalizer;
 import java.util.*;
@@ -23,8 +24,14 @@ public final class ClassicMenuFlow {
     public static final class Entry {
         public final String label, search;
         public final Runnable action;
+        final boolean enabled;
+        final String tooltip;
         Entry(String label,String search,Runnable action) {
+            this(label,search,action,true,"");
+        }
+        Entry(String label,String search,Runnable action,boolean enabled,String tooltip) {
             this.label=label; this.search=normalize(label+" "+search); this.action=action;
+            this.enabled=enabled; this.tooltip=tooltip;
         }
     }
     public static final class Page {
@@ -38,6 +45,7 @@ public final class ClassicMenuFlow {
         public Consumer<String> submit;
         public IntConsumer key;
         private final Consumer<Page> builder;
+        private QuickActions.Panel quickPanel;
         Page(String title,Consumer<Page> builder) { this.title=title; this.builder=builder; }
         void action(String label,Runnable run) { entries.add(new Entry(label,"",run)); }
         void info(String text) { entries.add(new Entry(text,"",null)); }
@@ -119,11 +127,9 @@ public final class ClassicMenuFlow {
             p.action(t("commandui.button.settings"),settings::open);
             p.action(t("commandui.button.help"),() -> commands(true));
             if (approval) p.action(t(operator ? "approval.ui.requests" : "approval.ui.replies"),reviews::list);
-            for (areahint.api.internal.QuickActions.Entry entry : areahint.api.internal.QuickActions.entries()) {
-                p.action(entry.label, () -> {
-                    host.close();
-                    entry.run();
-                });
+            if (p.quickPanel==null) p.quickPanel=new QuickActions.Panel();
+            for (QuickActions.Entry entry : p.quickPanel.rebuild()) {
+                p.entries.add(new Entry(entry.label,"",() -> entry.activate(host::close),entry.enabled,entry.tooltip));
             }
         });
     }
@@ -293,6 +299,8 @@ public final class ClassicMenuFlow {
         }
     }
     public void tick() {
+        // 只在主页轮询快捷操作，子页输入、滚动和录点流程不受影响。
+        if (page!=null && page.quickPanel!=null && page.quickPanel.tick()) refresh();
         if (awaiting!=null && System.nanoTime()-sent>20_000_000_000L) {
             awaiting=null; ticket=null; showError("vizedit.client.unavailable");
         }

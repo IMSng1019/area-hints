@@ -1,6 +1,7 @@
 // 所有加载器都直接编译同一套接口和运行时，避免映射转换更改公开签名。
 def base = buildscript.sourceFile.parentFile
 def contracts = new File(base, 'src/main/java')
+def apiVersion = '1.6.0'
 sourceSets.main.java.srcDirs(contracts, new File(base, 'src/runtime/java'))
 if (!project.hasProperty('classicAreaSources')) sourceSets.test.java.srcDir(new File(base, 'src/test/java'))
 
@@ -13,8 +14,48 @@ def compileApi = tasks.register('compileAreaHintsApi', JavaCompile) {
     destinationDirectory = layout.buildDirectory.dir('classes/area-hints-api')
 }
 def apiJar = tasks.register('areaHintsApiJar', Jar) {
-    archiveFileName = 'area-hints-api-1.5.0.jar'
+    archiveFileName = "area-hints-api-${apiVersion}.jar"
     destinationDirectory = layout.buildDirectory.dir('api')
-    from(compileApi)
+    from(compileApi.flatMap { it.destinationDirectory })
 }
-tasks.named('assemble') { dependsOn(apiJar) }
+def apiSources = tasks.register('areaHintsApiSourcesJar', Jar) {
+    archiveFileName = "area-hints-api-${apiVersion}-sources.jar"
+    destinationDirectory = layout.buildDirectory.dir('api')
+    from(contracts)
+}
+tasks.named('assemble') { dependsOn(apiJar, apiSources) }
+
+// SDK 在 Fabric 基线统一打包。示例先只依赖公开接口编译，防止误用内部实现或游戏类型。
+if (project.projectDir == new File(base.parentFile, 'versions/1.20.4')) {
+    def example = tasks.register('compileAreaHintsApiExample', JavaCompile) {
+        source = fileTree(new File(base, 'examples/java')) { include '**/*.java' }
+        classpath = files(apiJar.flatMap { it.archiveFile })
+        options.encoding = 'UTF-8'
+        options.release = 8
+        destinationDirectory = layout.buildDirectory.dir('classes/area-hints-example')
+    }
+    // 适配入口只使用 Fabric Loader 的稳定类名，不引用需要重映射的游戏类。
+    def client = tasks.register('compileAreaHintsExampleClient', JavaCompile) {
+        source = fileTree(new File(base, 'examples/fabric')) { include '**/*.java' }
+        classpath = sourceSets.main.compileClasspath + files(example.flatMap { it.destinationDirectory }, apiJar)
+        options.encoding = 'UTF-8'
+        options.release = 17
+        destinationDirectory = layout.buildDirectory.dir('classes/area-hints-example-client')
+    }
+    def exampleJar = tasks.register('areaHintsExampleJar', Jar) {
+        archiveFileName = "area-hints-example-fabric-1.20.4-${apiVersion}.jar"
+        destinationDirectory = layout.buildDirectory.dir('api/examples')
+        from(example.flatMap { it.destinationDirectory }, client.flatMap { it.destinationDirectory })
+        from(new File(base, 'examples/fabric/fabric.mod.json')) { expand(version: apiVersion) }
+    }
+    def bundle = tasks.register('areaHintsApiBundle', Zip) {
+        archiveFileName = "area-hints-sdk-${apiVersion}.zip"
+        destinationDirectory = layout.buildDirectory.dir('api')
+        from(apiJar, apiSources)
+        from(exampleJar) { into 'examples' }
+        from(base) { include '*.md', 'examples/**', 'src/main/java/**', 'sources.gradle' }
+        from(new File(base.parentFile, 'LICENSE'))
+    }
+    tasks.named('assemble') { dependsOn(bundle) }
+    tasks.named('check') { dependsOn(exampleJar) }
+}

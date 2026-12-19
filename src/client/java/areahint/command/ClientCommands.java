@@ -53,6 +53,15 @@ public final class ClientCommands {
         String[] words = input.trim().split("\\s+", 3);
         if (!"areahint".equals(words[0])) return false;
         String name = words.length > 1 ? words[1] : "";
+        // 只处理本地快捷操作诊断，保留服务端 /areahint api 的管理权限和原有输出。
+        if ("api".equals(name) && words.length == 3 && "actions".equals(words[2])) {
+            var game = MinecraftClient.getInstance();
+            if (game.player != null) {
+                String message = areahint.api.internal.QuickActions.report();
+                game.player.sendMessage(Text.literal(message), false);
+            }
+            return true;
+        }
         if ("fields".equals(name)) {
             var game = MinecraftClient.getInstance();
             var session = game.getNetworkHandler();

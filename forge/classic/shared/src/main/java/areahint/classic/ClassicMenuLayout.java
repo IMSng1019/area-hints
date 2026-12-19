@@ -62,14 +62,17 @@ public final class ClassicMenuLayout {
         page.offset=Math.max(0,Math.min(page.offset,Math.max(0,rows.size()-count)));
         center(paint.trim(page.title,width-18),width/2,7,0xffffffff);
         if (rows.isEmpty() && page.searchable) center(ui.t("commandui.search.empty"),width/2,top+6,0xffbbbbbb);
+        String tooltip="";
         for (int i=0;i<count && page.offset+i<rows.size();i++) {
             int index=page.offset+i,y=top+i*STEP;
-            boolean button=rows.get(index).action!=null, hover=mx>=left && mx<right && my>=y && my<y+20;
+            ClassicMenuFlow.Entry entry=rows.get(index);
+            boolean button=entry.action!=null, hover=mx>=left && mx<right && my>=y && my<y+20;
+            if (hover) tooltip=entry.tooltip;
             if (button) {
-                paint.box(left,y,right,y+20,hover?0xff91a2ad:0xff758088);
-                paint.box(left+1,y+1,right-1,y+19,hover?0xff50616c:0xff35434b);
+                paint.box(left,y,right,y+20,hover && entry.enabled?0xff91a2ad:0xff758088);
+                paint.box(left+1,y+1,right-1,y+19,!entry.enabled?0xff25292c:hover?0xff50616c:0xff35434b);
             }
-            paint.text(labels.get(index),left+6,y+6,button ? 0xffffffff : 0xffccd3d7);
+            paint.text(labels.get(index),left+6,y+6,!entry.enabled?0xff909090:button?0xffffffff:0xffccd3d7);
             if (rows.get(index)==page.fontRow && page.fontPreview!=null) {
                 String sample=ui.t("screen.areahint.config.font.sample");
                 float origin=right-8-page.fontPreview.width(sample,paint::width);
@@ -87,6 +90,27 @@ public final class ClassicMenuLayout {
         button(mid-42,fy,mid+42,ui.t("commandui.button.back"));
         if (!ui.status.isEmpty()) center(paint.trim(ui.status,width-16),mid,fy-12,0xffffdd88);
         else if (rows.size()>count) center((page.offset+1)+"–"+Math.min(rows.size(),page.offset+count)+" / "+rows.size(),mid,fy-12,0xffc4c9ce);
+        if (!tooltip.isEmpty()) drawTooltip(tooltip,width,mx,my);
+    }
+    // 经典版各自的原版提示接口不同，沿用菜单字体宽度折行，并限制在窗口内。
+    private void drawTooltip(String text,int width,int mx,int my) {
+        List<String> lines=new ArrayList<>();
+        int widest=0;
+        int limit=Math.max(1,(height-16)/11);
+        for (String line:text.split("\\r?\\n",limit)) {
+            while (!line.isEmpty() && lines.size()<limit) {
+                String part=paint.trim(line,Math.min(260,width-20));
+                if (part.isEmpty()) break;
+                widest=Math.max(widest,paint.width(part));
+                lines.add(part);
+                line=line.substring(part.length());
+            }
+        }
+        if (lines.isEmpty()) return;
+        int x=Math.max(4,Math.min(mx+10,width-widest-12)), h=lines.size()*11+6;
+        int y=my+12+h<height ? my+12 : Math.max(4,my-h-8);
+        paint.box(x,y,x+widest+8,y+h,0xf0100010);
+        for (int i=0;i<lines.size();i++) paint.text(lines.get(i),x+4,y+4+i*11,0xffffffff);
     }
     private void button(int x,int y,int end,String label) {
         paint.box(x,y,end,y+18,0xff44515c);
@@ -122,7 +146,7 @@ public final class ClassicMenuLayout {
         if (index>=rows.size()) return false;
         selected=index;
         Runnable action=rows.get(index).action;
-        if (action!=null) action.run();
+        if (action!=null && rows.get(index).enabled) action.run();
         return true;
     }
     public void arrow(int direction) {
@@ -137,7 +161,8 @@ public final class ClassicMenuLayout {
     public void enter() {
         if (ui.page==null) return;
         if (ui.page.submit!=null) { ui.page.submit.accept(ui.page.text); return; }
-        if (!rows.isEmpty() && selected>=0 && selected<rows.size() && rows.get(selected).action!=null)
+        if (old==ui.page && oldVersion==ui.version && selected>=0 && selected<rows.size()
+                && rows.get(selected).enabled && rows.get(selected).action!=null)
             rows.get(selected).action.run();
     }
 }

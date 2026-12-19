@@ -55,7 +55,8 @@ public enum ErrorCode {
     SYNC_TOO_LARGE("AH-8001", "同步数据超过传输上限", false),
     INTERNAL_ERROR("AH-9001", "内部处理异常", false),
     INVALID_QUICK_ACTION("AH-6101", "快捷操作注册参数无效", false),
-    QUICK_ACTION_ALREADY_REGISTERED("AH-6102", "快捷操作已注册", false);
+    QUICK_ACTION_ALREADY_REGISTERED("AH-6102", "快捷操作已注册", false),
+    RECURSIVE_QUICK_ACTION_QUERY("AH-6103", "快捷操作展示回调递归查询了操作状态", false);
 
     private final String code;
     private final String message;

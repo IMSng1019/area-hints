@@ -24,6 +24,7 @@ public final class ClassicAreasTest {
             verifyMobBoundaries(game);
             verify(game);
             areahint.api.internal.ClassicFieldsTest.verify(game);
+            areahint.api.internal.ClassicQuickActionsTest.verify();
             ClassicCommandsTest.verify(game);
             ClassicServerParityTest.verify(game);
             ClassicMenuTest.verify(game);

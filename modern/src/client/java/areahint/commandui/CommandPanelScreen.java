@@ -1,5 +1,9 @@
 package areahint.commandui;
 
+import areahint.api.internal.QuickActionLayout;
+import areahint.api.internal.QuickActions;
+import java.util.List;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
@@ -11,6 +15,9 @@ public class CommandPanelScreen extends CommandUiScreen {
     private boolean approvalVisible;
     private boolean approvalOperator;
     private int quickPage;
+    private final QuickActions.Panel quickPanel = new QuickActions.Panel();
+    private List<QuickActions.Entry> actions = List.of();
+    private QuickActionLayout layout;
 
     public CommandPanelScreen() {
         super("commandui.title", null);
@@ -18,20 +25,13 @@ public class CommandPanelScreen extends CommandUiScreen {
 
     @Override
     protected void init() {
-        int buttonWidth = Math.min(180, this.width - 64);
-        int x = (this.width - buttonWidth) / 2;
         this.approvalVisible = areahint.approval.ApprovalClientManager.canOpenPanel();
         this.approvalOperator = areahint.approval.ApprovalClientManager.isOperator();
-        int gap = 24;
         int builtIn = this.approvalVisible ? 6 : 5;
-        var actions = areahint.api.internal.QuickActions.entries();
-        // 按实际可用高度分页，左右翻页键不挤占纵向空间。
-        int capacity = Math.max(1, (this.height - 40) / gap - builtIn);
-        int pages = Math.max(1, (actions.size() + capacity - 1) / capacity);
-        this.quickPage = Math.min(this.quickPage, pages - 1);
-        int first = this.quickPage * capacity;
-        int rows = Math.min(capacity, actions.size() - first);
-        int startY = Math.max(38, (this.height - gap * (builtIn + rows)) / 2 + 2);
+        actions = quickPanel.rebuild();
+        layout = new QuickActionLayout(this.width, this.height, builtIn, actions.size(), quickPage);
+        quickPage = layout.page;
+        int buttonWidth = layout.width, x = layout.x, gap = layout.gap, startY = layout.startY;
 
         addEntryButton(x, startY, buttonWidth, "commandui.button.boundviz", "boundviz");
         this.addRenderableWidget(Button.builder(Component.literal(t("commandui.button.commands")),
@@ -49,17 +49,26 @@ public class CommandPanelScreen extends CommandUiScreen {
                 button -> areahint.approval.ApprovalClientManager.openList(this))
                 .bounds(x, startY + gap * 5, buttonWidth, BUTTON_HEIGHT).build());
         }
-        int actionY = startY + gap * builtIn;
-        for (int i = 0; i < rows; i++) {
-            var entry = actions.get(first + i);
-            this.addRenderableWidget(Button.builder(Component.literal(entry.label), button -> {
-                this.onClose();
-                entry.run();
-            }).bounds(x, actionY + i * gap, buttonWidth, BUTTON_HEIGHT).build());
+        int actionY = layout.actionY, pages = layout.pages;
+        for (int i = 0; i < layout.rows; i++) {
+            var entry = actions.get(layout.first + i);
+            var widget = Button.builder(Component.literal(entry.label), button -> entry.activate(this::onClose))
+                .bounds(x, actionY + i * gap, buttonWidth, BUTTON_HEIGHT).build();
+            widget.active = entry.enabled;
+            this.addRenderableWidget(widget);
         }
         if (pages > 1) {
             addPageButton(x - 26, actionY, "<", (this.quickPage + pages - 1) % pages);
             addPageButton(x + buttonWidth + 6, actionY, ">", (this.quickPage + 1) % pages);
+        }
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        super.extractRenderState(context, mouseX, mouseY, delta);
+        int index = layout.hovered(mouseX, mouseY);
+        if (index >= 0 && !actions.get(index).tooltip.isEmpty()) {
+            drawWrappedTooltip(context, Component.literal(actions.get(index).tooltip), mouseX, mouseY);
         }
     }
 
@@ -76,7 +85,7 @@ public class CommandPanelScreen extends CommandUiScreen {
         boolean visible = areahint.approval.ApprovalClientManager.canOpenPanel();
         boolean operator = areahint.approval.ApprovalClientManager.isOperator();
         // 登录快照或身份变化只在入口显隐、申请与回复标签变化时重排，不随每条审批更新重建按钮。
-        if (visible != this.approvalVisible || visible && operator != this.approvalOperator) {
+        if (visible != this.approvalVisible || visible && operator != this.approvalOperator || quickPanel.tick()) {
             this.rebuildWidgets();
         }
     }

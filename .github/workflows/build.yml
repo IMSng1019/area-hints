@@ -25,6 +25,12 @@ jobs:
         run: ./gradlew build --no-parallel --init-script .github/gradle/central-mirror.init.gradle
       - name: Verify Fabric release coverage
         run: python3 tools/check_fabric_coverage.py
+      - name: Collect Java SDK and integration example
+        uses: actions/upload-artifact@v4
+        with:
+          name: Area-Hints-Java-SDK
+          path: versions/1.20.4/build/api/area-hints-sdk-*.zip
+          if-no-files-found: error
       - name: capture build artifacts
         uses: actions/upload-artifact@v4
         with:

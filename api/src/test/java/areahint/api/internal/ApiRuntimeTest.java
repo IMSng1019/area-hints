@@ -78,6 +78,29 @@ class ApiRuntimeTest implements Host {
         assertThrows(UnsupportedOperationException.class, missing::clear);
     }
 
+    @Test void quickActionUsesLocalPlayerAndLocationAtClickEvenWhileSyncIsPending() {
+        CLIENT.start(DataSource.SYNCED, this);
+        CLIENT.waiting(WORLD);
+        List<QuickActionContext> clicks = new ArrayList<>();
+        try (Subscription hook = QuickActions.register("quest", "open", new QuickAction() {
+            public String label() { return "Quest"; }
+            public void execute(QuickActionContext context) { clicks.add(context); }
+        })) {
+            QuickActions.Entry entry = QuickActions.entries().get(0);
+            entry.run();
+            assertEquals(player, clicks.get(0).playerId().get());
+            assertEquals(QueryStatus.NOT_READY, clicks.get(0).location().status());
+            CLIENT.publish(WORLD, "主世界", data(), null, false);
+            x = 2;
+            entry.run();
+            assertEquals("王宫", clicks.get(1).location().value().get().leaf().get().name());
+            x = 7;
+            entry.run();
+            assertEquals("码头", clicks.get(2).location().value().get().leaf().get().name());
+            assertEquals("王宫", clicks.get(1).location().value().get().leaf().get().name());
+        }
+    }
+
     @Test void stableCodesAreUniqueAndKeepLegacyStatuses() {
         Set<String> codes = new HashSet<>();
         for (ErrorCode error : ErrorCode.values()) {
@@ -88,7 +111,7 @@ class ApiRuntimeTest implements Host {
         }
         assertFalse(ErrorCode.fromCode("AH-????").isPresent());
         assertTrue(AreasHintApi.supports(ApiFeature.ERROR_CODES));
-        assertEquals("1.5.0", AreasHintApi.version());
+        assertEquals("1.6.0", AreasHintApi.version());
         assertEquals(ErrorCode.PERMISSION_DENIED, EditPermission.DENIED.error());
         assertEquals(ErrorCode.APPROVAL_PENDING, EditResult.pending("a").error());
         assertEquals(ErrorCode.APPROVAL_REJECTED, new ApprovalInfo("a", player, ApprovalStatus.REJECTED, "edit").error());

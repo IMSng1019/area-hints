@@ -29,31 +29,33 @@
 | 1.3.0 | 新增版本和能力检测、持久 UUID、层级遍历、几何计算、细分数据事件、结构编辑、审批跟踪、复杂字段、事务、客户端编辑器和脚本入口 |
 | 1.4.0 | 增加统一错误码及详细结果，保留原查询、提交、权限、审批与字段写入调用方式。新接口的对应关系见[接口参考](REFERENCE.md#读取结果) |
 | 1.5.0 | 新增 `QUICK_ACTIONS` 和 [客户端快捷操作](README.md#注册客户端快捷操作)，现有查询和字段接口不变 |
+| 1.6.0 | 新增 `ADVANCED_QUICK_ACTIONS`、动态状态、上下文、客户端操作诊断和 `supports(String)`，保留原有四参数注册方法 |
+
+### 选择快捷操作接口
+
+| 已核对的构建 | API | 可用的注册方法 |
+| --- | --- | --- |
+| 4.9.5 常规包 | 1.4.0 | 跳过快捷操作 |
+| Fabric 1.20.4 的 4.9.5+quick-actions 测试包 | 1.5.0 | 四参数简单按钮 |
+| Fabric 1.20.4 的 4.9.5+api.1.6.0 测试包 | 1.6.0 | 简单按钮及三参数高级操作 |
+
+本体的构建版本、API 版本和游戏版本独立。以上为构建对照，其他包以实际能力检测为准。API 1.6.0 会周期性重新读取简单按钮的标题，点击时也会复核。请勿依赖标题提供器的调用次数。
 
 ### 同时兼容多个 API 版本
 
-若联动明确要求 API 1.4.0，可直接使用 `AreasHintApi.supports(ApiFeature.ERROR_CODES)` 检查运行时能力。若还要支持 1.3.0，旧版 `ApiFeature` 中没有 `ERROR_CODES` 常量，直接引用该常量可能触发 `NoSuchFieldError`。1.0.0 还没有 `ApiFeature` 和 `version()`。
+若最低运行时为 1.6.0，可使用 `AreasHintApi.supports("ADVANCED_QUICK_ACTIONS")`。字符串重载接受精确枚举名，未知名称返回 false。旧版没有此重载，直接调用会触发 `NoSuchMethodError`。直接引用旧版没有的枚举常量也可能触发 `NoSuchFieldError`。1.0.0 还没有 `ApiFeature` 和 `version()`。
 
-可选联动可先由加载器确认模组已加载，再用下面的独立类检测。调用方只在返回 `true` 后加载引用 1.4.0 类型的联动类。旧版路径只调用旧 SDK 具有的方法。避免在公共入口的字段类型、方法签名或静态初始化器里直接引用新版类。
+兼容多个运行时时，将 [AreaApiSupport.java](examples/java/example/AreaApiSupport.java) 复制到自己的包。由加载器检查模组已安装，再按下例决定加载哪一个联动类。下例中的 `AdvancedIntegration` 和 `SimpleIntegration` 由联动模组提供。简单入口所在类只使用 1.5.0 已有的类型。避免在公共入口的字段类型、方法签名或静态初始化器里直接引用新版类型。
 
 ```java
-public final class AreaApiSupport {
-    private AreaApiSupport() {}
-
-    public static boolean hasErrorCodes() {
-        try {
-            Class<?> api = Class.forName("areahint.api.v1.AreasHintApi");
-            Class<?> feature = Class.forName("areahint.api.v1.ApiFeature");
-            Object errors = feature.getField("ERROR_CODES").get(null);
-            return Boolean.TRUE.equals(api.getMethod("supports", feature).invoke(null, errors));
-        } catch (ReflectiveOperationException | LinkageError unavailable) {
-            return false;
-        }
-    }
+if (AreaApiSupport.supports("ADVANCED_QUICK_ACTIONS")) {
+    AdvancedIntegration.install(owner);
+} else if (AreaApiSupport.supports("QUICK_ACTIONS")) {
+    SimpleIntegration.install(owner);
 }
 ```
 
-同样的检查方式可用于其他能力，例如 `FIELD_TRANSACTIONS` 或 `QUICK_ACTIONS`。联动依赖的能力不可用时，应停用相关入口，避免在调用失败后盲目重复提交。
+同样的检查方式可用于 `FIELD_TRANSACTIONS` 或 `ERROR_CODES`。未安装本体、没有对应能力或缺少能力检测方法时，独立工具会返回 false。能力可用仍需在客户端初始化阶段绑定界面。
 
 ## UUID 与旧存档迁移
 

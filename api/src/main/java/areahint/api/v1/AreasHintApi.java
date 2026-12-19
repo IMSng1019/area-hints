@@ -15,10 +15,18 @@ public abstract class AreasHintApi {
     }
 
     /** 返回接口版本号，与模组发行版本独立。 */
-    public static String version() { return "1.5.0"; }
+    public static String version() { return "1.6.0"; }
     /** 判断当前实现是否提供某项能力。 */
     public static boolean supports(ApiFeature feature) { return feature != null && INSTANCE.available(feature); }
-    /** 返回接口版本、注册字段和各端监听器数量。 */
+    /** 1.6.0 起按枚举名精确探测，未知能力返回 false。兼容更老运行时请使用独立的探测示例。 */
+    public static boolean supports(String name) {
+        if (name == null) return false;
+        for (ApiFeature feature : ApiFeature.values()) {
+            if (feature.name().equals(name)) return supports(feature);
+        }
+        return false;
+    }
+    /** 返回接口版本、注册字段、快捷操作标识和各端监听器数量，不调用客户端回调。 */
     public static String diagnostics() { return INSTANCE.report(); }
     /** 检查运行时支持的能力。 */
     protected abstract boolean available(ApiFeature feature);

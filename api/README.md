@@ -1,4 +1,4 @@
-# Areas Hint Java API v1.5.0
+# Areas Hint Java API v1.6.0
 
 联动模组通过 [`areahint.api.v1`](src/main/java/areahint/api/v1/) 访问域名。游戏服务端负责玩法判定和保存，客户端可读取本地玩家所在域名、边界与公开字段。
 
@@ -7,6 +7,7 @@
 | 目标 | 对应文档 |
 | --- | --- |
 | 第一次接入、编译 SDK、注册事件 | [引入依赖](#引入依赖)和[联动示例](#联动示例) |
+| 为长按主面板添加按钮 | [快捷操作](#注册客户端快捷操作)和[可运行示例](#体验示例模组) |
 | 按类型和方法查找用法 | [接口参考](REFERENCE.md)及[带中文 JavaDoc 的公开源码](src/main/java/areahint/api/v1/) |
 | 识别失败原因、记录日志、决定是否重试 | [统一错误码手册](ERRORS.md) |
 | 自定义字段、批量写入、继承与同步 | [扩展字段指南](FIELDS.md) |
@@ -16,11 +17,13 @@
 
 ## 引入依赖
 
-在 Areas Hint 仓库根目录运行 `.\gradlew.bat :1.20.4:areaHintsApiJar`，得到 `versions/1.20.4/build/api/area-hints-api-1.5.0.jar`。将这个 Java 8 接口包复制到联动项目的 `libs/`，在联动项目的 `build.gradle` 中添加以下编译依赖。
+在 Areas Hint 仓库根目录运行 `.\gradlew.bat :1.20.4:areaHintsApiBundle`，在 `versions/1.20.4/build/api/` 生成 `area-hints-sdk-1.6.0.zip`。CI 的 `Area-Hints-Java-SDK` 产物也包含这个压缩包。解压后可找到公开接口 JAR、对应的 `-sources.jar`、接入文档和示例。仅需接口包时可继续使用 `:1.20.4:areaHintsApiJar`。
+
+将 Java 8 接口包复制到联动项目的 `libs/`，在联动项目的 `build.gradle` 中添加以下编译依赖。
 
 ```groovy
 dependencies {
-    compileOnly files('libs/area-hints-api-1.5.0.jar')
+    compileOnly files('libs/area-hints-api-1.6.0.jar')
 }
 ```
 
@@ -53,7 +56,35 @@ Subscription mapButton = AreasHintApi.client().registerQuickAction(
 // 停用时调用 mapButton.close()，切换世界无需重新注册。
 ```
 
-按钮按注册顺序排列。面板每次打开或重建时重新取标题，返回空字符串可隐藏当前不可用的操作。点击按钮会先关闭主面板，再在客户端线程执行回调。按钮与域名字段、录点流程无关，玩家在域名外也可以使用。涉及服务端变更时，联动模组仍需校验玩家身份、权限和当前数据。
+简单按钮默认按注册顺序排列。返回空字符串可隐藏操作。有效点击会先关闭主面板，再在客户端线程执行回调。按钮与域名字段、录点流程无关，玩家在域名外也可以使用。涉及服务端变更时，联动模组仍需校验玩家身份、权限和当前数据。
+
+API 1.6.0 的 `ADVANCED_QUICK_ACTIONS` 增加了动态禁用、悬停说明、分组、优先级和原地执行。以下示例在玩家命中普通域名时启用按钮，并在点击时重新读取域名。示例中的 `showName` 由联动模组提供。
+
+```java
+Subscription showButton = AreasHintApi.client().registerQuickAction(owner, "show", new QuickAction() {
+    public String label() { return "查看域名"; }
+    public String group() { return "地图"; }
+    public int priority() { return 10; }
+    public boolean enabled() {
+        return AreasHintApi.client().current().value().flatMap(AreaLocation::leaf).isPresent();
+    }
+    public String tooltip() { return enabled() ? "查看当前位置的域名" : "请先进入普通域名"; }
+    public boolean closeOnClick() { return false; }
+    public void execute(QuickActionContext context) {
+        context.location().value().flatMap(AreaLocation::leaf).ifPresent(area -> showName(area.name()));
+    }
+});
+```
+
+打开主面板期间每 5 个游戏刻检查展示状态。只在按钮变化时重建，点击前还会复核注册、可见性、标题和可用性。请使用快速、无副作用的展示方法，把网络请求和写入放到执行回调中。详见[接口参考](REFERENCE.md#客户端快捷操作)。
+
+### 体验示例模组
+
+1. 在 Fabric 1.20.4 客户端安装提供 API 1.6.0 的 Areas Hint 本体及其依赖，将 SDK 中 `examples/area-hints-example-fabric-1.20.4-1.6.0.jar` 放到同一实例的 `mods` 目录。接口包和源码包只供开发使用。
+2. 进入世界，在非录点状态长按绑定键，找到“示例 · 定位”。等待同步时按钮禁用，悬停可看说明。点击后面板保持打开，按钮显示本次定位结果。
+3. 使用 `/areahint api actions` 查看本机状态，示例标识为 `area_hints_example:locate`。在旧版本本体或未安装本体时，示例会跳过注册。
+
+查看[通用联动逻辑](examples/java/example/QuickActionExample.java)、[独立能力检测](examples/java/example/AreaApiSupport.java)和[仅客户端加载的 Fabric 入口](examples/fabric/example/ExampleClient.java)。移植到其他加载器时替换初始化入口和模组容器获取方式。实际联动请通过自己的翻译资源提供按钮文字。
 
 ## 主要接口
 
@@ -200,6 +231,7 @@ public final class AreaRecolor {
 
 详见 [扩展字段指南](FIELDS.md)，包含标量、列表、UUID、嵌套 JSON、自定义编解码器、上级继承、分割复制、批量事务及客户端编辑入口。
 
-- 管理员可用 `/areahint api` 查看接口版本、字段定义和监听器数量。
+- 管理员可用 `/areahint api` 查看服务端进程的接口版本、字段定义、监听器和快捷操作注册摘要。专服不会查询远程客户端。
+- 本地客户端用 `/areahint api actions` 查看快捷操作状态，Forge 1.7.10、1.8.9、1.12.2 用 `/areahintfields actions`。
 - `/areahint fields` 打开本地注册的编辑器选择界面。经典 Forge 1.14.4 和 1.16.5 用 `/areahint fields [序号]`，1.7.10、1.8.9、1.12.2 用 `/areahintfields [序号]`。编辑器由联动模组提供，写入请求仍须在服务端自行授权。
 - [KubeJS 服务端脚本示例](examples/kubejs/server_scripts/area_hints.js) 使用 `Java.loadClass` 加载 `AreaScripts`。脚本环境需要允许加载该类。`player(uuid字符串)`、`at(维度,x,y,z)`、`local()` 返回只读 Map。先检查 `status` 是否为 `READY`，域名外没有 `name` 和 `id`。只有 `local()` 在客户端线程调用。1.4.0 起可通过 `result.get("code")` 读取诊断编号。

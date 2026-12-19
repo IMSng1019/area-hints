@@ -1285,6 +1285,7 @@ areas-hint/
 如果你想查看更细的使用或开发信息，可以继续阅读以下文档：
 
 - [域名 Java API](./api/README.md) · [接口参考](./api/REFERENCE.md) · [错误码手册](./api/ERRORS.md) · [兼容与迁移](./api/COMPATIBILITY.md)
+- [快捷操作和本机诊断](./COMMAND_USAGE.md#联动模组的快捷操作) · [API 1.6.0 联动示例](./api/README.md#体验示例模组)
 - [`COMMAND_USAGE.md`](./COMMAND_USAGE.md) —— 命令使用说明
 - [`LOG_FEATURE.md`](./LOG_FEATURE.md) —— 日志功能说明
 - [`RECOLOR_REFACTOR_SUMMARY.md`](./RECOLOR_REFACTOR_SUMMARY.md) —— 重新着色相关重构说明

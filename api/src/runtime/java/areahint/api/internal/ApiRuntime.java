@@ -49,6 +49,29 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
         return QuickActions.register(areahint.integration.ApiOwner.id(owner), key, label, action);
     }
 
+    @Override
+    public Subscription registerQuickAction(Object owner, String key, QuickAction action) {
+        return QuickActions.register(areahint.integration.ApiOwner.id(owner), key, action);
+    }
+
+    @Override
+    public Map<String, QuickActionStatus> quickActions() {
+        // 已连接时沿用实时查询的线程校验，初始化阶段也允许在客户端读取注册结果。
+        running();
+        return QuickActions.statuses();
+    }
+
+    QuickActionContext quickActionContext() {
+        Query<AreaLocation> location = current();
+        UUID player = null;
+        // 客户端宿主只提供本地玩家，等待同步时仍可取得 UUID。
+        if (location.status() != QueryStatus.NO_SESSION && location.status() != QueryStatus.PLAYER_OFFLINE) {
+            Iterator<UUID> ids = host.online().iterator();
+            if (ids.hasNext()) player = ids.next();
+        }
+        return new QuickActionContext(player, location);
+    }
+
     public void start(DataSource source, Host host) {
         stop();
         this.source = source;

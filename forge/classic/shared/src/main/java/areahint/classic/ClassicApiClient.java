@@ -99,6 +99,11 @@ public final class ClassicApiClient implements Host {
 
     // 客户端命令只负责打开联动界面，序号从 1 开始，不接受远端指令或同步包自动触发。
     public static void fields(String command, String argument, Consumer<String> reply) {
+        // 早期 FML 使用独立的客户端命令，诊断无需玩家命中普通域名。
+        if ("actions".equals(argument)) {
+            reply.accept(areahint.api.internal.QuickActions.report());
+            return;
+        }
         List<FieldEditor> editors = Extensions.editors();
         AreaView area = ApiRuntime.CLIENT.current().value().flatMap(here -> here.leaf()).orElse(null);
         if (area == null || editors.isEmpty()) {

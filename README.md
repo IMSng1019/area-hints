@@ -959,7 +959,8 @@ The following detailed guides and development notes are currently in **Simplifie
 
 | Document | Topic |
 |---|---|
-| [Java API v1](./api/README.md) · [Reference](./api/REFERENCE.md) · [Error codes](./api/ERRORS.md) | Queries, area events, custom fields and edits (Simplified Chinese) |
+| [Java API v1](./api/README.md) · [Reference](./api/REFERENCE.md) · [Error codes](./api/ERRORS.md) | Queries, area events, custom fields, edits and client quick actions (Simplified Chinese) |
+| [API 1.6.0 example](./api/README.md#体验示例模组) · [Client diagnostics](./COMMAND_USAGE.md#联动模组的快捷操作) | Add a button to the main panel and check its status locally |
 | [COMMAND_USAGE.md](./COMMAND_USAGE.md) | Editing commands, approvals, urbanization, and game modes |
 | [LOG_FEATURE.md](./LOG_FEATURE.md) | Logging |
 | [TITLESIZE_GUIDE.md](./TITLESIZE_GUIDE.md) | Title sizes |

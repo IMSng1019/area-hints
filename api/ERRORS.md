@@ -1,4 +1,4 @@
-# Areas Hint API 1.5.0 错误码手册
+# Areas Hint API 1.6.0 错误码手册
 
 [接入指南](README.md) · [接口参考](REFERENCE.md) · [扩展字段](FIELDS.md) · [兼容与迁移](COMPATIBILITY.md) · [ErrorCode 源码](src/main/java/areahint/api/v1/ErrorCode.java)
 
@@ -164,10 +164,13 @@ public final class TrackWriter {
 
 ### 快捷操作
 
+两种注册方式共用下列错误码。展示属性求值失败时该按钮暂时隐藏，客户端诊断显示 `ERROR`。请按模组 ID 和操作名查看日志。禁用或撤销后点击旧按钮不会执行操作或关闭界面。
+
 | 编号 | ErrorCode | 含义 | 可重试 | 处理建议 |
 | --- | --- | --- | --- | --- |
 | `AH-6101` | `INVALID_QUICK_ACTION` | 快捷操作注册参数无效 | 否 | 核对模组容器、操作名格式、标题提供器和点击回调 |
 | `AH-6102` | `QUICK_ACTION_ALREADY_REGISTERED` | 同一模组已注册同名操作 | 否 | 避免在每次进服时重新注册，需要替换时先关闭旧订阅 |
+| `AH-6103` | `RECURSIVE_QUICK_ACTION_QUERY` | 展示方法内部再次查询全部操作状态 | 否 | 展示方法只读业务状态，在回调外调用 `client.quickActions()` |
 
 ### 文件存储
 

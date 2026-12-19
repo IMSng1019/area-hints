@@ -1,4 +1,4 @@
-# Areas Hint Java API 1.5.0 接口参考
+# Areas Hint Java API 1.6.0 接口参考
 
 [接入指南](README.md) · [错误码](ERRORS.md) · [扩展字段](FIELDS.md) · [兼容与迁移](COMPATIBILITY.md) · [公开源码](src/main/java/areahint/api/v1/)
 
@@ -6,6 +6,7 @@
 
 - [读取结果](#读取结果)
 - [入口与能力检测](#入口与能力检测)
+- [客户端快捷操作](#客户端快捷操作)
 - [实时查询](#实时查询)
 - [位置和层级](#位置和层级)
 - [域名数据和几何](#域名数据和几何)
@@ -39,9 +40,10 @@
 
 | `AreasHintApi` 静态方法 | 返回值和用途 |
 | --- | --- |
-| `version()` | 接口版本字符串，例如 `1.5.0` |
+| `version()` | 接口版本字符串，例如 `1.6.0` |
 | `supports(ApiFeature)` | 当前本体是否实现某项能力。需兼容 1.0.0 或 1.3.0 时先看[可选联动检查](COMPATIBILITY.md#同时兼容多个-api-版本) |
-| `diagnostics()` | 版本、已注册字段和当前进程两端的会话状态、监听器数量，不含字段值 |
+| `supports(String)` | 1.6.0 起支持按枚举名精确检测。未知名称或空值返回 false。旧版运行时请用[独立工具](examples/java/example/AreaApiSupport.java) |
+| `diagnostics()` | 当前进程的版本、字段、会话状态、监听器数量及快捷操作数量和标识摘要，不读取字段值或执行客户端回调 |
 | `server()`、`client()` | 分别取得 `ServerAreas`、`ClientAreas`，实时访问应在对应端的游戏线程进行 |
 | `fields(owner)` | 传入加载器提供的联动模组容器，取得该模组的 `FieldRegistry` |
 
@@ -54,13 +56,30 @@
 | 内置编辑 | `AREA_EDIT`、`APPROVAL`、`DIMENSION_EDIT`、`DESCRIPTION` |
 | 扩展字段 | `CUSTOM_FIELDS`、`FIELD_TRANSACTIONS`、`FIELD_EDITORS` |
 | 诊断 | `ERROR_CODES` |
-| 客户端快捷面板 | `QUICK_ACTIONS` |
+| 客户端快捷面板 | `QUICK_ACTIONS`、`ADVANCED_QUICK_ACTIONS` |
 
 ## 客户端快捷操作
 
 `client.registerQuickAction(owner, key, label, action)` 返回可重复关闭的 `Subscription`。传入加载器提供的模组容器、模组内唯一的操作名、`Supplier<String>` 本地化标题和 `Runnable` 点击操作。操作名允许 1 至 128 位英文字母、数字、点、下划线或连字符。不同模组可以使用相同的操作名。
 
-空标题隐藏该按钮。标题或操作回调抛出的运行时异常会记录到日志，其他入口仍可使用。撤销后已经显示的旧按钮不会再执行操作，下次重建面板时移除。见[注册示例](README.md#注册客户端快捷操作)。
+高级重载 `client.registerQuickAction(owner, key, QuickAction)` 与简单入口共享同一组标识。请在客户端初始化时注册一次。停用时关闭订阅。接口能力表示运行时支持该接口，不能代替加载器的客户端环境判断。
+
+| 方法 | 行为 |
+| --- | --- |
+| `visible()` | 默认 true。返回 false 时跳过标题和其余展示方法 |
+| `label()` | 必填的本地化标题。null、空字符串或仅空格时隐藏 |
+| `enabled()` | 默认 true。禁用时保留灰色按钮和提示，无法点击 |
+| `tooltip()` | 本地化悬停说明，默认空 |
+| `group()` | 本地化组名，默认空。非空时显示“组名 · 标题”，相同组名的按钮相邻 |
+| `priority()` | 默认为 0。先按数值从大到小稳定排序，再将同组按钮集中到该组第一次出现的位置。未分组按钮各自排序 |
+| `closeOnClick()` | 默认 true。返回 false 时由当前面板继续处理交互 |
+| `execute(context)` | 有效点击时在客户端线程执行。默认先关闭面板。传入点击时采样的只读信息 |
+
+`context.playerId()` 为本地玩家 UUID 的 Optional。`context.location()` 为 `Query<AreaLocation>`，同步期间可能为 `NOT_READY`，未命中普通域名时也能得到维度信息。玩家 UUID 不能作为服务端授权凭据。
+
+每次打开、重建和面板停留期间每 5 刻检查展示属性。点击前重新确认当前注册、可见性、标题非空与启用状态。已撤销或被同名替换的按钮无法执行，也不会关闭主面板。运行时异常与链接错误按操作隔离。见[注册示例](README.md#注册客户端快捷操作)。
+
+`client.quickActions()` 在客户端线程重新读取展示属性，返回以 `模组ID:操作名` 为键的只读状态快照。可用、禁用、隐藏和展示求值失败分别为 `ENABLED`、`DISABLED`、`HIDDEN` 和 `ERROR`。在游戏中可用 `/areahint api actions` 读取，Forge 1.7.10 至 1.12.2 用 `/areahintfields actions`。诊断不会触发点击。
 
 ## 实时查询
 

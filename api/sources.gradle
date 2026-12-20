@@ -1,7 +1,7 @@
 // 所有加载器都直接编译同一套接口和运行时，避免映射转换更改公开签名。
 def base = buildscript.sourceFile.parentFile
 def contracts = new File(base, 'src/main/java')
-def apiVersion = '1.6.0'
+def apiVersion = '1.7.0'
 sourceSets.main.java.srcDirs(contracts, new File(base, 'src/runtime/java'))
 if (!project.hasProperty('classicAreaSources')) sourceSets.test.java.srcDir(new File(base, 'src/test/java'))
 

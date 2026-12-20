@@ -100,7 +100,7 @@ public final class ApprovalListScreen extends CommandUiScreen {
             //?}
                 String name = request.previewAreas == null || request.previewAreas.isEmpty()
                     ? request.dimensionId : request.previewAreas.get(0).getName();
-                String title = request.applicantName + " · " + ApprovalClientManager.operationName(request.operation);
+                String title = request.applicantName + " · " + ApprovalClientManager.operationName(request);
                 String detail = name + " · " + ApprovalClientManager.statusName(request.status);
                 drawTrimmed(context, Text.literal(title), x + 4, y + 5, entryWidth - 8, hovered ? BRIGHT_YELLOW : 0xFFFFFF);
                 drawTrimmed(context, Text.literal(detail), x + 4, y + 19, entryWidth - 8, 0xAAAAAA);

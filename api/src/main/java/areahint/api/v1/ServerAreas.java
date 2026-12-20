@@ -31,6 +31,10 @@ public interface ServerAreas extends AreaEvents {
     }
     /** 监听当前会话内可见的申请变化。 */
     Subscription onApproval(EditContext actor, Consumer<ApprovalInfo> listener);
+    /** 将来源模组的一项待审业务接入管理员面板。仅在服务端主线程调用，owner 为加载器模组容器。 */
+    default ExternalApproval.Ticket registerApproval(Object owner, ExternalApproval request, ExternalApproval.Handler handler) {
+        throw new UnsupportedOperationException("EXTERNAL_APPROVALS");
+    }
     /** 读取最新域名的共享描述。 */
     Optional<String> description(AreaView area);
     /** 按完整维度标识和有限坐标查询。 */

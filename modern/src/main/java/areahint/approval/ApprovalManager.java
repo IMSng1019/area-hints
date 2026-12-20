@@ -4,6 +4,7 @@ import areahint.Areashint;
 import areahint.api.internal.ApiRuntime;
 import areahint.api.v1.ApprovalInfo;
 import areahint.api.v1.ApprovalStatus;
+import areahint.api.v1.ExternalApproval;
 import areahint.config.ServerConfig;
 import areahint.data.AreaData;
 import areahint.data.DimensionalNameData;
@@ -368,9 +369,50 @@ public final class ApprovalManager {
         }
     }
 
+    // 待审项由业务存档重建，只有已提交的回复落盘。重启不会留下缺少处理器的待审记录。
+    public static void externalApproval(ApprovalInfo info, ExternalApproval form, UUID reviewer, String name, String comment) {
+        ApprovalRequest request = new ApprovalRequest();
+        request.id = info.requestId();
+        request.worldKey = worldKey;
+        request.worldName = WorldFolderManager.getCurrentWorldName();
+        request.applicantId = info.applicant().toString();
+        request.applicantName = form.applicantName();
+        request.operation = info.operation();
+        request.dimensionId = form.dimension();
+        request.externalTitle = form.title();
+        request.externalDetails = form.details();
+        request.status = info.status().name().toLowerCase(Locale.ROOT);
+        request.updatedAt = System.currentTimeMillis();
+        ApprovalRequest previous = REQUESTS.get(request.id);
+        request.createdAt = previous == null ? request.updatedAt : previous.createdAt;
+        if (reviewer != null) {
+            ApprovalRequest.Review review = new ApprovalRequest.Review();
+            review.reviewerId = reviewer.toString();
+            review.reviewerName = name;
+            review.comment = comment;
+            review.time = request.updatedAt;
+            review.result = request.status;
+            request.reviews.add(review);
+            request.revision++;
+            try {
+                persist(request);
+            } catch (IOException | RuntimeException failure) {
+                Areashint.LOGGER.error("联动业务已提交，审批回复保存失败 {}", request.id, failure);
+            }
+        }
+        if (info.status() == ApprovalStatus.CANCELLED) REQUESTS.remove(request.id);
+        else REQUESTS.put(request.id, request);
+        try {
+            ApprovalNetworking.broadcast(request, reviewer != null);
+        } catch (RuntimeException failure) {
+            Areashint.LOGGER.warn("联动审批同步失败 {}", request.id, failure);
+        }
+    }
+
     public static boolean cancel(UUID actor, String id) {
         if (lookup(actor, id).isEmpty()) return false;
         ApprovalRequest stored = REQUESTS.get(id);
+        if (stored.externalTitle != null) return false;
         if (!"pending".equals(stored.status) && !"returned".equals(stored.status)) return false;
         ApprovalRequest cancelled = copy(stored);
         cancelled.status = "cancelled";
@@ -410,8 +452,14 @@ public final class ApprovalManager {
     }
 
     private static ApprovalRequest editable(ServerPlayer player, String id, int revision) throws ApprovalException {
+        return editable(player, id, revision, false);
+    }
+
+    private static ApprovalRequest editable(ServerPlayer player, String id, int revision, boolean decision) throws ApprovalException {
         ApprovalRequest stored = findVisible(player, id);
-        if (!isOperationEnabled(player, stored.operation)) {
+        if (stored.externalTitle != null) {
+            if (!decision) throw error("denied");
+        } else if (!isOperationEnabled(player, stored.operation)) {
             throw error("disabled");
         }
         if (stored.revision != revision) {
@@ -438,7 +486,7 @@ public final class ApprovalManager {
         if (!isOperator(player)) {
             throw error("denied");
         }
-        ApprovalRequest request = editable(player, string(action, "id"), integer(action, "revision"));
+        ApprovalRequest request = editable(player, string(action, "id"), integer(action, "revision"), true);
         if (!"pending".equals(request.status)) {
             throw error("denied");
         }
@@ -449,6 +497,18 @@ public final class ApprovalManager {
         String comment = action.has("comment") ? string(action, "comment") : "";
         if (comment.length() > 4000) {
             throw error("invalid");
+        }
+        if (request.externalTitle != null) {
+            if (action.has("areas")) throw error("invalid");
+            // 业务复核可跨刻，收到提交确认后才向审批人返回成功。
+            ApiRuntime.SERVER.decideExternal(request.id, player.getUUID(), areahint.util.ProfileCompat.name(player.getGameProfile()),
+                    ApprovalStatus.valueOf(result.toUpperCase(Locale.ROOT)), comment, committed -> {
+                var server = areahint.util.ServerPlayerCompat.server(player);
+                if (server != null && server.getPlayerList().getPlayer(player.getUUID()) == player)
+                    ApprovalNetworking.sendResult(player, committed, committed ? "approval.message.reviewed" : "approval.error.conflict",
+                            "decision", request.id);
+            });
+            return;
         }
         applyDraft(player, request, action.get("areas"));
         ApprovalRequest.Review review = new ApprovalRequest.Review();

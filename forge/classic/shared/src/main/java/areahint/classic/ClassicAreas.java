@@ -74,6 +74,7 @@ public final class ClassicAreas {
     }
 
     boolean approvalEnabled(JsonObject request) {
+        if (request.has("external")) return "pending".equals(ClassicArea.string(request, "status"));
         return approvalEnabled("applyurbanarea".equals(ClassicArea.string(request,"operation")));
     }
 
@@ -570,7 +571,7 @@ public final class ClassicAreas {
 
     public synchronized JsonObject preview(String dim, String id, int index, UUID viewer, boolean operator) throws IOException {
         JsonObject request = documents.visible(id,viewer,operator);
-        if (!dim.equals(ClassicArea.string(request,"dimension")) || index < 0)
+        if (request.has("external") || !dim.equals(ClassicArea.string(request,"dimension")) || index < 0)
             throw new IOException("approval.error.preview_unavailable");
         if ("name".equals(ClassicArea.string(request,"key"))) {
             JsonArray entries = request.getAsJsonArray("after");

@@ -1,4 +1,4 @@
-# Areas Hint Java API 1.6.0 接口参考
+# Areas Hint Java API 1.7.0 接口参考
 
 [接入指南](README.md) · [错误码](ERRORS.md) · [扩展字段](FIELDS.md) · [兼容与迁移](COMPATIBILITY.md) · [公开源码](src/main/java/areahint/api/v1/)
 
@@ -12,6 +12,7 @@
 - [域名数据和几何](#域名数据和几何)
 - [监听变化](#监听变化)
 - [编辑和审批](#编辑和审批)
+- [联动审批](#联动审批)
 - [扩展字段](#扩展字段)
 - [脚本接口](#脚本接口)
 
@@ -40,7 +41,7 @@
 
 | `AreasHintApi` 静态方法 | 返回值和用途 |
 | --- | --- |
-| `version()` | 接口版本字符串，例如 `1.6.0` |
+| `version()` | 接口版本字符串，例如 `1.7.0` |
 | `supports(ApiFeature)` | 当前本体是否实现某项能力。需兼容 1.0.0 或 1.3.0 时先看[可选联动检查](COMPATIBILITY.md#同时兼容多个-api-版本) |
 | `supports(String)` | 1.6.0 起支持按枚举名精确检测。未知名称或空值返回 false。旧版运行时请用[独立工具](examples/java/example/AreaApiSupport.java) |
 | `diagnostics()` | 当前进程的版本、字段、会话状态、监听器数量及快捷操作数量和标识摘要，不读取字段值或执行客户端回调 |
@@ -54,6 +55,7 @@
 | 定位与域名数据 | `QUERY`、`CLIENT`、`HIERARCHY`、`GEOMETRY`、`PERSISTENT_IDS` |
 | 事件与脚本 | `PLAYER_EVENTS`、`CHANGE_EVENTS`、`SCRIPT` |
 | 内置编辑 | `AREA_EDIT`、`APPROVAL`、`DIMENSION_EDIT`、`DESCRIPTION` |
+| 联动审批 | `EXTERNAL_APPROVALS` |
 | 扩展字段 | `CUSTOM_FIELDS`、`FIELD_TRANSACTIONS`、`FIELD_EDITORS` |
 | 诊断 | `ERROR_CODES` |
 | 客户端快捷面板 | `QUICK_ACTIONS`、`ADVANCED_QUICK_ACTIONS` |
@@ -206,6 +208,19 @@ public final class AreaLookup {
 2. 正式提交。`submit(actor, edit)` 重新验证身份、目标、权限和审批策略。读取 `EditResult.status()`，`APPLIED` 表示已生效。若为 `PENDING_APPROVAL`，保存 `requestId()` 提供的申请编号，等待审批。
 3. 查询和监听。`queryApproval(actor, requestId)` 的查询成功仅说明读到了摘要。检查 `ApprovalInfo.status()` 的 `ApprovalStatus` 了解审批进度，另有 `requestId()`、`applicant()`、`operation()`。`onApproval(actor, listener)` 接收当前会话内可见的审批变化。
 4. 撤回申请。对仍允许撤回的申请调用 `cancelDetailed(actor, requestId)`。若撤回成功，撤回操作的结果为成功，审批单随后处于 `CANCELLED` 状态。
+
+## 联动审批
+
+通过 `EXTERNAL_APPROVALS` 探测能力。详见[注册示例和生命周期](README.md#联动审批)。所有操作和回调在当前服务端主线程执行。
+
+| 方法 | 契约 |
+| --- | --- |
+| `new ExternalApproval(key, applicant, applicantName, dimension, title, details)` | 业务键长 1 至 128，仅限字母、数字、点、下划线、连字符。申请人 UUID 必填，姓名最多 64 字符。维度可为空，最多 128 字符。标题非空且最多 128 字符。详情最多 4096 字符，只放可展示的纯文本 |
+| `server.registerApproval(owner, form, handler)` | 返回 `ExternalApproval.Ticket`。加载器核对来源容器，在来源模组命名空间内按业务键去重。无会话、非主线程、参数错误、重复注册分别报告 AH-1001、AH-1002、AH-5008、AH-5009 |
+| `ticket.requestId()` | 当前注册的随机申请编号。`ApprovalInfo.operation()` 为模组 ID 加冒号和业务键 |
+| `handler.review(reviewer, result, comment, done)` | 面板校验管理员身份和修订号后调用。结果为 `APPROVED`、`RETURNED` 或 `REJECTED`。意见最多 4000 字符。待确认期间拒绝并发操作，重复或过期的确认无效 |
+| `ticket.resolve(reviewer, name, result, comment)` | 来源入口提交后登记回复，返回是否生效。审核人姓名非空且不超过 64 字符。处理中的回调、无效结果和已失效的凭据返回 false |
+| `ticket.close()` | 从面板撤下待审项，发送 `CANCELLED` 事件，不保留待审副本。重复调用安全。普通的 `cancelDetailed` 无法撤销其他模组的业务 |
 
 ## 扩展字段
 

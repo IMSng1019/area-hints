@@ -1,4 +1,4 @@
-# Areas Hint API 1.6.0 错误码手册
+# Areas Hint API 1.7.0 错误码手册
 
 [接入指南](README.md) · [接口参考](REFERENCE.md) · [扩展字段](FIELDS.md) · [兼容与迁移](COMPATIBILITY.md) · [ErrorCode 源码](src/main/java/areahint/api/v1/ErrorCode.java)
 
@@ -146,6 +146,8 @@ public final class TrackWriter {
 | `AH-5005` | `APPROVAL_CONFLICT` | 审批时数据发生冲突 | 否 | 重新获取目标并核对变更 |
 | `AH-5006` | `APPROVAL_UNAVAILABLE` | 申请不存在或不可见 | 否 | 核实申请编号和当前玩家身份 |
 | `AH-5007` | `CANCEL_FAILED` | 无法撤回申请 | 否 | 查询申请状态，不要假定已经撤回 |
+| `AH-5008` | `INVALID_EXTERNAL_APPROVAL` | 联动审批参数或模组容器无效 | 否 | 检查来源容器、业务键、摘要长度及处理器 |
+| `AH-5009` | `APPROVAL_ALREADY_REGISTERED` | 当前业务版本已在审批队列中 | 否 | 复用待审凭据，业务版本变化时先撤下旧申请 |
 
 ### 扩展字段
 

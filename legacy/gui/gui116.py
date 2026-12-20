@@ -5,7 +5,8 @@ import re
 
 def adapt(source, name):
     source = source.replace(".setScreen(", ".openScreen(")
-    source = source.replace("boolean shouldPause()", "boolean isPauseScreen()")
+    # 覆写声明和 super 调用都要使用 1.16.5 的暂停方法名。
+    source = source.replace("shouldPause()", "isPauseScreen()")
     # Yarn 1.16.5 尚未给控制列表背景纹理的布尔 setter 命名。
     source = source.replace("setRenderBackground(false)", "method_31322(false)")
     if name == "BookStackFactory.java":

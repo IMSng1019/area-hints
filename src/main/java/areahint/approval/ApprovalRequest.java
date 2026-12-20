@@ -14,6 +14,9 @@ public final class ApprovalRequest {
     public String applicantName;
     public String operation;
     public String dimensionId;
+    // 联动申请只展示来源模组提供的纯文本，绝不构造文件路径或域名变更。
+    public String externalTitle;
+    public String externalDetails;
     public String status = "pending";
     // 冲突申请仍可由管理员打回或拒绝，保持旧审批界面中的待审状态。
     public boolean conflict;

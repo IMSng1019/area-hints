@@ -379,7 +379,9 @@ public final class ClassicCommands {
             }
             if (args.length < 4) invalid();
             areas.documents.review(step, args[2], id, player, operator, Integer.parseInt(args[3]), value(4), areas);
-            reply.accept("✓ " + args[2]);
+            // 联动处理器可能异步完成，不能提前确认已获批。
+            if (request.has("external")) reply.accept("… " + args[2]);
+            else reply.accept("✓ " + args[2]);
         }
 
         void list(String search) throws IOException {

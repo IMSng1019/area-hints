@@ -50,6 +50,69 @@ class ApiRuntimeTest implements Host {
         SERVER.publish(WORLD, "主世界", data(), null, false);
     }
 
+    private final List<ApprovalInfo> external = new ArrayList<>();
+
+    @Override public void externalApproval(ApprovalInfo info, ExternalApproval request, UUID reviewer,
+                                           String reviewerName, String comment) {
+        external.add(info);
+    }
+
+    @Test void externalReviewWaitsForCommitAndRejectsStaleCompletions() {
+        start();
+        UUID op = UUID.randomUUID();
+        List<java.util.function.Consumer<Boolean>> attempts = new ArrayList<>();
+        List<Boolean> results = new ArrayList<>();
+        List<ApprovalStatus> events = new ArrayList<>();
+        hooks.add(SERVER.onApproval(SERVER.context(player).get(), i -> events.add(i.status())));
+        ExternalApproval request = new ExternalApproval("build.1", player, "User", WORLD, "Title", "Details");
+        ExternalApproval.Handler handler = (reviewer, result, comment, done) -> {
+            assertEquals(op, reviewer);
+            assertEquals(ApprovalStatus.APPROVED, result);
+            assertEquals("yes", comment);
+            attempts.add(done);
+        };
+        assertThrows(ApiArgumentException.class, () -> SERVER.registerApproval(null, request, handler));
+        ExternalApproval.Ticket ticket = SERVER.registerExternal("demo", request, handler);
+        assertEquals("demo:build.1", external.get(0).operation());
+        assertThrows(ApiStateException.class, () -> SERVER.registerExternal("demo", request, handler));
+        Runnable decide = () -> SERVER.decideExternal(ticket.requestId(), op, "OP", ApprovalStatus.APPROVED, "yes", results::add);
+        decide.run();
+        decide.run();
+        assertEquals(Collections.singletonList(false), results);
+        assertEquals(1, attempts.size());
+        attempts.get(0).accept(false);
+        decide.run();
+        attempts.get(0).accept(true);
+        assertEquals(Collections.singletonList(ApprovalStatus.PENDING), events);
+        attempts.get(1).accept(true);
+        assertEquals(Arrays.asList(false, false, true), results);
+        ticket.close();
+        decide.run();
+        assertEquals(Arrays.asList(ApprovalStatus.PENDING, ApprovalStatus.APPROVED), events);
+        assertEquals(2, external.size());
+        assertEquals(2, attempts.size());
+    }
+
+    @Test void externalReviewCanBeWithdrawnOrResolvedByItsSourceAndNeverCrossesSessions() {
+        start();
+        ExternalApproval form = new ExternalApproval("test", player, "User", WORLD, "Title", "Details");
+        ExternalApproval.Handler handler = (reviewer, result, comment, done) -> fail("Unexpected application");
+        ExternalApproval.Ticket old = SERVER.registerExternal("a", form, handler);
+        old.close();
+        old.close();
+        assertEquals(ApprovalStatus.CANCELLED, external.get(1).status());
+        ExternalApproval.Ticket fresh = SERVER.registerExternal("a", form, handler);
+        assertNotEquals(old.requestId(), fresh.requestId());
+        assertFalse(old.resolve(player, "OP", ApprovalStatus.APPROVED, ""));
+        assertTrue(fresh.resolve(player, "OP", ApprovalStatus.RETURNED, "change"));
+        assertEquals(ApprovalStatus.RETURNED, external.get(3).status());
+        ExternalApproval.Ticket next = SERVER.registerExternal("b", form, handler);
+        start();
+        assertFalse(next.resolve(player, "OP", ApprovalStatus.REJECTED, ""));
+        assertThrows(ApiArgumentException.class, () -> new ExternalApproval("../bad", player, "User", WORLD, "Title", "Details"));
+        assertThrows(ApiArgumentException.class, () -> new ExternalApproval("ok", player, "User", WORLD, "", "Details"));
+    }
+
     private void expect(ChangeCause cause, String left, String entered) {
         assertEquals(1, events.size());
         PlayerAreaChange e = events.remove(0);
@@ -111,7 +174,8 @@ class ApiRuntimeTest implements Host {
         }
         assertFalse(ErrorCode.fromCode("AH-????").isPresent());
         assertTrue(AreasHintApi.supports(ApiFeature.ERROR_CODES));
-        assertEquals("1.6.0", AreasHintApi.version());
+        assertTrue(AreasHintApi.supports("EXTERNAL_APPROVALS"));
+        assertEquals("1.7.0", AreasHintApi.version());
         assertEquals(ErrorCode.PERMISSION_DENIED, EditPermission.DENIED.error());
         assertEquals(ErrorCode.APPROVAL_PENDING, EditResult.pending("a").error());
         assertEquals(ErrorCode.APPROVAL_REJECTED, new ApprovalInfo("a", player, ApprovalStatus.REJECTED, "edit").error());

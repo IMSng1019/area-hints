@@ -26,6 +26,8 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
     private final Set<UUID> respawns = new HashSet<>();
     private final Listeners<AreaChange> events = new Listeners<>();
     private final Listeners<ApprovalInfo> approvals = new Listeners<>();
+    private final Map<String, ExternalTicket> tickets = new HashMap<>();
+    private final Set<String> operations = new HashSet<>();
     private final Set<UUID> recovering = new HashSet<>();
     private final Deque<Runnable> queued = new ArrayDeque<>();
     private AreaChange.Origin origin = AreaChange.Origin.STORAGE;
@@ -84,6 +86,8 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
     public void stop() {
         active = false;
         approvals.clear();
+        tickets.clear();
+        operations.clear();
         recovering.clear();
         writesThisTick = 0;
         host = null;
@@ -403,6 +407,94 @@ public final class ApiRuntime implements ServerAreas, ClientAreas {
         if (actor.session != session) return null;
         Position position = host.position(actor.id);
         return position != null && position.player == actor.entity ? actor : null;
+    }
+
+    @Override public ExternalApproval.Ticket registerApproval(Object owner, ExternalApproval request, ExternalApproval.Handler handler) {
+        return registerExternal(areahint.integration.ApiOwner.id(owner), request, handler);
+    }
+
+    ExternalApproval.Ticket registerExternal(String namespace, ExternalApproval request, ExternalApproval.Handler handler) {
+        if (this != SERVER || !running()) throw new ApiStateException(ErrorCode.NO_SESSION, "No server session");
+        if (namespace == null || namespace.trim().isEmpty() || request == null || handler == null)
+            throw new ApiArgumentException(ErrorCode.INVALID_EXTERNAL_APPROVAL, "Missing mod container, form or handler");
+        if (!canWrite()) throw new ApiStateException(ErrorCode.CALLBACK_LIMIT, "Approval callback limit");
+        String operation = namespace + ":" + request.key();
+        if (!operations.add(operation)) throw new ApiStateException(ErrorCode.APPROVAL_ALREADY_REGISTERED, operation);
+        ExternalTicket ticket = new ExternalTicket(operation, request, handler);
+        tickets.put(ticket.id, ticket);
+        try {
+            ticket.publish(ApprovalStatus.PENDING, null, "", "");
+            return ticket;
+        } catch (RuntimeException | LinkageError error) {
+            tickets.remove(ticket.id);
+            operations.remove(operation);
+            throw error;
+        }
+    }
+
+    // 仅由各加载器的审批入口在验证 OP、请求号和修订号后调用。客户端不能指定来源或目标版本。
+    public void decideExternal(String id, UUID reviewer, String name, ApprovalStatus status, String comment,
+                               Consumer<Boolean> reply) {
+        ExternalTicket ticket = running() ? tickets.get(id) : null;
+        if (ticket == null || ticket.attempt != null || !decision(reviewer, name, status, comment)) {
+            reply.accept(false);
+            return;
+        }
+        Object token = new Object();
+        ticket.attempt = token;
+        Consumer<Boolean> done = success -> {
+            if (!running() || tickets.get(id) != ticket || ticket.attempt != token) return;
+            ticket.attempt = null;
+            reply.accept(Boolean.TRUE.equals(success) && ticket.resolve(reviewer, name, status, comment));
+        };
+        try {
+            ticket.handler.review(reviewer, status, comment, done);
+        } catch (RuntimeException | LinkageError failure) {
+            LOG.log(Level.WARNING, "联动审批回调失败 " + ticket.operation, failure);
+            done.accept(false);
+        }
+    }
+
+    private static boolean decision(UUID reviewer, String name, ApprovalStatus status, String comment) {
+        return reviewer != null && name != null && !name.trim().isEmpty() && name.length() <= 64
+                && comment != null && comment.length() <= 4000 && (status == ApprovalStatus.APPROVED
+                || status == ApprovalStatus.REJECTED || status == ApprovalStatus.RETURNED);
+    }
+
+    private final class ExternalTicket implements ExternalApproval.Ticket {
+        final String id = UUID.randomUUID().toString();
+        final String operation;
+        final ExternalApproval request;
+        final ExternalApproval.Handler handler;
+        Object attempt;
+
+        ExternalTicket(String operation, ExternalApproval request, ExternalApproval.Handler handler) {
+            this.operation = operation;
+            this.request = request;
+            this.handler = handler;
+        }
+
+        public String requestId() { return id; }
+
+        public boolean resolve(UUID reviewer, String name, ApprovalStatus status, String comment) {
+            if (attempt != null || !decision(reviewer, name, status, comment)) return false;
+            return finish(status, reviewer, name, comment);
+        }
+
+        public void close() { finish(ApprovalStatus.CANCELLED, null, "", ""); }
+
+        private boolean finish(ApprovalStatus status, UUID reviewer, String name, String comment) {
+            if (!running() || !tickets.remove(id, this)) return false;
+            operations.remove(operation);
+            publish(status, reviewer, name, comment);
+            return true;
+        }
+
+        private void publish(ApprovalStatus status, UUID reviewer, String name, String comment) {
+            ApprovalInfo info = new ApprovalInfo(id, request.applicant(), status, operation);
+            host.externalApproval(info, request, reviewer, name, comment);
+            approvalChanged(info);
+        }
     }
 
     public Optional<ApprovalInfo> approval(EditContext context, String id) {

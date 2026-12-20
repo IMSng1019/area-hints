@@ -103,6 +103,12 @@ public final class ClassicApiServer<P> implements Host {
         return ClassicCommands.preflight(areas,id,names.apply(player),operators.test(player),edit);
     }
 
+    @Override public void externalApproval(ApprovalInfo info, ExternalApproval request, UUID reviewer, String name, String comment) {
+        if (areas == null) throw new ApiStateException(ErrorCode.NOT_READY, "World not ready");
+        areas.documents.externalApproval(info, request, reviewer, name, comment);
+        if (reviewer != null) areas.reviewed(info.applicant(), info.requestId());
+    }
+
     @Override public Optional<ApprovalInfo> approval(UUID id, String requestId) {
         P player = players.get(id);
         if (areas == null || player == null) return Optional.empty();

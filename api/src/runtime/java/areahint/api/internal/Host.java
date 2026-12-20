@@ -11,6 +11,9 @@ public interface Host {
     default EditResult preflight(UUID actor, AreaEdit edit) { return EditResult.preview(permission(actor, edit)); }
     default EditPermission permission(UUID actor, AreaEdit edit) { return EditPermission.DENIED; }
     default Optional<ApprovalInfo> approval(UUID actor, String requestId) { return Optional.empty(); }
+    default void externalApproval(ApprovalInfo info, ExternalApproval request, UUID reviewer, String name, String comment) {
+        throw new UnsupportedOperationException("EXTERNAL_APPROVALS");
+    }
     default boolean cancel(UUID actor, String requestId) { return false; }
     default Optional<String> description(AreaView area) { return Optional.empty(); }
     default boolean fits(String publicJson) { return publicJson.length() <= 8_000_000; }

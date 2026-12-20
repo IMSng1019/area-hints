@@ -37,28 +37,31 @@ public final class ApprovalDetailScreen extends CommandUiScreen {
         contentX = (width - contentWidth) / 2;
         int columns = (contentWidth - 8) / 3;
         int actionsY = height - 52;
-        addRenderableWidget(Button.builder(Component.literal("<"), button -> {
-            if (!session.areas.isEmpty()) session.areaIndex = Math.floorMod(session.areaIndex - 1, session.areas.size());
-        }).bounds(contentX, 76, 20, BUTTON_HEIGHT).build());
-        addRenderableWidget(Button.builder(Component.literal(">"), button -> {
-            if (!session.areas.isEmpty()) session.areaIndex = (session.areaIndex + 1) % session.areas.size();
-        }).bounds(contentX + contentWidth - 20, 76, 20, BUTTON_HEIGHT).build());
-        boolean editing = ApprovalClientManager.isOperator() || session.editMode;
         boolean visualEditor = "vizedit".equals(session.request.operation);
-        previewButton = button(visualEditor ? "vizedit.ui.preview" : "approval.ui.preview", contentX, 100, editing ? columns : contentWidth,
-            () -> {
-                if (visualEditor) areahint.vizedit.VizEditClientManager.preview(session.request, this);
-                else ApprovalClientManager.preview(session.areaIndex);
-            });
-        // 回复只展示查看入口，打回后进入独立的修改页面才提供临时顶点编辑按钮。
-        if (editing && visualEditor) {
-            addButton = button("vizedit.ui.edit", contentX + columns + 4, 100, columns * 2 + 4,
-                () -> areahint.vizedit.VizEditClientManager.openApproval(session.request, this));
-        } else if (editing) {
-            addButton = button("approval.ui.addhint", contentX + columns + 4, 100, columns,
-                () -> ApprovalClientManager.editGeometry(true, session.areaIndex));
-            deleteButton = button("approval.ui.deletehint", contentX + (columns + 4) * 2, 100, columns,
-                () -> ApprovalClientManager.editGeometry(false, session.areaIndex));
+        previewButton = null;
+        if (session.request.externalTitle == null) {
+            addRenderableWidget(Button.builder(Component.literal("<"), button -> {
+                if (!session.areas.isEmpty()) session.areaIndex = Math.floorMod(session.areaIndex - 1, session.areas.size());
+            }).bounds(contentX, 76, 20, BUTTON_HEIGHT).build());
+            addRenderableWidget(Button.builder(Component.literal(">"), button -> {
+                if (!session.areas.isEmpty()) session.areaIndex = (session.areaIndex + 1) % session.areas.size();
+            }).bounds(contentX + contentWidth - 20, 76, 20, BUTTON_HEIGHT).build());
+            boolean editing = ApprovalClientManager.isOperator() || session.editMode;
+            previewButton = button(visualEditor ? "vizedit.ui.preview" : "approval.ui.preview", contentX, 100, editing ? columns : contentWidth,
+                () -> {
+                    if (visualEditor) areahint.vizedit.VizEditClientManager.preview(session.request, this);
+                    else ApprovalClientManager.preview(session.areaIndex);
+                });
+            // 回复只展示查看入口，打回后进入独立的修改页面才提供临时顶点编辑按钮。
+            if (editing && visualEditor) {
+                addButton = button("vizedit.ui.edit", contentX + columns + 4, 100, columns * 2 + 4,
+                    () -> areahint.vizedit.VizEditClientManager.openApproval(session.request, this));
+            } else if (editing) {
+                addButton = button("approval.ui.addhint", contentX + columns + 4, 100, columns,
+                    () -> ApprovalClientManager.editGeometry(true, session.areaIndex));
+                deleteButton = button("approval.ui.deletehint", contentX + (columns + 4) * 2, 100, columns,
+                    () -> ApprovalClientManager.editGeometry(false, session.areaIndex));
+            }
         }
         int halfWidth = (contentWidth - 4) / 2;
         button("approval.ui.history", contentX, 124, halfWidth, () -> {
@@ -78,7 +81,7 @@ public final class ApprovalDetailScreen extends CommandUiScreen {
             mutationButtons.add(button("approval.ui.approve", contentX, actionsY, columns, () -> ApprovalClientManager.decide("approved")));
             mutationButtons.add(button("approval.ui.reject", contentX + columns + 4, actionsY, columns, () -> ApprovalClientManager.decide("rejected")));
             mutationButtons.add(button("approval.ui.return", contentX + (columns + 4) * 2, actionsY, columns, () -> ApprovalClientManager.decide("returned")));
-        } else if ("returned".equals(session.request.status)) {
+        } else if (session.request.externalTitle == null && "returned".equals(session.request.status)) {
             if (session.editMode) {
                 mutationButtons.add(button("approval.ui.resubmit", contentX, actionsY, contentWidth, ApprovalClientManager::resubmit));
             } else {
@@ -103,6 +106,12 @@ public final class ApprovalDetailScreen extends CommandUiScreen {
     private Button button(String key, int x, int y, int width, Runnable action) {
         return addRenderableWidget(Button.builder(Component.literal(t(key)), ignored -> action.run())
             .bounds(x, y, width, BUTTON_HEIGHT).build());
+    }
+
+    // 联动处理器可跨多个游戏刻复核，暂停集成服务器会阻止审批完成。
+    @Override public boolean isPauseScreen() {
+        var session = ApprovalClientManager.getSession();
+        return (session == null || session.request.externalTitle == null) && super.isPauseScreen();
     }
 
     @Override
@@ -155,16 +164,26 @@ public final class ApprovalDetailScreen extends CommandUiScreen {
         line(context, reply ? "approval.ui.reviewer" : "approval.ui.applicant", 30,
             reply ? latestReview.reviewerName : request.applicantName);
         line(context, reply ? "approval.ui.review_type" : "approval.ui.type", 42,
-            ApprovalClientManager.operationName(request.operation));
+            ApprovalClientManager.operationName(request));
         // 重新申请后请求状态会变成待审批，回复仍展示上一轮实际结果，不能把打回意见标成待审批结果。
         line(context, "approval.ui.result", 54, ApprovalClientManager.statusName(reply ? latestReview.result : request.status));
         String state = ApprovalClientManager.isBusy() ? "approval.ui.busy" : session.stale ? "approval.ui.changed" : null;
         if (state == null && reply && "pending".equals(request.status)) state = "approval.ui.status.pending";
-        if (state == null) line(context, "approval.ui.dimension", 66, request.dimensionId);
+        if (state == null) line(context, "approval.ui.dimension", 66, request.dimensionId.isEmpty() ? "—" : request.dimensionId);
         else drawTrimmed(context, Component.literal(t(state)), contentX, 66, contentWidth, 0xFFAA55);
-        String areaLabel = session.areas.isEmpty() ? t("approval.ui.no_preview") : I18nManager.translate("approval.ui.area",
-            session.areas.get(Math.min(session.areaIndex, session.areas.size() - 1)).getName(), session.areaIndex + 1, session.areas.size());
-        drawTrimmed(context, Component.literal(areaLabel), contentX + 24, 82, contentWidth - 48, BRIGHT_YELLOW);
+        if (request.externalTitle != null) {
+            // 详情页展示前三行，完整摘要由申请内容页分页查看。
+            int y = 82;
+            for (FormattedCharSequence line : font.split(Component.literal(request.externalDetails), contentWidth)) {
+                if (y >= 118) break;
+                context.text(font, line, contentX, y, BRIGHT_YELLOW);
+                y += 12;
+            }
+        } else {
+            String areaLabel = session.areas.isEmpty() ? t("approval.ui.no_preview") : I18nManager.translate("approval.ui.area",
+                session.areas.get(Math.min(session.areaIndex, session.areas.size() - 1)).getName(), session.areaIndex + 1, session.areas.size());
+            drawTrimmed(context, Component.literal(areaLabel), contentX + 24, 82, contentWidth - 48, BRIGHT_YELLOW);
+        }
         if (ApprovalClientManager.isOperator()) {
             drawTrimmed(context, Component.literal(t("approval.ui.comment")), contentX, height - 92, contentWidth, 0xAAAAAA);
         } else if (latestReview != null) {

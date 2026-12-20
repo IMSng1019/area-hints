@@ -20,6 +20,7 @@ final class ClassicDocuments {
     private final Path world;
     private final Path requests;
     private final Path personalJournal;
+    private final Map<String,JsonObject> external = new LinkedHashMap<>();
 
     ClassicDocuments(Path world, boolean personal) {
         this.world = world;
@@ -318,8 +319,45 @@ final class ClassicDocuments {
         return target;
     }
 
+    // 待审项只属于当前服务器会话，正式回复沿用原有文件和可见性检查。
+    void externalApproval(ApprovalInfo info, areahint.api.v1.ExternalApproval form, UUID reviewer, String name, String comment) {
+        String id = info.requestId();
+        if (info.status() == ApprovalStatus.CANCELLED) {
+            external.remove(id);
+            return;
+        }
+        JsonObject request = new JsonObject();
+        request.addProperty("external", true);
+        request.addProperty("id", id);
+        request.addProperty("owner", info.applicant().toString());
+        request.addProperty("applicant", form.applicantName());
+        request.addProperty("dimension", form.dimension());
+        request.addProperty("operation", info.operation());
+        request.addProperty("subject", form.title());
+        request.addProperty("revision", reviewer == null ? 1 : 2);
+        request.addProperty("status", info.status().name().toLowerCase(Locale.ROOT));
+        request.addProperty("before", form.title());
+        request.addProperty("after", form.details());
+        request.add("history", new JsonArray());
+        external.put(id, request);
+        if (reviewer != null) {
+            JsonObject review = new JsonObject();
+            review.addProperty("author", name);
+            review.addProperty("result", ClassicArea.string(request, "status"));
+            review.addProperty("comment", comment);
+            review.addProperty("time", System.currentTimeMillis());
+            request.getAsJsonArray("history").add(review);
+            try {
+                write(requestFile(id), request);
+                external.remove(id);
+            } catch (IOException failure) {
+                java.util.logging.Logger.getLogger("areas-hint").log(java.util.logging.Level.WARNING, "联动审批回复保存失败 " + id, failure);
+            }
+        }
+    }
+
     JsonObject visible(String id, UUID player, boolean operator) throws IOException {
-        JsonElement saved = read(requestFile(id));
+        JsonElement saved = external.containsKey(id) ? ClassicAreas.copy(external.get(id)) : read(requestFile(id));
         if (!saved.isJsonObject()) throw new IOException("approval.error.missing");
         JsonObject request = saved.getAsJsonObject();
         if (!operator && !player.toString().equals(ClassicArea.string(request, "owner")))
@@ -339,6 +377,7 @@ final class ClassicDocuments {
     boolean cancel(UUID actor, String player, String id, ClassicAreas areas) throws IOException {
         // 即使是管理员也只能通过申请人接口撤销自己的未决申请。
         JsonObject request = visible(id,actor,false);
+        if (request.has("external")) return false;
         String status = ClassicArea.string(request,"status");
         if (!"pending".equals(status) && !"returned".equals(status)) return false;
         request.addProperty("status","cancelled");
@@ -357,6 +396,10 @@ final class ClassicDocuments {
 
     List<JsonObject> list(UUID player, boolean operator) throws IOException {
         List<JsonObject> result = new ArrayList<>();
+        for (JsonObject item : external.values()) {
+            if (operator || player.toString().equals(ClassicArea.string(item, "owner")))
+                result.add(ClassicAreas.copy(item).getAsJsonObject());
+        }
         if (Files.notExists(requests)) return result;
         try (DirectoryStream<Path> files = Files.newDirectoryStream(requests, "*.json")) {
             for (Path file : files) {
@@ -374,6 +417,17 @@ final class ClassicDocuments {
         if (comment.length()>4000) throw new IOException("approval.error.invalid");
         String status = ClassicArea.string(request, "status");
         areas.requireActiveReview(request);
+        if (request.has("external")) {
+            if (!operator || !"pending".equals(status)) throw new IOException("approval.error.denied");
+            ApprovalStatus result;
+            if ("approve".equals(action)) result = ApprovalStatus.APPROVED;
+            else if ("return".equals(action)) result = ApprovalStatus.RETURNED;
+            else if ("reject".equals(action)) result = ApprovalStatus.REJECTED;
+            else throw new IOException("approval.error.invalid");
+            areahint.api.internal.ApiRuntime.SERVER.decideExternal(id, player, author, result, comment,
+                    committed -> areas.reviewed(player, id));
+            return;
+        }
         String next;
         if ("resubmit".equals(action)) {
             if (!player.toString().equals(ClassicArea.string(request,"owner")) || !"returned".equals(status))

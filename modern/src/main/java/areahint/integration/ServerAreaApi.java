@@ -103,6 +103,10 @@ public final class ServerAreaApi implements Host {
         return ApiEdits.preflight(actor, edit);
     }
 
+    @Override public void externalApproval(ApprovalInfo info, ExternalApproval form, UUID reviewer, String name, String comment) {
+        areahint.approval.ApprovalManager.externalApproval(info, form, reviewer, name, comment);
+    }
+
     public Optional<ApprovalInfo> approval(UUID actor, String requestId) {
         return areahint.approval.ApprovalManager.lookup(actor, requestId);
     }

@@ -1,4 +1,4 @@
-# Areas Hint Java API v1.6.0
+# Areas Hint Java API v1.7.0
 
 联动模组通过 [`areahint.api.v1`](src/main/java/areahint/api/v1/) 访问域名。游戏服务端负责玩法判定和保存，客户端可读取本地玩家所在域名、边界与公开字段。
 
@@ -7,6 +7,7 @@
 | 目标 | 对应文档 |
 | --- | --- |
 | 第一次接入、编译 SDK、注册事件 | [引入依赖](#引入依赖)和[联动示例](#联动示例) |
+| 接入其他模组的审批流程 | [联动审批](#联动审批)和[可编译示例](examples/java/example/PublicationReview.java) |
 | 为长按主面板添加按钮 | [快捷操作](#注册客户端快捷操作)和[可运行示例](#体验示例模组) |
 | 按类型和方法查找用法 | [接口参考](REFERENCE.md)及[带中文 JavaDoc 的公开源码](src/main/java/areahint/api/v1/) |
 | 识别失败原因、记录日志、决定是否重试 | [统一错误码手册](ERRORS.md) |
@@ -17,13 +18,13 @@
 
 ## 引入依赖
 
-在 Areas Hint 仓库根目录运行 `.\gradlew.bat :1.20.4:areaHintsApiBundle`，在 `versions/1.20.4/build/api/` 生成 `area-hints-sdk-1.6.0.zip`。CI 的 `Area-Hints-Java-SDK` 产物也包含这个压缩包。解压后可找到公开接口 JAR、对应的 `-sources.jar`、接入文档和示例。仅需接口包时可继续使用 `:1.20.4:areaHintsApiJar`。
+在 Areas Hint 仓库根目录运行 `.\gradlew.bat :1.20.4:areaHintsApiBundle`，在 `versions/1.20.4/build/api/` 生成 `area-hints-sdk-1.7.0.zip`。CI 的 `Area-Hints-Java-SDK` 产物也包含这个压缩包。解压后可找到公开接口 JAR、对应的 `-sources.jar`、接入文档和示例。仅需接口包时可继续使用 `:1.20.4:areaHintsApiJar`。
 
 将 Java 8 接口包复制到联动项目的 `libs/`，在联动项目的 `build.gradle` 中添加以下编译依赖。
 
 ```groovy
 dependencies {
-    compileOnly files('libs/area-hints-api-1.6.0.jar')
+    compileOnly files('libs/area-hints-api-1.7.0.jar')
 }
 ```
 
@@ -80,7 +81,7 @@ Subscription showButton = AreasHintApi.client().registerQuickAction(owner, "show
 
 ### 体验示例模组
 
-1. 在 Fabric 1.20.4 客户端安装提供 API 1.6.0 的 Areas Hint 本体及其依赖，将 SDK 中 `examples/area-hints-example-fabric-1.20.4-1.6.0.jar` 放到同一实例的 `mods` 目录。接口包和源码包只供开发使用。
+1. 在 Fabric 1.20.4 客户端安装提供 API 1.7.0 的 Areas Hint 本体及其依赖，将 SDK 中 `examples/area-hints-example-fabric-1.20.4-1.7.0.jar` 放到同一实例的 `mods` 目录。接口包和源码包只供开发使用。
 2. 进入世界，在非录点状态长按绑定键，找到“示例 · 定位”。等待同步时按钮禁用，悬停可看说明。点击后面板保持打开，按钮显示本次定位结果。
 3. 使用 `/areahint api actions` 查看本机状态，示例标识为 `area_hints_example:locate`。在旧版本本体或未安装本体时，示例会跳过注册。
 
@@ -226,6 +227,17 @@ public final class AreaRecolor {
 | 维度域名名称和颜色 | `AreaEdit.dimensionName(snapshot,name)`、`AreaEdit.dimensionColor(snapshot,color)` |
 
 申请人可通过 `server.approval(actor,requestId)` 查询摘要，用 `server.cancel(actor,requestId)` 撤回仍可撤回的申请。用 `server.onApproval(actor,callback)` 监听在线期间状态变化。可能状态有 `PENDING`、`APPROVED`、`REJECTED`、`RETURNED`、`CONFLICT` 和 `CANCELLED`。审批记录与事件按申请人隔离，断线后重新查询最终状态。结构编辑沿用可视化编辑的几何、签名、审批及描述规则。
+
+## 联动审批
+
+API 1.7.0 增加 `EXTERNAL_APPROVALS`。其他模组可把公告发布、建筑方案等待审项送到域名审批面板。申请人只能查看自己的记录，管理员可看摘要、同意、打回或拒绝。申请的编辑和重提仍由来源模组处理。此入口不修改域名文件，也不受域名编辑的 `submit_approval` 开关控制。
+
+1. 先按[可选联动检查](COMPATIBILITY.md#同时兼容多个-api-版本)检测能力。只在检测成功时加载引用 `ExternalApproval` 的类。服务端启动并建立会话后，用加载器的模组容器注册每个待审版本。申请人可离线，姓名与 UUID 应来自服务端记录。
+2. 将 `registerApproval` 返回的 `Ticket` 与业务版本关联。回调收到审批人的 UUID、结果、意见和 `done`。复核权限、版本、占用和业务状态，持久化后在服务端主线程调用一次 `done.accept(true)`。保存了拒绝或打回也传 true。业务冲突、角色离线或保存失败时传 false，原申请可再次处理。跨刻复核期间不要阻塞线程。
+3. 来源模组自己完成审批时调用 `ticket.resolve(reviewerId, reviewerName, result, comment)`。撤回时调用 `ticket.close()`。不要同时用回调和 `resolve` 确认同一次操作。
+4. 来源模组负责持久化待审状态。重启或重新提交后重新注册，生成新的申请号。域名保存已完成的回复。申请人可用 `queryApproval` 查询摘要，用 `onApproval` 监听变化。
+
+[可编译的公告审批示例](examples/java/example/PublicationReview.java)展示了从业务版本到审批回调的完整注册流程。[接口参考](REFERENCE.md#联动审批)列出参数限制和异常。
 
 ## 扩展字段与工具
 

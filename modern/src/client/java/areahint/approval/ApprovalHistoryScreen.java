@@ -31,7 +31,10 @@ public final class ApprovalHistoryScreen extends CommandUiScreen {
         if (session == null) return;
         int textWidth = Math.min(520, width - 36);
         lines.clear();
-        if (showChanges) {
+        if (showChanges && session.request.externalTitle != null) {
+            append(ApprovalClientManager.operationName(session.request), textWidth);
+            append(session.request.externalDetails, textWidth);
+        } else if (showChanges) {
             var gson = new com.google.gson.GsonBuilder().setPrettyPrinting().create();
             // 完整展示提交前后内容，描述、维度配置及非几何字段也能在审批前核对。
             for (ApprovalRequest.Change change : session.request.changes) {

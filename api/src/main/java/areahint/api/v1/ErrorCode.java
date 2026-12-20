@@ -38,6 +38,8 @@ public enum ErrorCode {
     APPROVAL_CONFLICT("AH-5005", "审批时数据发生冲突", false),
     APPROVAL_UNAVAILABLE("AH-5006", "申请不存在或不可见", false),
     CANCEL_FAILED("AH-5007", "无法撤回申请", false),
+    INVALID_EXTERNAL_APPROVAL("AH-5008", "联动审批参数或模组容器无效", false),
+    APPROVAL_ALREADY_REGISTERED("AH-5009", "当前业务版本已在审批队列中", false),
     FIELD_TYPE_MISMATCH("AH-6001", "字段类型不匹配", false),
     FIELD_TOO_LARGE("AH-6002", "字段内容超过字节上限", false),
     INVALID_FIELD_VALUE("AH-6003", "字段值不合法", false),

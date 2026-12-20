@@ -197,6 +197,7 @@ public final class ApprovalClientManager {
     public static boolean isEnabled() { return enabled; }
     public static boolean canOpenPanel() { return enabled || !getVisibleRequests().isEmpty(); }
     public static boolean isSessionOperationEnabled() {
+        if (session != null && session.request.externalTitle != null) return operator && "pending".equals(session.request.status);
         return session != null && ("applyurbanarea".equals(session.request.operation)
             ? urbanApprovalEnabled : submitApprovalEnabled);
     }
@@ -585,6 +586,12 @@ public final class ApprovalClientManager {
         List<AreaData> result = new ArrayList<>();
         if (areas != null) for (AreaData area : areas) if (area != null) result.add(copyArea(area));
         return result;
+    }
+
+    static String operationName(ApprovalRequest request) {
+        if (request.externalTitle == null) return operationName(request.operation);
+        int end = request.operation.indexOf(':');
+        return "[" + (end < 0 ? request.operation : request.operation.substring(0, end)) + "] " + request.externalTitle;
     }
 
     public static String operationName(String operation) { return I18nManager.translate("approval.type." + operation); }

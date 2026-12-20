@@ -13,6 +13,16 @@ final class ClassicServerParityTest {
         String dimension = ClassicAreas.dimension(0);
         UUID owner = UUID.randomUUID();
         ClassicAreas areas = ClassicAreas.open(game.resolve("config").toFile(), "parity");
+        String external = UUID.randomUUID().toString();
+        areahint.api.v1.ExternalApproval form = new areahint.api.v1.ExternalApproval("job", owner, "Builder", dimension, "Title", "Details");
+        areas.documents.externalApproval(new areahint.api.v1.ApprovalInfo(external, owner, areahint.api.v1.ApprovalStatus.PENDING,
+                "example:job"), form, null, "", "");
+        check(areas.documents.list(owner, false).size() == 1 && areas.documents.list(UUID.randomUUID(), false).isEmpty(), "联动申请隔离");
+        check(!areas.documents.cancel(owner, "Builder", external, areas), "联动申请由来源撤回");
+        areas.documents.externalApproval(new areahint.api.v1.ApprovalInfo(external, owner, areahint.api.v1.ApprovalStatus.RETURNED,
+                "example:job"), form, UUID.randomUUID(), "OP", "revise");
+        JsonObject reply = areas.documents.visible(external, owner, false);
+        check(!areas.approvalEnabled(reply) && reply.getAsJsonArray("history").size() == 1, "联动回复只读");
         String json = "{\"name\":\"West Gate\",\"level\":1,\"type\":\"urban\",\"color\":\"ff00bb\","
                 + "\"vertices\":[{\"x\":0,\"z\":0},{\"x\":9,\"z\":0},{\"x\":0,\"z\":9}]}";
         String id = areas.submitAdd(dimension,json,owner,"Builder",false);

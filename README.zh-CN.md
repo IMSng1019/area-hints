@@ -987,6 +987,7 @@ LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名
 | `recordKey` | 绑定键键码 | 默认 `88`，对应 X 键；录点、描述查询和指令可视化入口共用此键 |
 | `titleSize` | 域名标题大小 | 可选 `extra_large` 到 `extra_small`，也支持 `custom:<倍率>` |
 | `subtitlesize` | 副字幕大小 | 默认 `auto`，也支持标题大小同一套预设和 `custom:<倍率>`；兼容读取旧字段 `subtitleSize` |
+| `titleProject` | 当前跳字工程 | 可选。编辑器应用后保存格式版本与三段时长，缺省时沿用原有动画 |
 | `boundVizEnabled` | 边界可视化开关 | 控制 `/areahint boundviz` 的持久状态 |
 | `xaeroMinimapOverlayEnabled` | Xaero 小地图覆盖层 | 默认 `true`，需安装匹配版本的小地图 |
 | `xaeroWorldMapOverlayEnabled` | Xaero 世界地图覆盖层 | 默认 `true`，需安装匹配版本的世界地图 |
@@ -996,6 +997,15 @@ LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名
 | `soundEvent` | 切换音效 | 默认 `none`（关闭），或可用的声音事件 ID |
 | `soundPitch` | 音高 | 默认 `1.0`，范围 `0.5–2.0` |
 | `soundLevel` | 音量 | 默认 `1.0`，范围 `0.0–1.0` |
+
+### 域名跳字编辑器
+
+长按绑定键（默认 **X**），选择 **设置 → 域名跳字编辑器**。编辑器读取本机已生效的设置。想先换字体、标题样式或声音，请在设置页改好并点“完成”，再进入编辑器。
+
+- 画布显示打开时的域名、颜色和副字幕。没有副字幕的地点只显示标题。点击右上角的“域名预览”可改看示例，点“全屏预览”按游戏实际尺寸查看。试播静音。
+- 点主字幕、副字幕两侧的 `−` / `+` 切换预设，或点中间数值输入 0.1 至 8 的倍率。副字幕支持“自动”。原来的 `/areahint titlesize` 和 `/areahint replacesubtitlesize` 仍可单独修改字号。
+- 点入场、停留、退场数值输入刻数。每刻 50 毫秒，默认依次为 10、60、6 刻。把停留改为 100 刻，第 110 刻开始向上淡出，第 116 刻结束。拖动时间轴定位，空格播放或暂停，左右键逐刻移动。
+- “应用”直接保存字号和时长，下次触发时使用。“取消”丢弃编辑器草稿。点“默认时长”再应用可恢复原动画并保留字号。示例和域名数据不会写入工程。
 
 ### 域名标题样式说明
 

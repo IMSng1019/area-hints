@@ -1,4 +1,4 @@
-"""不启动 Minecraft，检查两套源码的命令入口与渲染器切换。"""
+"""不启动 Minecraft，检查两套源码的命令入口、渲染器切换和提示音去重。"""
 
 import json
 from pathlib import Path
@@ -40,7 +40,6 @@ class CompatRegressions(unittest.TestCase):
     def test_renderer_switch_clears_previous_title(self):
         for source, minecraft in zip(SOURCE_TREES, ("MinecraftClient", "Minecraft")):
             with self.subTest(source=source), tempfile.TemporaryDirectory() as temp:
-                work = Path(temp)
                 sources = {
                     f"net/minecraft/client/{minecraft}.java": f"""
                 package net.minecraft.client;
@@ -120,19 +119,186 @@ class CompatRegressions(unittest.TestCase):
                 }}
                 """,
                 }
-                java_files = [source / "client/java/areahint/render/RenderManager.java"]
-                for filename, content in sources.items():
-                    path = work / filename
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_text(content, encoding="utf-8")
-                    java_files.append(path)
+                self.run_probe(Path(temp), sources, [source / "client/java/areahint/render/RenderManager.java"],
+                               "areahint.render.RendererProbe")
 
-                result = subprocess.run(["javac", "-encoding", "UTF-8", "-d", work, *java_files],
-                                        capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                result = subprocess.run(["java", "-cp", work, "areahint.render.RendererProbe"],
-                                        capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0, result.stderr)
+    def test_only_a_real_domain_change_plays_the_sound(self):
+        for source in SOURCE_TREES:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as temp:
+                modern = source == ROOT / "modern/src"
+                identifier = "net.minecraft.resources" if modern else "net.minecraft.util"
+                minecraft = "Minecraft" if modern else "MinecraftClient"
+                context = "GuiGraphicsExtractor" if modern else "DrawContext"
+                scaled = "GuiScaled" if modern else "Scaled"
+                # 保留三个真实后端、HUD 回调、播放时钟和声音追踪器，仅替换游戏入口、画笔和音频输出。
+                sources = {
+                    f"{identifier.replace('.', '/')}/Identifier.java": f"""
+                    package {identifier};
+                    public record Identifier(String value) {{}}
+                    """,
+                    "areahint/data/AreaData.java": """
+                    package areahint.data;
+                    public record AreaData(String name) { public String getName() { return name; } }
+                    """,
+                    "areahint/soundevent/SoundEventManager.java": """
+                    package areahint.soundevent;
+                    public class SoundEventManager {
+                        public static int count;
+                        public static void playConfiguredSound() { count++; }
+                    }
+                    """,
+                    "areahint/titleeditor/TitleProject.java": """
+                    package areahint.titleeditor;
+                    public record TitleProject(TitleTiming timing) {}
+                    """,
+                    "areahint/config/ClientConfig.java": """
+                    package areahint.config;
+                    import areahint.titleeditor.*;
+                    public class ClientConfig {
+                        public static String mode = "OpenGL";
+                        public static boolean isEnabled() { return true; }
+                        public static String getHintRender() { return mode; }
+                        public static String getTitleSize() { return "medium"; }
+                        public static String getSubtitleSize() { return "auto"; }
+                        public static ClientConfig titleFonts() { return new ClientConfig(); }
+                        public Object current() { return null; }
+                        public static TitleProject getTitleProject() {
+                            return new TitleProject(new TitleTiming(0, 5000, 300));
+                        }
+                    }
+                    """,
+                    "areahint/AreashintClient.java": """
+                    package areahint;
+                    public class AreashintClient {
+                        public static final AreashintClient LOGGER = new AreashintClient();
+                        public void info(String message, Object... args) {}
+                        public void warn(String message, Object... args) {}
+                    }
+                    """,
+                    f"net/minecraft/client/{minecraft}.java": f"""
+                    package net.minecraft.client;
+                    public class {minecraft} {{
+                        public Object player = new Object();
+                        public static {minecraft} getInstance() {{ return new {minecraft}(); }}
+                        public {minecraft} getWindow() {{ return this; }}
+                        public int get{scaled}Width() {{ return 640; }}
+                        public int get{scaled}Height() {{ return 360; }}
+                    }}
+                    """,
+                    f"net/minecraft/client/gui/{context}.java": f"""
+                    package net.minecraft.client.gui;
+                    public class {context} {{}}
+                    """,
+                    "net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents.java": """
+                    package net.fabricmc.fabric.api.client.event.lifecycle.v1;
+                    public class ClientTickEvents {
+                        public static final ClientTickEvents END_CLIENT_TICK = new ClientTickEvents();
+                        public void register(java.util.function.Consumer<Object> tick) {
+                            areahint.titleeditor.SoundProbe.ticks.add(() -> tick.accept(null));
+                        }
+                    }
+                    """,
+                    "areahint/render/TitlePreviewRenderer.java": """
+                    package areahint.render;
+                    class VulkanModCompat { static boolean isUsable() { return true; } }
+                    class TitlePreviewRenderer {
+                        static void drawFrame(Object... args) { areahint.titleeditor.SoundProbe.draws++; }
+                    }
+                    """,
+                    "areahint/titleeditor/SoundProbe.java": f"""
+                    package areahint.titleeditor;
+                    import {identifier}.Identifier;
+                    import areahint.config.ClientConfig;
+                    import areahint.data.AreaData;
+                    import areahint.render.RenderManager;
+                    import areahint.soundevent.*;
+                    import java.util.*;
+
+                    public class SoundProbe {{
+                        public static final List<Runnable> frames = new ArrayList<>(), ticks = new ArrayList<>();
+                        public static int draws;
+
+                        public static void main(String[] args) {{
+                            RenderManager hud = new RenderManager();
+                            Identifier world = new Identifier("minecraft:overworld");
+                            TitleTiming timing = ClientConfig.getTitleProject().timing();
+                            PreviewTransport preview = new PreviewTransport(timing);
+                            int expected = 0;
+                            for (String mode : List.of("CPU", "OpenGL", "Vulkan")) {{
+                                ClientConfig.mode = mode;
+                                hud.updateRenderMode();
+                                preview.seek(0, timing);
+                                preview.toggle(0, timing);
+                                for (int i = 0; i < 60; i++) {{
+                                    DomainSoundTracker.update(new AreaData("north"), world);
+                                    hud.showAreaTitle("shared", "#FFFFFF", "sub", null);
+                                    ticks.forEach(Runnable::run);
+                                    frames.forEach(Runnable::run);
+                                    if (draws != ++expected) throw new AssertionError("HUD " + mode);
+                                    if (i < 30) preview.advance(20 * i, timing);
+                                    else preview.seek((60 - i) * 50, timing);
+                                    if (!TitlePlayback.visible(timing.at(preview.position())))
+                                        throw new AssertionError("preview " + mode);
+                                    expect(1);
+                                }}
+                                hud.clearAreaTitle();
+                                frames.forEach(Runnable::run);
+                                if (draws != expected) throw new AssertionError("clear " + mode);
+                                expect(1);
+                            }}
+                            // 同一联合域名的另一真实区域仍应响一次，新维度和重连各计算一次。
+                            DomainSoundTracker.update(new AreaData("south"), world);
+                            hud.showAreaTitle("shared");
+                            DomainSoundTracker.update(new AreaData("south"), world);
+                            expect(2);
+                            Identifier nether = new Identifier("minecraft:the_nether");
+                            DomainSoundTracker.update(new AreaData("south"), nether);
+                            DomainSoundTracker.update(new AreaData("south"), nether);
+                            expect(3);
+                            DomainSoundTracker.reset();
+                            expect(3);
+                            DomainSoundTracker.update(new AreaData("south"), nether);
+                            expect(4);
+                        }}
+
+                        private static void expect(int count) {{
+                            if (SoundEventManager.count != count)
+                                throw new AssertionError("sounds " + SoundEventManager.count + " != " + count);
+                        }}
+                    }}
+                    """,
+                }
+                package = "areahint.render" if modern else "net.fabricmc.fabric.api.client.rendering.v1"
+                callback = "HudRegistration" if modern else "HudRenderCallback"
+                sources[f"{package.replace('.', '/')}/{callback}.java"] = f"""
+                    package {package};
+                    import net.minecraft.client.gui.{context};
+                    public class {callback} {{
+                        public static final {callback} EVENT = new {callback}();
+                        public static void register({"String id, " if modern else ""}java.util.function.BiConsumer<{context}, Float> frame) {{
+                            areahint.titleeditor.SoundProbe.frames.add(() -> frame.accept(new {context}(), 0f));
+                        }}
+                    }}
+                """
+                client = source / "client/java/areahint"
+                common = ROOT / "src/main/java/areahint/titleeditor"
+                java_files = [client / "soundevent/DomainSoundTracker.java", common / "TitlePlayback.java",
+                              common / "TitleTiming.java", common / "PreviewTransport.java"]
+                java_files.extend(client / f"render/{name}.java" for name in (
+                    "RenderManager", "TitleHudRenderer", "GLRender", "CPURender", "VulkanRender"))
+                self.run_probe(Path(temp), sources, java_files, "areahint.titleeditor.SoundProbe")
+
+    def run_probe(self, work, sources, java_files, main_class):
+        for filename, content in sources.items():
+            path = work / filename
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+            java_files.append(path)
+        result = subprocess.run(["javac", "-encoding", "UTF-8", "-d", work, *java_files],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = subprocess.run(["java", "-cp", work, main_class], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

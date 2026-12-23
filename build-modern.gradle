@@ -62,7 +62,7 @@ sourceSets.main.resources.srcDir(rootProject.file('src/main/resources'))
 sourceSets.client.resources.srcDir(rootProject.file('src/client/resources'))
 // 字体排版、准心射线和 ATP 城市联动在各版本共用实现。
 sourceSets.main.java.srcDir(tasks.register('prepareSharedJava', Sync) {
-    from(rootProject.file('src/main/java')) { include 'areahint/font/**', 'areahint/easyadd/CrosshairRay.java', 'areahint/urban/AtpCity*.java' }
+    from(rootProject.file('src/main/java')) { include 'areahint/font/**', 'areahint/titleeditor/**', 'areahint/easyadd/CrosshairRay.java', 'areahint/urban/AtpCity*.java' }
     into layout.buildDirectory.dir('generated/sharedJava')
 })
 

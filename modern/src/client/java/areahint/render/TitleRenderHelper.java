@@ -3,6 +3,7 @@ package areahint.render;
 import areahint.config.ClientConfig;
 import areahint.data.ConfigData;
 import areahint.font.TitleFont;
+import areahint.titleeditor.TitlePlayback;
 import areahint.util.GuiMatrixCompat;
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
@@ -45,9 +46,12 @@ public final class TitleRenderHelper {
      * 副字幕保持最小值，避免继续缩小到难以阅读。
      */
     public static float getSubtitleScale() {
-        String subtitleSize = ClientConfig.getSubtitleSize();
+        return getSubtitleScale(ClientConfig.getTitleSize(), ClientConfig.getSubtitleSize());
+    }
+
+    // 草稿按自己的主字号推导 auto，不读取正在播放的域名设置。
+    static float getSubtitleScale(String titleSize, String subtitleSize) {
         if ("auto".equals(subtitleSize)) {
-            String titleSize = ClientConfig.getTitleSize();
             Float customTitleScale = ConfigData.getCustomSizeScale(titleSize);
             if (customTitleScale != null) {
                 return Math.max(ConfigData.CUSTOM_SIZE_MIN, customTitleScale * 0.8f);
@@ -79,11 +83,7 @@ public final class TitleRenderHelper {
      * 玩家按需求输入的 /n 会转换成真正换行；同时兼容 \n，便于 JSON 手动编辑。
      */
     public static String normalizeSubtitleText(String subtitle) {
-        if (subtitle == null) {
-            return null;
-        }
-        String normalized = subtitle.replace("/n", "\n").replace("\\n", "\n").trim();
-        return normalized.isEmpty() ? null : normalized;
+        return TitlePlayback.normalizeSubtitle(subtitle);
     }
 
     /**
@@ -108,15 +108,21 @@ public final class TitleRenderHelper {
      */
     public static List<String> buildSubtitleLinesNormalized(String normalizedSubtitle, Font textRenderer,
                                                             int screenWidth, float subtitleScale) {
+        return buildSubtitleLinesNormalized(normalizedSubtitle, textRenderer, screenWidth, subtitleScale,
+                ClientConfig.titleFonts().current());
+    }
+
+    static List<String> buildSubtitleLinesNormalized(String normalizedSubtitle, Font textRenderer,
+                                                      int screenWidth, float subtitleScale, TitleFont font) {
         if (!hasNormalizedSubtitle(normalizedSubtitle)) {
             return List.of();
         }
-        List<String> cached = findCachedSubtitleLines(textRenderer, normalizedSubtitle, screenWidth, subtitleScale);
+        List<String> cached = findCachedSubtitleLines(textRenderer, normalizedSubtitle, screenWidth, subtitleScale, font);
         if (cached != null) {
             return cached;
         }
-        List<String> lines = wrapSubtitleLines(normalizedSubtitle, textRenderer, screenWidth, subtitleScale);
-        storeCachedSubtitleLines(textRenderer, normalizedSubtitle, screenWidth, subtitleScale, lines);
+        List<String> lines = wrapSubtitleLines(normalizedSubtitle, textRenderer, screenWidth, subtitleScale, font);
+        storeCachedSubtitleLines(textRenderer, normalizedSubtitle, screenWidth, subtitleScale, lines, font);
         return lines;
     }
 
@@ -124,7 +130,7 @@ public final class TitleRenderHelper {
      * 真正的分行计算，分行规则与原实现逐字保持一致。
      */
     private static List<String> wrapSubtitleLines(String normalized, Font textRenderer,
-                                                   int screenWidth, float subtitleScale) {
+                                                   int screenWidth, float subtitleScale, TitleFont custom) {
         if (normalized.contains("\n")) {
             List<String> lines = new ArrayList<>();
             for (String line : normalized.split("\\R", -1)) {
@@ -138,7 +144,6 @@ public final class TitleRenderHelper {
 
         List<String> lines = new ArrayList<>();
         int maxUnscaledWidth = Math.max(80, (int) (screenWidth * 0.70f / Math.max(subtitleScale, 0.1f)));
-        TitleFont custom = ClientConfig.titleFonts().current();
         if (custom != null) return List.copyOf(custom.wrap(normalized, maxUnscaledWidth, textRenderer::width));
         StringBuilder currentLine = new StringBuilder();
 
@@ -168,12 +173,12 @@ public final class TitleRenderHelper {
      * 读取分行缓存，命中后把条目移到队首（最近使用）。
      */
     private static List<String> findCachedSubtitleLines(Font textRenderer, String normalizedText,
-                                                        int screenWidth, float subtitleScale) {
+                                                        int screenWidth, float subtitleScale, TitleFont font) {
         synchronized (SUBTITLE_LINE_CACHE_LOCK) {
             Iterator<SubtitleLineCacheEntry> iterator = SUBTITLE_LINE_CACHE.iterator();
             while (iterator.hasNext()) {
                 SubtitleLineCacheEntry entry = iterator.next();
-                if (!entry.matches(textRenderer, normalizedText, screenWidth, subtitleScale)) {
+                if (!entry.matches(textRenderer, normalizedText, screenWidth, subtitleScale, font)) {
                     continue;
                 }
                 iterator.remove();
@@ -188,9 +193,8 @@ public final class TitleRenderHelper {
      * 写入分行缓存并淘汰最久未使用的条目，保证缓存容量有上限。
      */
     private static void storeCachedSubtitleLines(Font textRenderer, String normalizedText,
-                                                 int screenWidth, float subtitleScale, List<String> lines) {
+                                                 int screenWidth, float subtitleScale, List<String> lines, TitleFont font) {
         synchronized (SUBTITLE_LINE_CACHE_LOCK) {
-            TitleFont font = ClientConfig.titleFonts().current();
             SUBTITLE_LINE_CACHE.addFirst(new SubtitleLineCacheEntry(
                 new WeakReference<>(textRenderer), font == null ? null : new WeakReference<>(font),
                 normalizedText, screenWidth, subtitleScale, lines));
@@ -205,9 +209,8 @@ public final class TitleRenderHelper {
      */
     private record SubtitleLineCacheEntry(WeakReference<Font> textRenderer, WeakReference<TitleFont> custom, String text,
                                           int screenWidth, float subtitleScale, List<String> lines) {
-        private boolean matches(Font renderer, String candidateText, int candidateWidth, float candidateScale) {
+        private boolean matches(Font renderer, String candidateText, int candidateWidth, float candidateScale, TitleFont font) {
             // 已被回收的旧字体不能命中恢复默认后的分行缓存。
-            TitleFont font = ClientConfig.titleFonts().current();
             return renderer != null && textRenderer.get() == renderer && screenWidth == candidateWidth
                 && (font == null ? custom == null : custom != null && custom.get() == font)
                 && Float.compare(subtitleScale, candidateScale) == 0 && text.equals(candidateText);
@@ -234,6 +237,13 @@ public final class TitleRenderHelper {
      */
     public static void drawCenteredLine(GuiGraphicsExtractor drawContext, Font textRenderer,
                                         String line, String color, float alpha, float scale, int y, boolean drawBackground) {
+        drawCenteredLine(drawContext, textRenderer, line, color, alpha, scale, y, drawBackground,
+                ClientConfig.titleFonts().current(), System.currentTimeMillis(), false);
+    }
+
+    static void drawCenteredLine(GuiGraphicsExtractor drawContext, Font textRenderer, String line, String color,
+                                 float alpha, float scale, int y, boolean drawBackground,
+                                 TitleFont custom, long now, boolean preview) {
         if (line == null || line.isEmpty()) {
             return;
         }
@@ -243,7 +253,6 @@ public final class TitleRenderHelper {
         GuiMatrixCompat.scale(drawContext, scale, scale);
 
         Component text = Component.nullToEmpty(line);
-        TitleFont custom = ClientConfig.titleFonts().current();
         int textWidth = custom == null ? textRenderer.width(text) : Math.round(custom.width(line, textRenderer::width));
         int finalX = -textWidth / 2;
         int finalY = 0;
@@ -254,9 +263,9 @@ public final class TitleRenderHelper {
         }
 
         if (custom == null) {
-            drawTextWithColor(drawContext, textRenderer, text, line, finalX, finalY, color, alpha);
+            drawTextWithColor(drawContext, textRenderer, text, line, finalX, finalY, color, alpha, now);
         } else {
-            drawCustom(drawContext, textRenderer, custom, line, -textWidth / 2f, color, alpha, false);
+            drawCustom(drawContext, textRenderer, custom, line, -textWidth / 2f, color, alpha, preview, now);
         }
         GuiMatrixCompat.pop(drawContext);
     }
@@ -271,13 +280,12 @@ public final class TitleRenderHelper {
         GuiMatrixCompat.push(context);
         GuiMatrixCompat.translate(context, right - width * scale, y - 4.5f * scale);
         GuiMatrixCompat.scale(context, scale, scale);
-        drawCustom(context, renderer, custom, sample, 0, "#FFFFFF", 1, true);
+        drawCustom(context, renderer, custom, sample, 0, "#FFFFFF", 1, true, 0);
         GuiMatrixCompat.pop(context);
     }
 
     private static void drawCustom(GuiGraphicsExtractor context, Font renderer, TitleFont custom,
-                                   String line, float left, String color, float alpha, boolean preview) {
-        long now = System.currentTimeMillis();
+                                   String line, float left, String color, float alpha, boolean preview, long now) {
         boolean perChar = FlashColorHelper.isPerCharMode(color);
         int base = FlashColorHelper.isFlashMode(color) ? FlashColorHelper.getWholeColor(color, now) : parseHexColor(color);
         custom.walk(line, renderer::width, (glyph, missing, offset, rgb, index) -> {
@@ -292,8 +300,7 @@ public final class TitleRenderHelper {
     }
 
     private static void drawTextWithColor(GuiGraphicsExtractor drawContext, Font textRenderer, Component text,
-                                          String rawText, int x, int y, String color, float alpha) {
-        long now = System.currentTimeMillis();
+                                          String rawText, int x, int y, String color, float alpha, long now) {
         String safeColor = color != null ? color : "#FFFFFF";
 
         if (FlashColorHelper.isFlashMode(safeColor)) {

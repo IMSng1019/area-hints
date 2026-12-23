@@ -20,6 +20,7 @@ public final class ClassicMenuFlow {
         String keyName(int configKey);
         void previewSound(String id,float pitch);
         default boolean supportsFontDrop() { return false; }
+        default ClassicHud hud() { return null; }
     }
     public static final class Entry {
         public final String label, search;
@@ -42,6 +43,7 @@ public final class ClassicMenuFlow {
         public int offset, limit=128;
         Entry fontRow;
         areahint.font.TitleFont fontPreview;
+        ClassicTitleEditor titleEditor;
         public Consumer<String> submit;
         public IntConsumer key;
         private final Consumer<Page> builder;

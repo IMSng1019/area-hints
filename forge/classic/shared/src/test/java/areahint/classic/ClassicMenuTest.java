@@ -87,11 +87,14 @@ final class ClassicMenuTest {
         click(ui,"commandui.button.settings");
         click(ui,hideParentTitle);
         click(ui,"screen.areahint.config.frequency"); ui.page.submit.accept("12.5");
+        titleEditor(ui,initial);
         click(ui,"screen.areahint.config.done");
         ClassicClientSettings.load(game.toFile());
         check(ClassicClientSettings.get().getFrequency()==12.5);
         check(ClassicClientSettings.get().shouldHideParentTitleOnReturn());
+        check(ClassicClientSettings.get().getTitleProject().timing().holdMs()==5000);
         verifyDimensionNameSettings(game, ui);
+        check(ClassicClientSettings.get().getTitleProject()==null);
         check(!ClassicClientSettings.get().shouldHideParentTitleOnReturn());
         click(ui,"commandui.button.commands");
         ClassicMenuFlow.Page beforeDenial=ui.page;
@@ -133,6 +136,35 @@ final class ClassicMenuTest {
         check(ui.page.visible().stream().anyMatch(row->row.label.endsWith("/areahint editviz")));
         ui.start(null,java.util.Collections.singletonList("南城"));
         check(ui.page.visible().stream().noneMatch(row->"commandui.tcp.title".equals(row.label)));
+    }
+
+    private static void titleEditor(ClassicMenuFlow ui,double frequency) {
+        // 无图形环境按面板实际绘制的文字定位控件，确认应用不会提交外层草稿。
+        java.util.Map<String,int[]> buttons = new java.util.HashMap<>();
+        ClassicMenuLayout layout = new ClassicMenuLayout(ui,new ClassicMenuLayout.Paint() {
+            public void box(int l,int t,int r,int b,int c) {}
+            public void text(String v,int x,int y,int c) { buttons.put(v,new int[]{x,y}); }
+            public int width(String text) { return text.length()*2; }
+            public String trim(String text,int width) { return text; }
+        });
+        for (String action : new String[]{"cancel","apply"}) {
+            String prefix = "areahint.title_editor.";
+            click(ui,prefix+"title");
+            buttons.clear();
+            layout.draw(640,360,0,0);
+            check(layout.titleEditor()!=null && !layout.titleEditor().useLive());
+            int[] hold = buttons.get("60");
+            check(hold!=null && layout.click(hold[0],hold[1]));
+            for (char digit : "100".toCharArray()) check(layout.titleEditor().type(digit));
+            check(layout.titleEditor().draft().timing().holdMs()==5000);
+            check(ClassicClientSettings.get().getTitleProject()==null);
+            int[] target = buttons.get(prefix+action);
+            check(target!=null && layout.click(target[0],target[1]));
+            check(layout.titleEditor()==null);
+            check(ClassicClientSettings.get().getFrequency()==frequency);
+            check(!ClassicClientSettings.get().shouldHideParentTitleOnReturn());
+        }
+        check(ClassicClientSettings.get().getTitleProject().timing().holdMs()==5000);
     }
 
     private static void verifyDimensionNameSettings(Path game, ClassicMenuFlow ui) throws java.io.IOException {

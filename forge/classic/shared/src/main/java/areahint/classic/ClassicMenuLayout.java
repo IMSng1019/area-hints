@@ -1,5 +1,6 @@
 package areahint.classic;
 
+import areahint.titleeditor.TitleEditorPanel;
 import java.util.*;
 
 /** 菜单命中和滚动共用同一组可见行；长文本在各版本用实际字宽折行。 */
@@ -9,6 +10,9 @@ public final class ClassicMenuLayout {
         void text(String value,int x,int y,int color);
         int width(String text);
         String trim(String text,int width);
+        default int fontHeight() { return 9; }
+        default int framebufferWidth() { return 0; }
+        default int framebufferHeight() { return 0; }
     }
     private static final int STEP=22;
     private final ClassicMenuFlow ui;
@@ -24,9 +28,16 @@ public final class ClassicMenuLayout {
     public int fieldWidth(int width) { return width-fieldLeft(width)*2; }
     public boolean multiline() { return ui.page!=null && ui.page.multiline; }
     public boolean hasField() { return ui.page!=null && !multiline() && (ui.page.searchable || ui.page.submit!=null); }
+    public TitleEditorPanel titleEditor() {
+        return ui.page!=null && ui.page.titleEditor!=null ? ui.page.titleEditor.panel : null;
+    }
 
     public void draw(int width,int height,int mx,int my) {
         this.height=height;
+        if (titleEditor()!=null) {
+            ui.page.titleEditor.draw(paint,width,height,mx,my);
+            return;
+        }
         paint.box(0,0,width,height,0xa0182128);
         if (ui.page==null) { center(ui.status,width/2,height/2,0xffffd979); return; }
         ClassicMenuFlow.Page page=ui.page;
@@ -118,10 +129,17 @@ public final class ClassicMenuLayout {
     }
     private void center(String label,int x,int y,int color) { paint.text(label,x-paint.width(label)/2,y,color); }
     public void scroll(int amount) {
+        if (titleEditor()!=null) return;
         if (multiline()) { editor.scroll(amount); return; }
         if (ui.page!=null) ui.page.offset=Math.max(0,Math.min(Math.max(0,rows.size()-count),ui.page.offset+amount));
     }
-    public boolean click(int x,int y) {
+    public boolean click(int x,int y) { return click(x,y,0); }
+    public boolean click(int x,int y,int button) {
+        if (titleEditor()!=null) {
+            ui.page.titleEditor.press(x,y,button);
+            return true;
+        }
+        if (button!=0) return false;
         if (multiline()) {
             int mid=(right+left)/2;
             if (y>=height-23 && y<height-5) {

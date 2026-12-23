@@ -1,0 +1,118 @@
+package areahint.gui;
+
+import areahint.AreashintClient;
+import areahint.AreashintClient.TitleContent;
+import areahint.config.ClientConfig;
+import areahint.data.ConfigData;
+import areahint.font.TitleFont;
+import areahint.i18n.I18nManager;
+import areahint.render.TitlePreviewRenderer;
+import areahint.titleeditor.TitleEditorPanel;
+import areahint.titleeditor.TitleTiming;
+import areahint.util.GuiMatrixCompat;
+import areahint.util.ClientScreenCompat;
+import areahint.util.PlatformInputCompat;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+
+/** 只在打开时获取当前域名和生效配置，调整预览不会改动外层设置草稿。 */
+public final class TitleEditorScreen extends Screen {
+    private final Screen parent;
+    private final ConfigData settings;
+    private final TitleEditorPanel panel;
+    private final TitleContent live = AreashintClient.previewTitle();
+    private final TitleContent sample = new TitleContent(I18nManager.translate("areahint.title_editor.sample"),
+            "#FFFFFF", I18nManager.translate("areahint.title_editor.sample_subtitle"), "#FFE0A3");
+    private final TitleFont titleFont = ClientConfig.titleFonts().current();
+    private final boolean cpu = "CPU".equals(ClientConfig.getHintRender());
+
+    TitleEditorScreen(Screen parent, ConfigData settings) {
+        super(Component.literal(I18nManager.translate("areahint.title_editor.title")));
+        this.parent = parent;
+        this.settings = settings;
+        panel = new TitleEditorPanel(ClientConfig.copy(), titleFont == null ? "Minecraft" : titleFont.name(),
+                live != null, I18nManager::translate);
+    }
+
+    private static long now() { return System.nanoTime() / 1_000_000L; }
+
+    @Override
+    public void onClose() {
+        ClientScreenCompat.setScreen(minecraft, parent);
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        super.extractRenderState(context, mouseX, mouseY, delta);
+        panel.draw(new TitleEditorPanel.Canvas() {
+            @Override public void box(int l, int t, int r, int b, int color) {
+                context.fill(l, t, r, b, color);
+            }
+
+            @Override public void text(String s, int x, int y, int color) {
+                context.text(font, Component.literal(s), x, y, color);
+            }
+
+            @Override public int width(String s) { return font.width(s); }
+
+            @Override
+            public void preview(int x, int y, int w, int h, String titleSize, String subtitleSize,
+                                TitleTiming.Frame frame, long elapsedMs) {
+                TitleContent content = panel.useLive() ? live : sample;
+                context.enableScissor(x, y, x + w, y + h);
+                GuiMatrixCompat.push(context);
+                try {
+                    GuiMatrixCompat.translate(context, x, y);
+                    GuiMatrixCompat.scale(context, (float) w / width, (float) h / height);
+                    TitlePreviewRenderer.draw(context, width, height, content.text(), content.color(),
+                            content.subtitle(), content.subtitleColor(), titleSize, subtitleSize, cpu,
+                            frame, elapsedMs, titleFont);
+                } finally {
+                    GuiMatrixCompat.pop(context);
+                    context.disableScissor();
+                }
+            }
+        }, width, height, mouseX, mouseY, now());
+    }
+
+    private boolean press(double x, double y) {
+        TitleEditorPanel.Action action = panel.press((int) x, (int) y, 0, now());
+        if (action == TitleEditorPanel.Action.APPLY) {
+            if (!ClientConfig.applyTitle(panel.draft())) {
+                panel.failed();
+                return true;
+            }
+            // 更新外层同名项，避免稍后点击“完成”把刚应用的工程改回旧值。
+            panel.mergeInto(settings);
+        }
+        if (action != TitleEditorPanel.Action.NONE) onClose();
+        return true;
+    }
+
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+        return event.button() == InputConstants.MOUSE_BUTTON_LEFT && press(event.x(), event.y());
+    }
+
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        panel.drag((int) event.x());
+        return true;
+    }
+
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        panel.release();
+        return true;
+    }
+
+    @Override public boolean keyPressed(KeyEvent event) {
+        return panel.key(PlatformInputCompat.toStoredCode(event.key()), now()) || super.keyPressed(event);
+    }
+
+    @Override public boolean charTyped(CharacterEvent event) {
+        return panel.type(event.codepoint()) || super.charTyped(event);
+    }
+}

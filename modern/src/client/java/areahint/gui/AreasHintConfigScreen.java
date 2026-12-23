@@ -90,6 +90,8 @@ public class AreasHintConfigScreen extends Screen {
         this.frequencySlider = new FrequencySlider(0, 0, COMPACT_BUTTON_WIDTH, BUTTON_HEIGHT);
         this.frequencyInput = createFrequencyInput();
         this.list.addButton("screen.areahint.config.frequency", List.of(this.frequencySlider, this.frequencyInput));
+        this.list.addButton("screen.areahint.config.group.title", cycleButton(Component.literal(t("areahint.title_editor.title")),
+                button -> areahint.util.ClientScreenCompat.setScreen(this.minecraft, new TitleEditorScreen(this, draft))));
 
         this.list.addGroup("screen.areahint.config.group.singleplayer_dimension_names");
         ConfigData.DEFAULT_DIMENSION_NAMES.forEach((dimensionId, defaultName) -> {

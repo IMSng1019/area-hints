@@ -587,14 +587,34 @@ public class AreashintClient implements ClientModInitializer {
 			return;
 		}
 		lastTitleText = areaName;
+		TitleContent title = titleContent(area, areaName);
+		renderManager.showAreaTitle(title.text(), title.color(), title.subtitle(), title.subtitleColor());
+	}
+
+	// 内容快照只保留本次可见的文字和颜色，预览和 HUD 共用相同的副字幕归属规则。
+	public record TitleContent(String text, String color, String subtitle, String subtitleColor) {}
+
+	private static TitleContent titleContent(AreaData area, String areaName) {
 		if (areaName != null) {
-			renderManager.showAreaTitle(areaName, area.getColor(), getAreaSubtitle(area), getAreaSubtitleColor(area));
-		} else {
-			String id = currentDimension.toString();
-			String name = areahint.dimensional.ClientDimensionalNameManager.getDimensionalName(id);
-			String color = areahint.dimensional.ClientDimensionalNameManager.getDimensionalColor(id);
-			renderManager.showAreaTitle(name, color != null ? color : "#FFFFFF");
+			return new TitleContent(areaName, area.getColor(), getAreaSubtitle(area), getAreaSubtitleColor(area));
 		}
+		String id = currentDimension.toString();
+		String name = areahint.dimensional.ClientDimensionalNameManager.getDimensionalName(id);
+		String color = areahint.dimensional.ClientDimensionalNameManager.getDimensionalColor(id);
+		return new TitleContent(name, color != null ? color : "#FFFFFF", null, null);
+	}
+
+	// 进入编辑器时只查询一次现有索引，绝不进入到访、日志、可见性或声音处理流程。
+	public static TitleContent previewTitle() {
+		Minecraft client = Minecraft.getInstance();
+		var player = client.player;
+		if (player == null || client.level == null || currentDimension == null || !ClientConfig.isEnabled()
+				|| !currentDimension.equals(resolveDimensionIdentifier(client))
+				|| !areahint.world.ClientWorldFolderManager.isAreaDataReady(getDimensionFileName(currentDimension))) {
+			return null;
+		}
+		AreaData area = areaDetector.findAreaRaw(player.getX(), player.getY(), player.getZ());
+		return titleContent(area, areaDetector.formatAreaNameFromData(area));
 	}
 
 	/**

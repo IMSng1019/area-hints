@@ -130,6 +130,8 @@ public final class ClassicClientSettings {
 
     public static void save(ConfigData draft) throws IOException {
         JsonObject data = read();
+        // 恢复默认时 Gson 会略过空字段，先移除旧工程，再合并草稿中保留的原始工程或新工程。
+        data.remove("titleProject");
         for (Map.Entry<String,JsonElement> entry : GSON.toJsonTree(draft.copy()).getAsJsonObject().entrySet())
             data.add(entry.getKey(),entry.getValue());
         data.remove("subtitleSize");
@@ -193,11 +195,14 @@ public final class ClassicClientSettings {
     }
 
     public static float scale(boolean subtitle) {
-        String size = subtitle ? current.getSubtitleSize() : current.getTitleSize();
+        return scale(current.getTitleSize(), subtitle ? current.getSubtitleSize() : current.getTitleSize());
+    }
+
+    static float scale(String titleSize,String size) {
         if (!"auto".equals(size)) return ConfigData.getSizeScale(size);
-        Float custom = ConfigData.getCustomSizeScale(current.getTitleSize());
+        Float custom = ConfigData.getCustomSizeScale(titleSize);
         if (custom != null) return Math.max(ConfigData.CUSTOM_SIZE_MIN,custom*.8f);
-        float title = ConfigData.getSizeScale(current.getTitleSize());
+        float title = ConfigData.getSizeScale(titleSize);
         for (float preset : new float[]{3,2.5f,2,1.5f,1.2f,1,.8f}) if (preset < title) return preset;
         return .8f;
     }

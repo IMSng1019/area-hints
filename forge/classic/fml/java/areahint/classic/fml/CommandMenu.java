@@ -1,6 +1,7 @@
 package areahint.classic.fml;
 
 import areahint.classic.ClassicClientSettings;
+import areahint.classic.ClassicHud;
 import areahint.classic.ClassicMenuFlow;
 import areahint.classic.ClassicMenuLayout;
 import net.minecraft.client.gui.screen.Screen;
@@ -56,14 +57,28 @@ public final class CommandMenu extends NativeMenuScreen implements ClassicMenuFl
     }
     @Override public boolean mouseClicked(double x,double y,int btn) {
         if (ui.page!=null && ui.page.key!=null) { ui.page.key.accept(-100+btn); return true; }
-        if (btn==0 && layout.click((int)x,(int)y)) return true;
+        if (layout.click((int)x,(int)y,btn)) return true;
         return super.mouseClicked(x,y,btn);
+    }
+    @Override public boolean mouseDragged(double x,double y,int btn,double dx,double dy) {
+        if (layout.titleEditor()==null) return super.mouseDragged(x,y,btn,dx,dy);
+        layout.titleEditor().drag((int)x);
+        return true;
+    }
+    @Override public boolean mouseReleased(double x,double y,int btn) {
+        if (layout.titleEditor()==null) return super.mouseReleased(x,y,btn);
+        layout.titleEditor().release();
+        return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double amount) {
         layout.scroll(-(int)Math.signum(amount)*2); return true;
     }
     @Override public boolean keyPressed(int key,int scan,int mods) {
-        if (key==GLFW.GLFW_KEY_ESCAPE) { ui.back(); return true; }
+        if (key==GLFW.GLFW_KEY_ESCAPE) {
+            if (layout.titleEditor()==null || !layout.titleEditor().key(256,System.nanoTime()/1_000_000L)) ui.back();
+            return true;
+        }
+        if (layout.titleEditor()!=null) return layout.titleEditor().key(key,System.nanoTime()/1_000_000L);
         if (ui.page!=null && ui.page.key!=null) { ui.page.key.accept(key); return true; }
         if (layout.multiline()) return layout.editor.key(key,hasControlDown(),hasShiftDown(),
                 minecraft.keyboardListener::getClipboardString,minecraft.keyboardListener::setClipboardString);
@@ -75,10 +90,15 @@ public final class CommandMenu extends NativeMenuScreen implements ClassicMenuFl
         return super.keyPressed(key,scan,mods);
     }
     @Override public boolean charTyped(char c,int mods) {
+        if (layout.titleEditor()!=null) return layout.titleEditor().type(c);
         if (layout.multiline() && !hasControlDown() && c>=32 && c!=127) { layout.editor.insert(String.valueOf(c)); return true; }
         return super.charTyped(c,mods);
     }
     @Override public boolean isPauseScreen() { return false; }
+    @Override public ClassicHud hud() { return ClientPresentation.HUD; }
+    @Override public int fontHeight() { return minecraft.fontRenderer.FONT_HEIGHT; }
+    @Override public int framebufferWidth() { return ClientPlatform.window(minecraft).getFramebufferWidth(); }
+    @Override public int framebufferHeight() { return ClientPlatform.window(minecraft).getFramebufferHeight(); }
     @Override public boolean personal() { return ClientPresentation.local(); }
     public String translate(String key) { return ClientPresentation.label(key); }
     public boolean request(String body) {

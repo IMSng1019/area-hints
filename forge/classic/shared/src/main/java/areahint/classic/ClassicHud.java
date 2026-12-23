@@ -2,6 +2,10 @@ package areahint.classic;
 
 import areahint.render.AreaTitleVisibility;
 import areahint.font.TitleFont;
+import areahint.data.ConfigData;
+import areahint.titleeditor.TitlePlayback;
+import areahint.titleeditor.TitleProject;
+import areahint.titleeditor.TitleTiming;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,6 +33,7 @@ public final class ClassicHud {
     private List<Part> path = Collections.emptyList();
     private String title = "", subtitle = "", subtitleColor;
     private long started, sampled;
+    private TitleTiming timing;
     private List<String> lines = Collections.emptyList();
     private int wrapWidth = -1;
     private float wrapScale;
@@ -45,6 +50,7 @@ public final class ClassicHud {
         path = Collections.emptyList();
         index.clear();
         sampled = started = 0;
+        timing = null;
         wrapWidth = -1;
     }
 
@@ -112,12 +118,16 @@ public final class ClassicHud {
     }
 
     private void present(List<Part> next,String sub,String color,long now,boolean visible) {
-        String body = sub == null ? "" : sub.replace("/n","\n").replace("\\n","\n").trim();
+        String normalized = TitlePlayback.normalizeSubtitle(sub);
+        String body = normalized == null ? "" : normalized;
         // 即使不播放动画也更新当前域名文本，供调试信息和后续切换使用。
         if (!visible) {
             started = 0;
         } else if (started == 0 || !next.equals(path) || !body.equals(subtitle) || !Objects.equals(color,subtitleColor)) {
             started = now;
+            // 在真实触发时锁定三段时长，应用草稿不能让正在退场的跳字重新出现。
+            TitleProject project = ClassicClientSettings.get().getTitleProject();
+            timing = project == null ? null : project.timing();
             wrapWidth = -1;
         }
         path = next;
@@ -128,22 +138,36 @@ public final class ClassicHud {
         subtitleColor = color;
     }
 
+    // 单独缓存预览的折行结果，保留各级颜色，禁止试播修改检测、去重和音效状态。
+    ClassicHud snapshot() {
+        ClassicHud copy = new ClassicHud();
+        copy.path = path;
+        copy.title = title;
+        copy.subtitle = subtitle;
+        copy.subtitleColor = subtitleColor;
+        return copy;
+    }
+
     public void render(Painter painter,int width,int height,long now,boolean cpu) {
+        if (started == 0 || title.isEmpty()) return;
         long elapsed = (now-started)/1_000_000L;
-        if (started == 0 || title.isEmpty() || elapsed < 0 || elapsed >= 3800) return;
-        // 主版渐入 500ms，停留 3000ms，最后 300ms 向上淡出。
-        double fade = Math.max(0, (elapsed-3500)/300.0);
-        double cubic = fade*fade*fade;
-        double in = Math.max(0,1-elapsed/500.0);
-        int alpha = (int)(255*(1-in*in*in-cubic));
-        if (alpha < 4) return;
+        TitleTiming active = timing == null ? TitleTiming.DEFAULT : timing;
+        if (elapsed < 0 || elapsed >= active.totalMs()) return;
+        ConfigData config = ClassicClientSettings.get();
+        draw(painter,width,height,config.getTitleSize(),config.getSubtitleSize(),cpu,
+                active.at(elapsed),timing == null ? System.currentTimeMillis() : elapsed);
+    }
+
+    void draw(Painter painter,int width,int height,String titleSize,String subtitleSize,boolean cpu,
+              TitleTiming.Frame frame,long millis) {
+        if (!TitlePlayback.visible(frame)) return;
+        int alpha = (int)(255*frame.alpha);
         float x = width/2;
-        float y = height/4 - (float)(15*cubic);
-        float titleScale = ClassicClientSettings.scale(false);
-        long millis = System.currentTimeMillis();
+        float y = height/4 + frame.offsetY;
+        float titleScale = ConfigData.getSizeScale(titleSize);
         line(painter,path,x,y,titleScale,alpha,cpu,millis);
         if (subtitle.isEmpty()) return;
-        float scale = ClassicClientSettings.scale(true);
+        float scale = ClassicClientSettings.scale(titleSize,subtitleSize);
         Object metrics = ClassicClientSettings.titleFonts.current()==null ? painter : ClassicClientSettings.titleFonts.current();
         if (width!=wrapWidth || scale!=wrapScale || wrapFont!=metrics) {
             lines = wrap(painter,subtitle,width,scale);

@@ -4,6 +4,8 @@ import areahint.AreashintClient;
 import areahint.data.ConfigData;
 import areahint.file.FileManager;
 import areahint.font.TitleFontStore;
+import areahint.titleeditor.TitleProject;
+import areahint.titleeditor.TitleDraft;
 import areahint.render.VulkanModCompat;
 
 import java.io.IOException;
@@ -89,6 +91,19 @@ public class ClientConfig {
      */
     public static ConfigData copy() {
         return config.copy();
+    }
+
+    public static TitleProject getTitleProject() {
+        return config.getTitleProject();
+    }
+
+    // 仅提交跳字编辑项，失败时继续使用原配置，避免重载世界索引或再次触发提示音。
+    public static boolean applyTitle(TitleDraft draft) {
+        ConfigData next = copy();
+        draft.mergeInto(next);
+        if (!loaded || !FileManager.writeConfigData(AreashintClient.getConfigFile(), next)) return false;
+        config = next;
+        return true;
     }
 
     /**

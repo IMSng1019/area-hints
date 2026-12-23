@@ -1,6 +1,8 @@
 package areahint.classic;
 
 import areahint.data.ConfigData;
+import areahint.titleeditor.TitleDraft;
+import areahint.titleeditor.TitleTiming;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -45,7 +47,63 @@ final class ClassicHudTest {
         if (ClassicClientSettings.scale(true)!=0.8f) throw new AssertionError("最小字号的自动副字幕");
         ClassicClientSettings.apply(new String[]{"titlesize","custom:2.2"});
         if (Math.abs(ClassicClientSettings.scale(true)-1.76f)>.001f) throw new AssertionError("自定义字号的自动副字幕");
+        titleEditor(editor);
         parentReturnTitles(vertices, root, child);
+    }
+
+    private static void titleEditor(ClassicEditor editor) throws IOException {
+        ConfigData original = ClassicClientSettings.get().copy();
+        try {
+            ClassicHud hud = new ClassicHud();
+            long now = 1_000_000_000L;
+            hud.update(editor,"Root","Wilderness","#ffffff",now);
+            TitleDraft draft = new TitleDraft(original);
+            draft.size(false,"medium");
+            draft.size(true,"small");
+            draft.timing(new TitleTiming(500,5000,300));
+            ConfigData applied = original.copy();
+            draft.mergeInto(applied);
+            ClassicClientSettings.save(applied);
+            Trace before = new Trace();
+            hud.render(before,480,240,now+4_000_000_000L,false);
+            if (!before.calls.isEmpty()) throw new AssertionError("应用改变了上一次触发的时长");
+
+            ClassicClientSettings.apply(new String[]{"titlesize","medium_large"});
+            ConfigData active = ClassicClientSettings.get();
+            TitleTiming timing = active.getTitleProject().timing();
+            if (timing.totalMs()!=5800) throw new AssertionError("旧指令覆盖工程时长");
+            now += 5_000_000_000L;
+            if (!hud.update(editor,"Child","Wilderness","#ffffff",now)) throw new AssertionError("新触发丢失");
+            ClassicHud preview = hud.snapshot();
+            for (int tick : new int[]{70,110,113,116,70}) {
+                Trace actual = new Trace(), expected = new Trace();
+                hud.render(actual,480,240,now+tick*50_000_000L,false);
+                preview.draw(expected,480,240,active.getTitleSize(),active.getSubtitleSize(),
+                        false,timing.at(tick*50L),tick*50L);
+                if (!actual.calls.equals(expected.calls) || actual.alpha!=expected.alpha)
+                    throw new AssertionError("第 "+tick+" 刻预览与实播不同");
+                if (tick==116) {
+                    if (!actual.calls.isEmpty()) throw new AssertionError("跳字退场后仍显示");
+                } else if (actual.calls.size()!=3 || !actual.calls.get(1).startsWith(tick==113 ? "North:80:" : "North:82:")
+                        || actual.alpha!=(tick==113 ? 223 : 255)) throw new AssertionError("跳字时长、位置或字号错误 "+actual.calls);
+            }
+            if (hud.started()!=now || hud.update(editor,"Child","Wilderness","#ffffff",now+7_000_000_000L))
+                throw new AssertionError("预览重复触发真实跳字或提示音");
+            hud.update(editor,null,"Wilderness","#ffffff",now+8_000_000_000L);
+            Trace dimension = new Trace();
+            hud.snapshot().draw(dimension,480,240,"small","auto",false,timing.at(1000),1000);
+            if (!dimension.calls.equals(Arrays.asList("Wilderness:60:ffffff"))) throw new AssertionError("维度预览补入了副字幕");
+            hud.fromPacket("Town","#ffffff","　/n　","#123456",now);
+            Trace blank = new Trace();
+            hud.render(blank,480,240,now+1_000_000_000L,true);
+            if (blank.boxes!=1 || blank.calls.size()!=1) throw new AssertionError("空白副字幕残留了背景或文字");
+            draft.resetTiming();
+            draft.mergeInto(applied);
+            ClassicClientSettings.save(applied);
+            if (ClassicClientSettings.get().getTitleProject()!=null) throw new AssertionError("重置后旧工程仍在");
+        } finally {
+            ClassicClientSettings.save(original);
+        }
     }
 
     private static void parentReturnTitles(String vertices, String root, String child) throws IOException {
@@ -129,10 +187,11 @@ final class ClassicHudTest {
 
     private static class Trace implements ClassicHud.Painter {
         final List<String> calls = new ArrayList<>();
-        int boxes;
+        int boxes, alpha;
         public int width(String text) { return text.length()*6; }
         public int fontHeight() { return 9; }
         public void text(String text,float x,float y,float scale,int color) {
+            alpha = color >>> 24;
             calls.add(text + ":" + (int)y + ":" + Integer.toHexString(color & 0xffffff));
         }
         public void box(float x,float y,float w,float h,int color) { boxes++; }

@@ -1,5 +1,6 @@
 package areahint.data;
 
+import areahint.titleeditor.TitleProject;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.annotations.SerializedName;
@@ -61,6 +62,22 @@ public class ConfigData {
     // 副字幕大小：auto 表示始终比域名标题小一级，也可以手动使用预设档位或 custom:倍率
     @SerializedName(value = "subtitlesize", alternate = {"subtitleSize"})
     private String subtitleSize;
+
+    // 未应用时此项缺省，读取或打开草稿不会启动新播放器。
+    private JsonElement titleProject;
+
+    public TitleProject getTitleProject() {
+        return TitleProject.read(titleProject);
+    }
+
+    public void setTitleProject(TitleProject project) {
+        titleProject = project == null ? null : project.toJson();
+    }
+
+    // 对外不暴露可变的 JSON 树，旧指令保存配置时也能原样保留未知版本的工程。
+    public String titleProjectJson() {
+        return titleProject == null || titleProject.isJsonNull() ? null : titleProject.toString();
+    }
 
     // 边界可视化开关：true为开启，false为关闭
     private boolean boundVizEnabled;
@@ -180,6 +197,7 @@ public class ConfigData {
         copy.setRecordKey(this.recordKey);
         copy.setTitleSize(normalizeSize(this.titleSize));
         copy.setSubtitleSize(normalizeSubtitleSize(this.subtitleSize));
+        copy.titleProject = titleProject;
         copy.setBoundVizEnabled(this.boundVizEnabled);
         copy.setXaeroMinimapOverlayEnabled(this.xaeroMinimapOverlayEnabled);
         copy.setXaeroWorldMapOverlayEnabled(this.xaeroWorldMapOverlayEnabled);

@@ -1,0 +1,136 @@
+package areahint.gui;
+
+import areahint.AreashintClient;
+import areahint.AreashintClient.TitleContent;
+import areahint.config.ClientConfig;
+import areahint.data.ConfigData;
+import areahint.font.TitleFont;
+import areahint.i18n.I18nManager;
+import areahint.render.TitlePreviewRenderer;
+import areahint.titleeditor.TitleEditorPanel;
+import areahint.titleeditor.TitleTiming;
+import areahint.util.GuiMatrixCompat;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.text.Text;
+
+/** 只在打开时获取当前域名和生效配置，调整预览不会改动外层设置草稿。 */
+public final class TitleEditorScreen extends Screen {
+    private final Screen parent;
+    private final ConfigData settings;
+    private final TitleEditorPanel panel;
+    private final TitleContent live = AreashintClient.previewTitle();
+    private final TitleContent sample = new TitleContent(I18nManager.translate("areahint.title_editor.sample"),
+            "#FFFFFF", I18nManager.translate("areahint.title_editor.sample_subtitle"), "#FFE0A3");
+    private final TitleFont titleFont = ClientConfig.titleFonts().current();
+    private final boolean cpu = "CPU".equals(ClientConfig.getHintRender());
+
+    TitleEditorScreen(Screen parent, ConfigData settings) {
+        super(Text.literal(I18nManager.translate("areahint.title_editor.title")));
+        this.parent = parent;
+        this.settings = settings;
+        panel = new TitleEditorPanel(ClientConfig.copy(), titleFont == null ? "Minecraft" : titleFont.name(),
+                live != null, I18nManager::translate);
+    }
+
+    private static long now() { return System.nanoTime() / 1_000_000L; }
+
+    @Override
+    public void close() {
+        client.setScreen(parent);
+    }
+
+    @Override
+    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        super.render(context, mouseX, mouseY, delta);
+        panel.draw(new TitleEditorPanel.Canvas() {
+            @Override public void box(int l, int t, int r, int b, int color) {
+                context.fill(l, t, r, b, color);
+            }
+
+            @Override public void text(String s, int x, int y, int color) {
+                context.drawTextWithShadow(textRenderer, Text.literal(s), x, y, color);
+            }
+
+            @Override public int width(String s) { return textRenderer.getWidth(s); }
+
+            @Override
+            public void preview(int x, int y, int w, int h, String titleSize, String subtitleSize,
+                                TitleTiming.Frame frame, long elapsedMs) {
+                TitleContent content = panel.useLive() ? live : sample;
+                context.enableScissor(x, y, x + w, y + h);
+                GuiMatrixCompat.push(context);
+                try {
+                    GuiMatrixCompat.translate(context, x, y);
+                    GuiMatrixCompat.scale(context, (float) w / width, (float) h / height);
+                    TitlePreviewRenderer.draw(context, width, height, content.text(), content.color(),
+                            content.subtitle(), content.subtitleColor(), titleSize, subtitleSize, cpu,
+                            frame, elapsedMs, titleFont);
+                } finally {
+                    GuiMatrixCompat.pop(context);
+                    context.disableScissor();
+                }
+            }
+        }, width, height, mouseX, mouseY, now());
+    }
+
+    private boolean press(double x, double y) {
+        TitleEditorPanel.Action action = panel.press((int) x, (int) y, 0, now());
+        if (action == TitleEditorPanel.Action.APPLY) {
+            if (!ClientConfig.applyTitle(panel.draft())) {
+                panel.failed();
+                return true;
+            }
+            // 更新外层同名项，避免稍后点击“完成”把刚应用的工程改回旧值。
+            panel.mergeInto(settings);
+        }
+        if (action != TitleEditorPanel.Action.NONE) close();
+        return true;
+    }
+
+    //? if >=1.21.9 {
+    /*@Override public boolean mouseClicked(net.minecraft.client.gui.Click event, boolean doubled) {
+        return event.button() == 0 && press(event.x(), event.y());
+    }
+
+    @Override public boolean mouseDragged(net.minecraft.client.gui.Click event, double dx, double dy) {
+        panel.drag((int) event.x());
+        return true;
+    }
+
+    @Override public boolean mouseReleased(net.minecraft.client.gui.Click event) {
+        panel.release();
+        return true;
+    }
+
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyInput event) {
+        return panel.key(event.key(), now()) || super.keyPressed(event);
+    }
+
+    @Override public boolean charTyped(net.minecraft.client.input.CharInput event) {
+        return panel.type(event.codepoint()) || super.charTyped(event);
+    }*/
+    //?} else {
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        return button == 0 && press(x, y);
+    }
+
+    @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        panel.drag((int) x);
+        return true;
+    }
+
+    @Override public boolean mouseReleased(double x, double y, int button) {
+        panel.release();
+        return true;
+    }
+
+    @Override public boolean keyPressed(int key, int scan, int modifiers) {
+        return panel.key(key, now()) || super.keyPressed(key, scan, modifiers);
+    }
+
+    @Override public boolean charTyped(char chr, int modifiers) {
+        return panel.type(chr) || super.charTyped(chr, modifiers);
+    }
+    //?}
+}

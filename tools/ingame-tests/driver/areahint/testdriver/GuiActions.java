@@ -168,6 +168,10 @@ public final class GuiActions {
             }
             result.addProperty("screenClass", screen.getClass().getName());
             result.addProperty("title", label(property(screen, new String[]{"getTitle", "method_25440", "m_96636_", "func_231171_q_"}, "title")));
+            if (screen.getClass().getName().equals("areahint.gui.TitleEditorScreen")) {
+                titleEditor();
+                return;
+            }
             if (screen.getClass().getName().equals("areahint.classic.LegacyMenuScreen")
                     || screen.getClass().getName().equals("areahint.classic.fml.CommandMenu")) {
                 Object flow = field(screen, "ui");
@@ -423,6 +427,27 @@ public final class GuiActions {
                     viewport,true,true,false,true);
         }
 
+        // 跳字面板按帧生成命中区域，测试只读取草稿和布局，所有操作交给屏幕的输入回调。
+        void titleEditor() throws ReflectiveOperationException {
+            Object panel = Reflect.field(screen, "panel");
+            Object transport = Reflect.field(panel, "transport");
+            Object draft = Reflect.field(panel, "draft");
+            Object timing = Reflect.get(draft, "timing");
+            result.addProperty("positionMs", (Number)Reflect.get(transport, "position"));
+            result.addProperty("playing", (Boolean)Reflect.get(transport, "playing"));
+            result.addProperty("titleSize", (String)Reflect.get(draft, "titleSize"));
+            result.addProperty("subtitleSize", (String)Reflect.get(draft, "subtitleSize"));
+            for (String phase : new String[]{"enterMs", "holdMs", "exitMs"})
+                result.addProperty(phase, (Number)Reflect.get(timing, phase));
+            for (Object hit : (List<?>)Reflect.field(panel, "hits")) {
+                String id = (String)Reflect.field(hit, "id");
+                Rect box = new Rect(integer(Reflect.field(hit, "x"), "x"), integer(Reflect.field(hit, "y"), "y"),
+                        integer(Reflect.field(hit, "w"), "w"), integer(Reflect.field(hit, "h"), "h"));
+                JsonObject item = describe("editor/" + id, "button", hit, "", box, viewport, true, true, false, true);
+                item.addProperty("editorId", id);
+            }
+        }
+
         void classicRows() throws ReflectiveOperationException {
             Object search = Reflect.field(screen,"search");
             String parent = (String)Reflect.field(screen,"parent");
@@ -468,6 +493,17 @@ public final class GuiActions {
         if (screen==null) throw new IllegalStateException("当前没有打开的游戏界面");
         boolean classic=legacy(screen);
         switch(action) {
+            case "drag-title-head":
+                if (!screen.getClass().getName().equals("areahint.gui.TitleEditorScreen"))
+                    throw new IllegalStateException("不在跳字编辑器");
+                double start = request.get("start").getAsDouble(), end = request.get("end").getAsDouble();
+                double row = request.get("y").getAsDouble();
+                if (!mouse(screen,start,row,true,false)) return false;
+                try {
+                    return dragTitleHead(screen,end,row,end-start);
+                } finally {
+                    mouse(screen,end,row,false,false);
+                }
             case "drop-title-font":
                 // 只向配置面板的公开拖放回调投递本轮测试字体，兼容各代混淆名称。
                 if (!screen.getClass().getSimpleName().equals("AreasHintConfigScreen")) throw new IllegalStateException("不在配置面板");
@@ -730,6 +766,24 @@ public final class GuiActions {
             }
             throw records;
         }
+    }
+
+    private static boolean dragTitleHead(Object screen,double x,double y,double dx) throws Exception {
+        // 按事件签名识别本屏幕唯一的拖动覆盖方法，兼容旧坐标参数和 1.21.9 起的鼠标事件记录。
+        for (Method method : screen.getClass().getDeclaredMethods()) {
+            if (method.getReturnType()!=boolean.class || !java.lang.reflect.Modifier.isPublic(method.getModifiers())) continue;
+            Class<?>[] args = method.getParameterTypes();
+            if (Arrays.equals(args,new Class<?>[]{double.class,double.class,int.class,double.class,double.class}))
+                return (Boolean)method.invoke(screen,x,y,0,dx,0.0);
+            if (args.length!=3 || args[0].isPrimitive() || args[1]!=double.class || args[2]!=double.class) continue;
+            for (Constructor<?> factory : args[0].getConstructors()) {
+                Class<?>[] fields = factory.getParameterTypes();
+                if (fields.length!=3 || fields[0]!=double.class || fields[1]!=double.class) continue;
+                Object button = fields[2].getConstructor(int.class,int.class).newInstance(keyCode(false,"MOUSE_BUTTON_LEFT",0,0),0);
+                return (Boolean)method.invoke(screen,factory.newInstance(x,y,button),dx,0.0);
+            }
+        }
+        throw new NoSuchMethodException("跳字编辑器缺少鼠标拖动事件");
     }
 
     private static void scroll(Object screen,double x,double y,double amount) throws Exception {

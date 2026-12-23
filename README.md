@@ -697,6 +697,7 @@ The client configuration is stored at `areas-hint/config.json` in the game direc
 | `recordKey` | Shared action key; `88` is X |
 | `titleSize` | Presets from `extra_large` to `extra_small`, or `custom:<scale>` |
 | `subtitlesize` | `auto`, a size preset, or `custom:<scale>`; the older `subtitleSize` spelling is also accepted when reading |
+| `titleProject` | Optional local project with a format version and three phase durations. Omit it to use the original animation. |
 | `boundVizEnabled` | Persistent boundary visualization setting |
 | `xaeroMinimapOverlayEnabled` | Enable the overlay when a matching Xaero minimap is installed |
 | `xaeroWorldMapOverlayEnabled` | Enable the overlay when a matching Xaero world map is installed |
@@ -706,6 +707,15 @@ The client configuration is stored at `areas-hint/config.json` in the game direc
 | `soundEvent` | An available sound event ID, or `none` to disable sounds |
 | `soundPitch` | Pitch from `0.5` to `2.0`; default `1.0` |
 | `soundLevel` | Volume from `0.0` to `1.0`; default `1.0` |
+
+### Area Title Editor
+
+Hold the action key (**X** by default) and open **Settings → Area Title Editor**. The editor reads your active settings. To change your font, title style or sound first, save those changes in Settings before opening the editor.
+
+- The preview uses the current location's title, colors and subtitle. Areas without a subtitle show just the title. Switch to sample text using **Area preview** or use **Full-screen preview** to see the actual HUD scale. Previews are silent.
+- Use the size buttons to cycle through presets or click a value to enter a scale from 0.1 to 8. Subtitles also support automatic sizing. The `titlesize` and `replacesubtitlesize` commands still change sizes independently.
+- Enter durations in ticks. Each tick lasts 50 ms. Fade in, hold and fade out default to 10, 60 and 6 ticks. Set the hold to 100 ticks and the title starts moving up at tick 110 and disappears at tick 116. Drag to seek, press Space to play or pause, and use the arrow keys to move one tick at a time.
+- **Apply** saves the sizes and timing immediately for the next title. **Cancel** discards the editor draft. Choose **Default timing** and apply to restore the original animation while keeping the sizes. The project stores no area data or sample text.
 
 ### Title styles and rendering
 

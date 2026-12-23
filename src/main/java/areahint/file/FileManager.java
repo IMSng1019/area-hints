@@ -420,6 +420,7 @@ public class FileManager {
      */
     public static boolean writeConfigData(Path path, ConfigData config) {
         try {
+            String project = config.titleProjectJson();
             // 添加注释
             String jsonWithComments = "{\n" +
                     "  // Frequency: 检测频率，每秒检测的最大次数（必须为正数，可使用小数）\n" +
@@ -444,6 +445,7 @@ public class FileManager {
                     "  // SubtitleSize: 副字幕大小\n" +
                     "  // 选项: \"auto\" (自动比域名标题小一级), \"extra_large\", \"large\", \"medium_large\", \"medium\", \"medium_small\", \"small\", \"extra_small\", 或 \"custom:1.25\"\n" +
                     "  \"subtitlesize\": \"" + config.getSubtitleSize() + "\",\n\n" +
+                    (project == null ? "" : "  // 当前跳字工程，三段时长以毫秒保存\n  \"titleProject\": " + project + ",\n\n") +
                     "  // BoundVizEnabled: 边界可视化开关\n" +
                     "  // true: 显示域名边界, false: 隐藏域名边界\n" +
                     "  \"boundVizEnabled\": " + config.isBoundVizEnabled() + ",\n\n" +
@@ -472,9 +474,20 @@ public class FileManager {
                     "  \"soundLevel\": " + ConfigData.formatSoundLevel(config.getSoundLevel()) + "\n" +
                     "}";
 
-            Files.write(path, jsonWithComments.getBytes(StandardCharsets.UTF_8));
+            // 工程和旧指令共用一次写入，先完整落盘再替换上一份可用配置。
+            Path temp = Files.createTempFile(path.toAbsolutePath().getParent(), "client-", ".tmp");
+            try {
+                Files.write(temp, jsonWithComments.getBytes(StandardCharsets.UTF_8));
+                try {
+                    Files.move(temp, path, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                    Files.move(temp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(temp);
+            }
             return true;
-        } catch (IOException e) {
+        } catch (IOException | SecurityException e) {
             Areashint.LOGGER.error("写入配置数据失败: " + e.getMessage());
             return false;
         }

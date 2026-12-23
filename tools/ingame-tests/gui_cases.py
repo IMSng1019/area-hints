@@ -672,6 +672,149 @@ def title_font(ctx):
         ui.evidence["checks"].extend(["拖入预览与取消", "保存 TTF", "显示中英混排标题和两行副字幕", "恢复默认字体"])
 
 
+def title_editor(ctx):
+    import time
+    from hud_cases import TITLE, SUBTITLE, _after_fade, _capture, _hold, _set_option, layout_errors as hud_errors
+
+    with session(ctx) as ui:
+        game = ui.game
+        original = game.config()
+        assert not original.get("titleProject"), "跳字编辑用例需要尚未启用工程的测试实例"
+        initial = (original.get("titleSize", "medium"), original.get("subtitlesize", "auto"))
+        timing = {"enterMs": 500, "holdMs": 5000, "exitMs": 300}
+
+        def open_editor():
+            ui.click(ui.label_button(ui.panel(), "commandui.button.settings"))
+            page = ui.screen("AreasHintConfigScreen")
+            key = "areahint.title_editor.title"
+            for _ in range(12):
+                if any(plain(w["text"]) == ui.labels[key] for w in _actionable(page, "button")):
+                    ui.click(ui.label_button(page, key))
+                    view = ui.wait_view(lambda v: _short(v) == "TitleEditorScreen" and _actionable(v),
+                                        "从设置打开跳字编辑器并绘制第一帧")
+                    ui.validate(view)
+                    return view
+                page = ui.page_next(page)
+            raise AssertionError("配置面板缺少跳字编辑器入口")
+
+        def control(name):
+            matches = [w for w in _actionable(ui.snapshot()) if w.get("editorId") == name]
+            assert len(matches) == 1, f"找不到唯一的跳字编辑器控件 {name}"
+            return matches[0]
+
+        def finish(name):
+            ui.click(control(name))
+            ui.screen("AreasHintConfigScreen")
+            ui.leave()
+
+        def check_draft(view, hold_ms, sizes):
+            assert (view["enterMs"], view["holdMs"], view["exitMs"]) == (500, hold_ms, 300)
+            assert (view["titleSize"], view["subtitleSize"]) == sizes
+
+        def edit():
+            for name, value in (("main", "1.75"), ("sub", "1.25"), ("hold", "100")):
+                ui.click(control(name))
+                ui.call("text", text=value)
+                ui.call("enter")
+            check_draft(ui.snapshot(), 5000, ("custom:1.75", "custom:1.25"))
+
+        try:
+            game.place(228.5, 16.5)
+            game.call("look", yaw=0.0, pitch=85.0)
+            game.add(rectangle("QaTitleEditor", 232, 12, 8, surfacename=TITLE, color="#55FFFF",
+                               subtitle="\n".join(SUBTITLE), subtitlecolor="#FF55FF"))
+            game.place(235.5, 16.5)
+            mode = game.config().get("hintRender", "OpenGL").lower()
+            _hold(game, mode, TITLE)
+            check_draft(open_editor(), 3000, initial)
+            edit()
+            ui.click(control("source"))
+            ui.capture("canvas-sample", ui.snapshot())
+            ui.click(control("expand"))
+            expanded = ui.wait_view(lambda v: any(w.get("editorId") == "collapse" for w in _actionable(v)),
+                                    "切换全屏示例预览")
+            ui.validate(expanded)
+            ui.capture("sample", expanded)
+            ui.click(control("collapse"))
+            ui.wait_view(lambda v: any(w.get("editorId") == "source" for w in _actionable(v)), "返回原画布")
+            ui.click(control("source"))
+            check_draft(ui.snapshot(), 5000, ("custom:1.75", "custom:1.25"))
+            ui.click(control("enter+"))
+            ui.click(control("exit-"))
+            adjusted = ui.snapshot()
+            assert (adjusted["enterMs"], adjusted["exitMs"]) == (550, 250)
+            ui.click(control("enter-"))
+            ui.click(control("exit+"))
+            ui.click(control("play"))
+            ui.wait_view(lambda v: v["playing"] and v["positionMs"] > 200, "试播时播放头前进")
+            ui.click(control("play"))
+            paused = ui.snapshot()
+            assert not paused["playing"]
+            ui.capture("pause", paused)
+            assert ui.snapshot()["positionMs"] == paused["positionMs"], "暂停后播放头继续前进"
+            track = control("track")
+            frames = []
+            for tick in (70, 110, 116):
+                x = track["x"] + round((track["width"] - 1) * tick / 116)
+                assert ui.call("drag-title-head", start=track["x"], end=x, y=track["clickY"])
+                view = ui.snapshot()
+                assert not view["playing"] and view["positionMs"] == tick * 50, f"无法定位第 {tick} 刻"
+                frames.append(ui.capture(f"tick-{tick}", view))
+            # 用结束后的两帧作背景，验证实际画布上当前域名的青色标题和两行粉色副字幕。
+            frames.append(ui.capture("ended", ui.snapshot()))
+            preview = ui.evidence["preview"] = ctx.call("hud", action="measure", frames=frames)
+            assert len(preview["title"]) == 1 and len(preview["subtitle"]) == 2, f"画布跳字不完整：{preview}"
+            for tick, shot in zip((70, 110, 116), frames):
+                ctx.record_player_state(f"title.tick-{tick}", shot)
+            finish("cancel")
+            assert game.config() == original, "试播或取消改写了个人配置"
+            cancelled = open_editor()
+            check_draft(cancelled, 3000, initial)
+            ctx.record_player_state("title.cancelled", ui.capture("cancelled", cancelled))
+            ui.evidence["checks"].append("主副字号、三段时长、试播暂停、拖动至第 70/110/116 刻、取消不写盘")
+            edit()
+            finish("apply")
+            assert game.config()["titleProject"]["timing"] == timing
+            reopened = open_editor()
+            check_draft(reopened, 5000, ("custom:1.75", "custom:1.25"))
+            ctx.record_player_state("title.applied", ui.capture("reopened", reopened))
+            finish("cancel")
+            # 旧指令修改公共字号后，使用和 HUD 基线相同的独立字形断言。
+            _set_option(game, "titlesize", "titleSize", "medium")
+            _set_option(game, "replacesubtitlesize", "subtitlesize", "small")
+            assert game.config()["titleProject"]["timing"] == timing
+            ui.evidence["checks"].append("应用并重开后仍有新字号和时长，原字号指令保留工程")
+            game.place(228.5, 16.5)
+            game.wait(lambda: (name := game.state().get("title")) and plain(name) != TITLE, "离开测试域名后出现维度标题")
+            game.call("look", yaw=0.0, pitch=85.0)
+            game.place(235.5, 16.5)
+            _hold(game, mode, TITLE)
+            stable = time.monotonic()
+            game.call("hud", action="clear-chat")
+            first = _capture(ctx, "editor-stable")
+            # 原动画总计仅 3.8 秒，延长后的两行副字幕应在 4 秒后仍完整可见。
+            game.wait(lambda: time.monotonic() - stable >= 4, "越过原跳字结束时刻")
+            second = _capture(ctx, "editor-extended")
+            faded = _after_fade(game, mode)
+            measurement = ctx.call("hud", action="measure", frames=[first, second, *faded])
+            viewport = ctx.call("hud", action="font")
+            viewport.update(guiWidth=ctx.viewport["width"], guiHeight=ctx.viewport["height"])
+            ui.evidence.update(measurement=measurement, viewport=viewport)
+            errors = hud_errors(viewport, measurement)
+            assert not errors, " / ".join(errors)
+            ctx.record_player_state("title.extended-hud", second + ".png")
+            ui.evidence["checks"].append("进入域名 4 秒后仍有主标题和两行副字幕，随后自然淡出")
+        finally:
+            ui.leave()
+            if game.config().get("titleProject"):
+                open_editor()
+                ui.click(control("reset"))
+                finish("apply")
+                assert not game.config().get("titleProject"), "恢复默认时长后仍在使用跳字工程"
+            _set_option(game, "titlesize", "titleSize", initial[0])
+            _set_option(game, "replacesubtitlesize", "subtitlesize", initial[1])
+
+
 def panel_navigation(ctx):
     with session(ctx) as ui:
         view = ui.menu() if ui.classic else ui.panel()
@@ -720,4 +863,7 @@ def scenarios(target):
     if not is_classic(target):
         cases.append(Scenario("gui.settings-draft", "设置草稿、取消及点击完成后写入配置", settings_draft, visual=True))
         cases.append(Scenario("gui.title-font", "拖入标题字体、预览、保存和恢复默认", title_font, visual=True))
+        cases.append(Scenario("gui.title-editor", "跳字试播、定位、取消、应用与真实域名延时淡出", title_editor, visual=True,
+                              player_states=("title.tick-70", "title.tick-110", "title.tick-116",
+                                             "title.cancelled", "title.applied", "title.extended-hud")))
     return cases

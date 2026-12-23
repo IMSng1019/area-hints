@@ -27,7 +27,7 @@ import java.io.IOException;
 
 /** 客户端按个人设置绘制服务端提供的提示，并在只读书本中展示域名描述。 */
 final class ClientPresentation {
-    private static final ClassicHud HUD=new ClassicHud();
+    static final ClassicHud HUD=new ClassicHud();
     static final ClassicLocalWorld LOCAL=new ClassicLocalWorld();
     static final areahint.classic.ClassicApiClient API = new areahint.classic.ClassicApiClient();
     static final areahint.classic.ClassicWorldCache CACHE=new areahint.classic.ClassicWorldCache();

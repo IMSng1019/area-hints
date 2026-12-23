@@ -20,7 +20,7 @@ final class LegacyPersonal {
         public String translate(String key) { return tr(key); }
         public void draw(String text,int x,int y,int color) { LegacyClientEvents.font().drawStringWithShadow(text,x,y,color); }
     };
-    private static final ClassicHud HUD = new ClassicHud();
+    static final ClassicHud HUD = new ClassicHud();
     static final ClassicLocalWorld LOCAL = new ClassicLocalWorld();
     static final ClassicWorldCache CACHE=new ClassicWorldCache();
     private static File game;

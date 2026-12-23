@@ -1,0 +1,415 @@
+package areahint.titleeditor;
+
+import areahint.data.ConfigData;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
+
+/** 各版本共用快捷编辑界面。宿主只负责原生文字、矩形、HUD 预览和输入事件转换。 */
+public final class TitleEditorPanel {
+    public interface Canvas {
+        void box(int l, int t, int r, int b, int argb);
+        void text(String s, int x, int y, int argb);
+        int width(String s);
+        void preview(int x, int y, int w, int h, String titleSize, String subtitleSize,
+                     TitleTiming.Frame frame, long elapsedMs);
+    }
+
+    public enum Action { NONE, APPLY, CANCEL }
+
+    private static final int WHITE = 0xfff3f7fc, MUTED = 0xffb6c6da, ACCENT = 0xff67e5c4;
+    private static final int[] PHASE_COLORS = { 0xff74baff, ACCENT, 0xffffb676 };
+    private static final String[] FIELDS = { "main", "sub", "enter", "hold", "exit" };
+    private static final String[] SIZES = { "auto", "extra_small", "small", "medium_small", "medium",
+            "medium_large", "large", "extra_large" };
+
+    private TitleDraft draft, beforeInput;
+    private final PreviewTransport transport;
+    private final Function<String, String> translate;
+    private final boolean hasLive;
+    private final String info, sound, levels;
+    private final List<Hit> hits = new ArrayList<>();
+    private Hit dragging;
+    private boolean live, expanded, failed;
+    private int mouseX, mouseY;
+    private int editing = -1;
+    private String input;
+    private boolean invalid;
+    private String tooltip;
+
+    public TitleEditorPanel(ConfigData active, String fontName, boolean live, Function<String, String> translate) {
+        this.translate = translate;
+        this.live = hasLive = live;
+        draft = new TitleDraft(active);
+        transport = new PreviewTransport(draft.timing());
+        info = t("font") + " " + fontName + "   " + t("style") + " "
+                + translate.apply("screen.areahint.config.value.style." + active.getTitleStyle());
+        sound = t("sound") + " " + (ConfigData.SOUND_EVENT_NONE.equals(active.getSoundEvent())
+                ? translate.apply("screen.areahint.config.value.off") : active.getSoundEvent());
+        levels = t("pitch") + " " + active.getSoundPitch() + "    " + t("volume") + " "
+                + Math.round(active.getSoundLevel() * 100) + "%";
+    }
+
+    private String t(String name) { return translate.apply("areahint.title_editor." + name); }
+    public TitleDraft draft() { return draft; }
+    public boolean useLive() { return live; }
+    public void failed() { failed = true; }
+    public void mergeInto(ConfigData target) { draft.mergeInto(target); }
+
+    public void draw(Canvas c, int width, int height, int mouseX, int mouseY, long nowMs) {
+        this.mouseX = mouseX;
+        this.mouseY = mouseY;
+        tooltip = null;
+        hits.clear();
+        transport.advance(nowMs, draft.timing());
+        int w = Math.min(width - 12, 780), h = Math.min(height - 10, 480);
+        int x = (width - w) / 2, y = (height - h) / 2, right = x + w, bottom = y + h;
+        int sidebar = Math.min(216, Math.max(134, w / 3));
+        int split = right - sidebar;
+        int top = y + 25, baseline = bottom - 75;
+        long ms = transport.position();
+        if (expanded) {
+            // 原尺寸下直接复用游戏的逻辑像素，控制栏不参与画布的排版、分行或定位。
+            c.box(0, 0, width, height, 0xff213346);
+            c.preview(0, 0, width, height, draft.titleSize(), draft.subtitleSize(), draft.timing().at(ms), ms);
+            c.box(x - 3, height - 49, right + 3, height, 0xe6141e2c);
+            controls(c, x, height - 45, w);
+            int back = Math.min(width - 12, c.width(t("collapse")) + 20);
+            button(c, "collapse", t("collapse"), width - back - 6, 5, back, 20);
+            showTooltip(c, width);
+            return;
+        }
+        c.box(0, 0, width, height, 0xe00b1019);
+        c.box(x, y, right, bottom, 0xff141e2c);
+        c.box(x, y, x + 3, y + 20, ACCENT);
+        int badge = Math.min(w / 3, Math.max(76, c.width(t(live ? "live" : "example")) + 18));
+        int expand = Math.min(w / 3, c.width(t("expand")) + 16);
+        String heading = draft.canEditTiming() ? t("title") : t("unreadable");
+        if (failed) heading = t("failed");
+        if (invalid) heading = t(editing < 2 ? "size_hint" : "time_hint");
+        label(c, heading, x + 9, y + 6, w - badge - expand - 20,
+                invalid || failed || !draft.canEditTiming() ? 0xffff897e : WHITE);
+        button(c, "expand", t("expand"), right - badge - expand - 4, y, expand, 20);
+        if (hasLive) {
+            button(c, "source", t(live ? "live" : "example") + " >", right - badge, y, badge, 20);
+        } else {
+            label(c, t("example"), right - badge + 6, y + 6, badge - 8, MUTED);
+        }
+
+        // 左侧使用与实际窗口相同的宽高比，先按游戏宽度换行，再整体缩放。
+        int room = split - x - 6, available = baseline - top - 39;
+        float scale = Math.min((room - 2f) / width, (available - 2f) / height);
+        int pw = Math.max(1, Math.round(width * scale)), ph = Math.max(1, Math.round(height * scale));
+        int px = x + (room - pw) / 2, py = top + (available - ph) / 2;
+        c.box(x, top, split - 6, top + available, 0xff0b111b);
+        c.box(px - 1, py - 1, px + pw + 1, py + ph + 1, 0xff486076);
+        c.box(px, py, px + pw, py + ph, 0xff213346);
+        c.preview(px, py, pw, ph, draft.titleSize(), draft.subtitleSize(), draft.timing().at(ms), ms);
+        label(c, info, x + 5, baseline - 35, room - 9, MUTED);
+        label(c, sound, x + 5, baseline - 23, room - 9, MUTED);
+        label(c, levels, x + 5, baseline - 11, room - 9, MUTED);
+        properties(c, split, top, sidebar, baseline - top);
+        controls(c, x, baseline + 4, w);
+        int actionW = Math.min(94, (w - 16) / 3);
+        if (draft.canEditTiming()) button(c, "reset", t("reset"), x, bottom - 20, actionW, 20);
+        else label(c, t("unreadable"), x + 4, bottom - 14, w - 2 * actionW - 15, MUTED);
+        button(c, "cancel", t("cancel"), right - 2 * actionW - 5, bottom - 20, actionW, 20);
+        button(c, "apply", t("apply"), right - actionW, bottom - 20, actionW, 20);
+        showTooltip(c, width);
+    }
+
+    private void showTooltip(Canvas c, int width) {
+        if (tooltip != null) {
+            String full = fit(c, tooltip, width - 10);
+            int tx = Math.max(4, Math.min(mouseX, width - c.width(full) - 5));
+            int ty = mouseY < 22 ? mouseY + 12 : mouseY - 17;
+            c.box(tx - 3, ty - 3, tx + c.width(full) + 3, ty + 12, 0xff060b14);
+            c.text(full, tx, ty, WHITE);
+        }
+    }
+
+    private void properties(Canvas c, int x, int y, int w, int h) {
+        c.box(x, y, x + w, y + h, 0xff1b2839);
+        int row = Math.min(36, (h - 8) / 5);
+        int fh = Math.min(22, row - 3);
+        int control = Math.min(118, w * 3 / 5);
+        int left = x + w - control - 4;
+        int step = Math.min(20, control / 5);
+        int first = y + (h - row * 5 - 6) / 2;
+        for (int i = 0; i < FIELDS.length; i++) {
+            String id = FIELDS[i];
+            int top = first + i * row + (row - fh) / 2 + (i < 2 ? 0 : 6);
+            if (i == 2) c.box(x + 5, top - 5, x + w - 5, top - 4, 0xff39495b);
+            if (i >= 2) c.box(x, top + 3, x + 2, top + fh - 3, PHASE_COLORS[i - 2]);
+            label(c, t(id), x + 5, top + (fh - 8) / 2, left - x - 7, MUTED);
+            if (i >= 2 && !draft.canEditTiming()) {
+                label(c, number(i), left + step, top + (fh - 8) / 2, control - step, MUTED);
+                continue;
+            }
+            button(c, id + "-", "-", left, top, step, fh);
+            String value = editing == i ? (input == null ? number(i) : input) + "|" : display(i);
+            if (mouseX >= left + step && mouseX < left + control - step && mouseY >= top && mouseY < top + fh) {
+                tooltip = t(i < 2 ? "size_hint" : "time_hint");
+            }
+            button(c, id, value, left + step + 1, top, control - 2 * step - 2, fh);
+            button(c, id + "+", "+", left + control - step, top, step, fh);
+        }
+    }
+
+    private void controls(Canvas c, int x, int y, int w) {
+        TitleTiming timing = draft.timing();
+        int bw = Math.min(70, (w - 140) / 2);
+        button(c, "play", t(transport.playing() ? "pause" : "play"), x, y, bw, 18);
+        button(c, "restart", t("restart"), x + bw + 3, y, bw, 18);
+        button(c, "back", "<", x + bw * 2 + 7, y, 17, 18);
+        button(c, "next", ">", x + bw * 2 + 25, y, 17, 18);
+        String clock = ticks(transport.position()) + " / " + ticks(timing.totalMs()) + " " + t("ticks");
+        int start = Math.max(x + bw * 2 + 45, x + w - c.width(clock) - 5);
+        label(c, clock, start, y + 5, x + w - start, WHITE);
+
+        Hit track = hit("track", x + 3, y + 21, w - 6, 19);
+        if (track.contains(mouseX, mouseY) && dragging == null) tooltip = t("timeline_hint");
+        int end = track.x + track.w - 1;
+        int a = track.pixel(timing.enterMs(), timing), b = track.pixel(timing.exitStartMs(), timing);
+        int line = y + 27;
+        c.box(track.x, line, end + 1, line + 7, 0xff374658);
+        if (a > track.x) c.box(track.x, line, a, line + 7, PHASE_COLORS[0]);
+        if (b > a) c.box(a, line, b, line + 7, PHASE_COLORS[1]);
+        if (end > b) c.box(b, line, end + 1, line + 7, PHASE_COLORS[2]);
+        long count = timing.totalMs() / TitleTiming.TICK_MS;
+        for (long tick = 0, stride = count / Math.max(1, w / 10) + 1; tick <= count; tick += stride) {
+            int mark = track.pixel(tick * TitleTiming.TICK_MS, timing);
+            c.box(mark, line - 3, mark + 1, line, 0xff63768e);
+        }
+        int head = track.pixel(transport.position(), timing);
+        c.box(head - 2, line - 5, head + 3, line - 2, WHITE);
+        c.box(head, line - 2, head + 1, line + 11, WHITE);
+    }
+
+    private void button(Canvas c, String id, String text, int x, int y, int w, int h) {
+        boolean hovered = hit(id, x, y, w, h).contains(mouseX, mouseY);
+        boolean primary = id.equals("apply");
+        boolean selected = editing >= 0 && id.equals(FIELDS[editing]);
+        int bg = primary ? (hovered ? 0xff358675 : 0xff216858) : hovered ? 0xff405776 : 0xff2a3b52;
+        c.box(x, y, x + w, y + h, selected ? 0xff0b1624 : bg);
+        if (selected || hovered) c.box(x, y + h - 1, x + w, y + h, selected && invalid ? 0xffff736b : ACCENT);
+        String shown = fit(c, text, w - 4);
+        if (hovered && !shown.equals(text)) tooltip = text;
+        c.text(shown, x + (w - c.width(shown)) / 2, y + (h - 8) / 2, WHITE);
+    }
+
+    private void label(Canvas c, String text, int x, int y, int w, int color) {
+        String shown = fit(c, text, w);
+        if (!shown.equals(text) && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + 10) tooltip = text;
+        c.text(shown, x, y, color);
+    }
+
+    private static String fit(Canvas c, String text, int width) {
+        if (c.width(text) <= width) return text;
+        int end = 0;
+        while (end < text.length()) {
+            int next = end + Character.charCount(text.codePointAt(end));
+            if (c.width(text.substring(0, next) + "..") > width) break;
+            end = next;
+        }
+        return text.substring(0, end) + "..";
+    }
+
+    private Hit hit(String id, int x, int y, int w, int h) {
+        Hit hit = new Hit(id, x, y, w, h);
+        hits.add(hit);
+        return hit;
+    }
+
+    // 绘制与点击共用一套区域，缩放窗口后下一帧刷新。
+    private static final class Hit {
+        final String id;
+        final int x, y, w, h;
+        Hit(String id, int x, int y, int w, int h) {
+            this.id = id;
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+        }
+        boolean contains(int mx, int my) { return mx >= x && mx < x + w && my >= y && my < y + h; }
+        int pixel(long ms, TitleTiming t) {
+            return x + (int) Math.round(ms * (w - 1.0) / Math.max(1, t.totalMs()));
+        }
+    }
+
+    public Action press(int x, int y, int button, long nowMs) {
+        dragging = null;
+        if (button != 0) return Action.NONE;
+        for (Hit hit : hits) {
+            if (!hit.contains(x, y)) continue;
+            String id = hit.id;
+            if ("cancel".equals(id)) return Action.CANCEL;
+            if ("apply".equals(id) && invalid) return Action.NONE;
+            endEdit();
+            switch (id) {
+                case "apply": return Action.APPLY;
+                case "expand": expanded = true; break;
+                case "collapse": expanded = false; break;
+                case "source": live = !live; break;
+                case "reset": draft.resetTiming(); transport.showStill(draft.timing()); break;
+                case "track": dragging = hit; drag(x); break;
+                case "play": transport.toggle(nowMs, draft.timing()); break;
+                case "restart":
+                    transport.seek(0, draft.timing());
+                    transport.toggle(nowMs, draft.timing());
+                    break;
+                case "back": step(-1); break;
+                case "next": step(1); break;
+                default:
+                    for (int i = 0; i < FIELDS.length; i++) {
+                        if (id.equals(FIELDS[i])) {
+                            editing = i;
+                            beforeInput = new TitleDraft(draft);
+                        }
+                        if (id.equals(FIELDS[i] + "-")) adjust(i, -1);
+                        if (id.equals(FIELDS[i] + "+")) adjust(i, 1);
+                    }
+            }
+            return Action.NONE;
+        }
+        endEdit();
+        return Action.NONE;
+    }
+
+    public void drag(int x) {
+        if (dragging == null) return;
+        TitleTiming timing = draft.timing();
+        double fraction = (x - dragging.x) / (dragging.w - 1.0);
+        long ms = Math.round(fraction * timing.totalMs() / TitleTiming.TICK_MS) * TitleTiming.TICK_MS;
+        transport.seek(fraction >= 1 ? timing.totalMs() : ms, timing);
+    }
+
+    public void release() { dragging = null; }
+
+    private void step(int direction) {
+        transport.seek(transport.position() + direction * TitleTiming.TICK_MS, draft.timing());
+    }
+
+    // 共用历史 GLFW 键码，SDL 和早期 LWJGL 的转换由宿主负责。
+    public boolean key(int key, long nowMs) {
+        switch (key) {
+            case 256:
+                if (!expanded) return false;
+                expanded = false;
+                break;
+            case 32: transport.toggle(nowMs, draft.timing()); break;
+            case 263: step(-1); break;
+            case 262: step(1); break;
+            case 268: transport.seek(0, draft.timing()); break;
+            case 269: transport.seek(draft.timing().totalMs(), draft.timing()); break;
+            case 257: case 335:
+                if (!invalid) endEdit();
+                break;
+            case 259:
+                if (editing < 0) return false;
+                if (input == null) input = number(editing);
+                if (!input.isEmpty()) input = input.substring(0, input.length() - 1);
+                updateNumber();
+                break;
+            default: return false;
+        }
+        return true;
+    }
+
+    public boolean type(int cp) {
+        if (editing < 0 || (cp != '.' && (cp < '0' || cp > '9'))) return false;
+        if (input == null) input = "";
+        if (input.length() < 7 && (cp != '.' || !input.contains("."))) {
+            input += (char) cp;
+            updateNumber();
+        }
+        return true;
+    }
+
+    private void endEdit() {
+        if (invalid) {
+            draft = beforeInput;
+            transport.showStill(draft.timing());
+        }
+        beforeInput = null;
+        editing = -1;
+        input = null;
+        invalid = false;
+    }
+
+    private static String ticks(long ms) {
+        return BigDecimal.valueOf(ms).divide(BigDecimal.valueOf(TitleTiming.TICK_MS)).toPlainString();
+    }
+
+    private long phase(int index) {
+        TitleTiming t = draft.timing();
+        return index == 2 ? t.enterMs() : index == 3 ? t.holdMs() : t.exitMs();
+    }
+
+    private String number(int index) {
+        if (index >= 2) return ticks(phase(index));
+        String size = index == 0 ? draft.titleSize() : draft.subtitleSize();
+        if (ConfigData.isCustomSize(size)) return size.substring("custom:".length());
+        return "auto".equals(size) ? "" : ConfigData.formatCustomSize(ConfigData.getSizeScale(size)).substring("custom:".length());
+    }
+
+    private String display(int index) {
+        if (index >= 2) return number(index);
+        String size = index == 0 ? draft.titleSize() : draft.subtitleSize();
+        if ("auto".equals(size)) return translate.apply("screen.areahint.config.value.subtitle_size.auto");
+        if (ConfigData.isCustomSize(size)) return number(index) + "x";
+        return translate.apply("screen.areahint.config.value.size." + size);
+    }
+
+    private void adjust(int index, int delta) {
+        if (index >= 2) {
+            long ms = phase(index) + delta * TitleTiming.TICK_MS;
+            changePhase(index, Math.max(0, Math.min(TitleTiming.MAX_PHASE_MS, ms)));
+            return;
+        }
+        int first = index == 0 ? 1 : 0;
+        String current = index == 0 ? draft.titleSize() : draft.subtitleSize();
+        // 自定义倍率从相邻档位继续加减，副字幕额外保留自动跟随档位。
+        int option = delta > 0 ? first : SIZES.length - 1;
+        if (!"auto".equals(current)) {
+            float scale = ConfigData.getSizeScale(current);
+            for (int i = delta > 0 ? 1 : SIZES.length - 1; i >= 1 && i < SIZES.length; i += delta) {
+                if ((ConfigData.getSizeScale(SIZES[i]) - scale) * delta > 0) {
+                    option = i;
+                    break;
+                }
+                if (delta < 0 && index == 1) option = 0;
+            }
+        } else if (delta > 0) option = 1;
+        draft.size(index == 1, SIZES[option]);
+        transport.showStill(draft.timing());
+    }
+
+    // 输入过程只预览合法值，倍率沿用旧配置的两位小数，时长精确到一毫秒。
+    private void updateNumber() {
+        invalid = true;
+        if (input.isEmpty() || input.equals(".")) return;
+        BigDecimal value = new BigDecimal(input);
+        if (value.scale() > 2) return;
+        if (editing < 2) {
+            if (value.floatValue() < ConfigData.CUSTOM_SIZE_MIN || value.floatValue() > ConfigData.CUSTOM_SIZE_MAX) return;
+            draft.size(editing == 1, ConfigData.formatCustomSize(value.floatValue()));
+            transport.showStill(draft.timing());
+        } else {
+            long ms = Math.round(value.doubleValue() * TitleTiming.TICK_MS);
+            if (ms > TitleTiming.MAX_PHASE_MS) return;
+            changePhase(editing, ms);
+        }
+        invalid = false;
+    }
+
+    private void changePhase(int index, long ms) {
+        TitleTiming timing = draft.timing();
+        draft.timing(new TitleTiming(index == 2 ? ms : timing.enterMs(),
+                index == 3 ? ms : timing.holdMs(), index == 4 ? ms : timing.exitMs()));
+        transport.showStill(draft.timing());
+    }
+}

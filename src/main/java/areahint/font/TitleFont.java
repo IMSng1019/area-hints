@@ -37,6 +37,10 @@ public final class TitleFont {
         baseline = Math.round(font.getLineMetrics("Aa", METRICS).getAscent());
     }
 
+    public String name() {
+        return font.getFontName();
+    }
+
     public interface Visitor {
         // 缺字时 glyph 为空，由当前游戏字体绘制 text；rgb 为 -1 时使用域名自身的颜色。
         void draw(Glyph glyph, String text, float x, int rgb, int index);

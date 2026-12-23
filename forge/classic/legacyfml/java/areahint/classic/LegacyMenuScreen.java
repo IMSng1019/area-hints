@@ -63,11 +63,27 @@ class LegacyMenuScreen extends GuiScreen implements ClassicMenuFlow.Host, Classi
         if (ui.page!=null && ui.page.key!=null) {
             ui.page.key.accept(LegacyClientEvents.toConfigKey(-100+button)); return;
         }
-        if (button==0 && layout.click(x,y)) return;
+        if (layout.click(x,y,button)) return;
         if (input!=null) input.mouseClicked(x,y,button);
     }
+    @Override protected void mouseClickMove(int x,int y,int button,long elapsed) {
+        if (layout.titleEditor()!=null) layout.titleEditor().drag(x);
+        else super.mouseClickMove(x,y,button,elapsed);
+    }
+    @Override protected void mouseReleased(int x,int y,int button) {
+        if (layout.titleEditor()!=null) layout.titleEditor().release();
+        else super.mouseReleased(x,y,button);
+    }
     @Override protected void keyTyped(char c,int key) {
-        if (key==Keyboard.KEY_ESCAPE) { ui.back(); return; }
+        if (key==Keyboard.KEY_ESCAPE) {
+            if (layout.titleEditor()==null || !layout.titleEditor().key(256,System.nanoTime()/1_000_000L)) ui.back();
+            return;
+        }
+        if (layout.titleEditor()!=null) {
+            if (!layout.titleEditor().key(LegacyClientEvents.toConfigKey(key),System.nanoTime()/1_000_000L))
+                layout.titleEditor().type(c);
+            return;
+        }
         if (ui.page!=null && ui.page.key!=null) { ui.page.key.accept(LegacyClientEvents.toConfigKey(key)); return; }
         if (layout.multiline()) {
             if (!layout.editor.key(LegacyClientEvents.toConfigKey(key),isCtrlKeyDown(),isShiftKeyDown(),
@@ -82,6 +98,10 @@ class LegacyMenuScreen extends GuiScreen implements ClassicMenuFlow.Host, Classi
         }
     }
     @Override public boolean doesGuiPauseGame() { return false; }
+    @Override public ClassicHud hud() { return LegacyPersonal.HUD; }
+    @Override public int fontHeight() { return LegacyClientEvents.font().FONT_HEIGHT; }
+    @Override public int framebufferWidth() { return mc.displayWidth; }
+    @Override public int framebufferHeight() { return mc.displayHeight; }
     @Override public boolean personal() { return LegacyPersonal.local(); }
     public void box(int l,int t,int r,int b,int color) { drawRect(l,t,r,b,color); }
     public void text(String value,int x,int y,int color) { LegacyClientEvents.font().drawStringWithShadow(value,x,y,color); }

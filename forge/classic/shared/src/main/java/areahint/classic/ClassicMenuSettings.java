@@ -48,6 +48,10 @@ final class ClassicMenuSettings {
         draft=ClassicClientSettings.get().copy();
         fontDraft=ClassicClientSettings.titleFonts.edit();
         ui.open(t("screen.areahint.config.title"),p -> {
+            String editor = t("areahint.title_editor.title");
+            p.action(editor,() -> ui.open(editor,page -> {
+                if (page.titleEditor == null) page.titleEditor = new ClassicTitleEditor(ui,draft);
+            }));
             for (String field:FIELDS.keySet()) {
                 p.action(label(field)+"   "+value(field),() -> select(field));
                 if ("font".equals(field)) {

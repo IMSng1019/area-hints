@@ -4,6 +4,7 @@ import areahint.config.ClientConfig;
 import areahint.data.ConfigData;
 import areahint.font.TitleFont;
 import areahint.titleeditor.TitlePlayback;
+import areahint.titleeditor.TitleContext.Part;
 import areahint.util.GuiMatrixCompat;
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
@@ -268,6 +269,37 @@ public final class TitleRenderHelper {
             drawCustom(drawContext, textRenderer, custom, line, -textWidth / 2f, color, alpha, preview, now);
         }
         GuiMatrixCompat.pop(drawContext);
+    }
+
+    // 路径用各级自己的颜色与闪烁模式，整行只绘制一个背景。
+    static void drawParts(GuiGraphicsExtractor context, Font renderer, List<Part> parts, float scale,
+                          float alpha, boolean cpu, TitleFont font, long millis, boolean preview) {
+        if (parts.size() == 1) {
+            Part part = parts.get(0);
+            drawCenteredLine(context, renderer, part.text, part.color, alpha, scale, 0, cpu, font, millis, preview);
+            return;
+        }
+        float width = 0;
+        for (Part part : parts) width += font == null ? renderer.width(part.text) : font.width(part.text, renderer::width);
+        GuiMatrixCompat.push(context);
+        try {
+            GuiMatrixCompat.scale(context, scale, scale);
+            float left = font == null ? -(int) width / 2 : -width / 2;
+            if (cpu) context.fill((int) left - 4, -2, Math.round(left + width) + 4, renderer.lineHeight + 2,
+                    getAlphaColor(0, alpha * 0.5f));
+            for (Part part : parts) {
+                if (font == null) {
+                    drawTextWithColor(context, renderer, Component.nullToEmpty(part.text), part.text, (int) left, 0,
+                            part.color, alpha, millis);
+                    left += renderer.width(part.text);
+                } else {
+                    drawCustom(context, renderer, font, part.text, left, part.color, alpha, preview, millis);
+                    left += font.width(part.text, renderer::width);
+                }
+            }
+        } finally {
+            GuiMatrixCompat.pop(context);
+        }
     }
 
     /** 预览与实际标题共用字形、缺字回退和阴影，预览不修改当前配置。 */

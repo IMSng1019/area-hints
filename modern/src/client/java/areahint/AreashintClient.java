@@ -8,6 +8,9 @@ import areahint.detection.AsyncAreaDetector;
 import areahint.network.ClientNetworking;
 import areahint.render.RenderManager;
 import areahint.render.AreaTitleVisibility;
+import areahint.titleeditor.TitleContext;
+import areahint.titleeditor.TitleProject;
+import areahint.titleeditor.TitleVisits;
 import areahint.file.FileManager;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -42,6 +45,7 @@ public class AreashintClient implements ClientModInitializer {
 	
 	// 可见标题按原有格式化文本去重，返回上级的判断单独使用真实域名。
 	private static String lastTitleText;
+	private static final TitleVisits titleVisits = new TitleVisits();
 	private static final AreaTitleVisibility titleVisibility = new AreaTitleVisibility();
 	// 玩家回到同一地址也会建立新的连接，文件和编辑草稿随连接切换。
 	private static ClientPacketListener currentConnection;
@@ -429,6 +433,8 @@ public class AreashintClient implements ClientModInitializer {
 				currentDimension = null;
 				lastTitleText = null;
 				currentConnection = null;
+				titleVisits.clear();
+				renderManager.clearAreaTitle();
 				dimensionNamesConnection = null;
 				dimensionNamesUpdated = false;
 				areahint.easyadd.EasyAddManager.getInstance().resetState();
@@ -495,6 +501,8 @@ public class AreashintClient implements ClientModInitializer {
 
 				// 只有在维度或服务器变化时才重新加载数据和初始化
 				if (dimensionChanged || serverChanged) {
+					if (serverChanged) titleVisits.clear();
+					else titleVisits.leave();
 					// 重置区域追踪器、描述交互状态
 					areahint.log.AreaChangeTracker.reset();
 					areahint.description.DescriptionManager.getInstance().reset();
@@ -577,13 +585,26 @@ public class AreashintClient implements ClientModInitializer {
 
 	private static void updateAreaTitle(AreaData area, String areaName) {
 		areahint.log.AreaChangeTracker.handlePrecomputedChange(area, currentDimension);
+		// 先记录真实到达，再按可见性决定是否播放。隐藏返回上级时不会错误沿用子级身份。
+		TitleProject.Visit visit = titleVisits.enter(currentDimension.toString(),
+				area == null ? null : area.getName(), area == null ? null : area.getId());
 		boolean wasVisible = titleVisibility.isVisible();
 		if (!titleVisibility.update(area == null ? null : area.getName(),
 				ClientConfig.shouldHideParentTitleOnReturn(), areaDetector::getParentAreaName)) {
 			if (wasVisible) renderManager.clearAreaTitle();
 			return;
 		}
-		if (wasVisible && Objects.equals(lastTitleText, areaName)) {
+		TitleProject project = ClientConfig.getTitleProject();
+		if (project != null) {
+			if (visit == null) return;
+			if (project.advanced()) {
+				lastTitleText = areaName;
+				renderManager.showProject(project, titleContext(area), visit);
+				return;
+			}
+			// 纯时长工程沿用旧绘制路径，同名联合域名仍需要从零播放。
+			renderManager.clearAreaTitle();
+		} else if (wasVisible && Objects.equals(lastTitleText, areaName)) {
 			return;
 		}
 		lastTitleText = areaName;
@@ -591,7 +612,7 @@ public class AreashintClient implements ClientModInitializer {
 		renderManager.showAreaTitle(title.text(), title.color(), title.subtitle(), title.subtitleColor());
 	}
 
-	// 内容快照只保留本次可见的文字和颜色，预览和 HUD 共用相同的副字幕归属规则。
+	// 原主字幕保留旧版格式码与颜色映射，确保未改排版时预览和 HUD 相同。
 	public record TitleContent(String text, String color, String subtitle, String subtitleColor) {}
 
 	private static TitleContent titleContent(AreaData area, String areaName) {
@@ -604,8 +625,17 @@ public class AreashintClient implements ClientModInitializer {
 		return new TitleContent(name, color != null ? color : "#FFFFFF", null, null);
 	}
 
+	private static TitleContext titleContext(AreaData area) {
+		String id = currentDimension.toString();
+		return areaDetector.titleContext(area, id,
+				areahint.dimensional.ClientDimensionalNameManager.getDimensionalName(id),
+				areahint.dimensional.ClientDimensionalNameManager.getDimensionalColor(id));
+	}
+
+	public record TitlePreview(TitleContext context, TitleContent standard) {}
+
 	// 进入编辑器时只查询一次现有索引，绝不进入到访、日志、可见性或声音处理流程。
-	public static TitleContent previewTitle() {
+	public static TitlePreview previewTitle() {
 		Minecraft client = Minecraft.getInstance();
 		var player = client.player;
 		if (player == null || client.level == null || currentDimension == null || !ClientConfig.isEnabled()
@@ -614,7 +644,7 @@ public class AreashintClient implements ClientModInitializer {
 			return null;
 		}
 		AreaData area = areaDetector.findAreaRaw(player.getX(), player.getY(), player.getZ());
-		return titleContent(area, areaDetector.formatAreaNameFromData(area));
+		return new TitlePreview(titleContext(area), titleContent(area, areaDetector.formatAreaNameFromData(area)));
 	}
 
 	/**

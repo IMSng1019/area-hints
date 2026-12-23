@@ -62,6 +62,11 @@ class CompatRegressions(unittest.TestCase):
                     public static String getHintRender() { return mode; }
                 }
                 """,
+                    "areahint/titleeditor/TitleContext.java": "package areahint.titleeditor; public class TitleContext {}",
+                    "areahint/titleeditor/TitleProject.java": """
+                package areahint.titleeditor;
+                public class TitleProject { public enum Visit { FIRST, RETURN } }
+                """,
                     "areahint/render/RendererProbe.java": f"""
                 package areahint.render;
                 import areahint.config.ClientConfig;
@@ -69,7 +74,11 @@ class CompatRegressions(unittest.TestCase):
                 import java.util.HashMap;
                 import java.util.Map;
 
-                class TestRender implements RenderManager.IRender {{
+                abstract class TitleHudRenderer implements RenderManager.IRender {{
+                    void showProject(areahint.titleeditor.TitleProject project, areahint.titleeditor.TitleContext context,
+                                     areahint.titleeditor.TitleProject.Visit visit) {{}}
+                }}
+                class TestRender extends TitleHudRenderer {{
                     static final Map<Class<?>, String> titles = new HashMap<>();
                     public void renderTitle(String title, String color, String subtitle, String subtitleColor) {{
                         titles.put(getClass(), title);
@@ -147,9 +156,16 @@ class CompatRegressions(unittest.TestCase):
                         public static void playConfiguredSound() { count++; }
                     }
                     """,
-                    "areahint/titleeditor/TitleProject.java": """
+                    # 独立编译只隔离 Gson 读写，使用实际的工程、取值和连续播放代码。
+                    "com/google/gson/JsonObject.java": "package com.google.gson; public class JsonObject {}",
+                    "com/google/gson/JsonElement.java": "package com.google.gson; public class JsonElement {}",
+                    "areahint/titleeditor/TitleProjectCodec.java": """
                     package areahint.titleeditor;
-                    public record TitleProject(TitleTiming timing) {}
+                    import com.google.gson.*;
+                    class TitleProjectCodec {
+                        static TitleProject read(JsonElement e) { throw new AssertionError(); }
+                        static JsonObject write(TitleProject p) { throw new AssertionError(); }
+                    }
                     """,
                     "areahint/config/ClientConfig.java": """
                     package areahint.config;
@@ -203,6 +219,10 @@ class CompatRegressions(unittest.TestCase):
                     class VulkanModCompat { static boolean isUsable() { return true; } }
                     class TitlePreviewRenderer {
                         static void drawFrame(Object... args) { areahint.titleeditor.SoundProbe.draws++; }
+                        static void drawSequence(Object... args) {
+                            if (((java.util.List<?>) args[3]).isEmpty()) throw new AssertionError("empty frame");
+                            areahint.titleeditor.SoundProbe.draws++;
+                        }
                     }
                     """,
                     "areahint/titleeditor/SoundProbe.java": f"""
@@ -239,6 +259,18 @@ class CompatRegressions(unittest.TestCase):
                                     else preview.seek((60 - i) * 50, timing);
                                     if (!TitlePlayback.visible(timing.at(preview.position())))
                                         throw new AssertionError("preview " + mode);
+                                    expect(1);
+                                }}
+                                TitleContext entry = TitleContext.create("world", "sky", null, "full",
+                                        new TitleContext.Node("north", 1, null, "shared", null, "sub", null), n -> null);
+                                for (TitleProject.Mode crossing : TitleProject.Mode.values()) {{
+                                    TitleProject project = ClientConfig.getTitleProject();
+                                    project.mode = crossing;
+                                    hud.showProject(project, entry, TitleProject.Visit.FIRST);
+                                    hud.showProject(project, entry, TitleProject.Visit.RETURN);
+                                    ticks.forEach(Runnable::run);
+                                    frames.forEach(Runnable::run);
+                                    if (draws != ++expected) throw new AssertionError("sequence " + crossing);
                                     expect(1);
                                 }}
                                 hud.clearAreaTitle();
@@ -284,6 +316,7 @@ class CompatRegressions(unittest.TestCase):
                 common = ROOT / "src/main/java/areahint/titleeditor"
                 java_files = [client / "soundevent/DomainSoundTracker.java", common / "TitlePlayback.java",
                               common / "TitleTiming.java", common / "PreviewTransport.java"]
+                java_files.extend(common / f"{name}.java" for name in ("TitleProject", "TitleContext", "TitleSequence"))
                 java_files.extend(client / f"render/{name}.java" for name in (
                     "RenderManager", "TitleHudRenderer", "GLRender", "CPURender", "VulkanRender"))
                 self.run_probe(Path(temp), sources, java_files, "areahint.titleeditor.SoundProbe")

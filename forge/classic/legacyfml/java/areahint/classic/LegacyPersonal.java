@@ -45,7 +45,7 @@ final class LegacyPersonal {
     }
 
     private static void clear() {
-        HUD.clear();
+        HUD.clearDisplay();
         ClassicClientLog.reset();
         title=""; started=0;
     }

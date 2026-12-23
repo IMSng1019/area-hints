@@ -13,8 +13,7 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
     final TitleEditorPanel panel;
     private final ClassicMenuFlow ui;
     private final ConfigData outerDraft;
-    private final ClassicHud livePreview;
-    private final ClassicHud sample = new ClassicHud();
+    private final ClassicHud preview = new ClassicHud();
     private final boolean cpu;
     private ClassicMenuLayout.Paint paint;
     private int width, height;
@@ -23,14 +22,12 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         this.ui = ui;
         this.outerDraft = outerDraft;
         ClassicHud hud = ui.host.hud();
-        boolean live = hud != null && !hud.title().isEmpty();
-        livePreview = live ? hud.snapshot() : null;
-        sample.fromPacket(ui.t("areahint.title_editor.sample"),"#FFFFFF",
-                ui.t("areahint.title_editor.sample_subtitle"),"#FFE0A3",1L);
+        boolean live = hud != null && hud.context() != null;
         TitleFont font = ClassicClientSettings.titleFonts.current();
         ConfigData active = ClassicClientSettings.get();
         cpu = "CPU".equals(active.getHintRender());
         panel = new TitleEditorPanel(active,font == null ? "Minecraft" : font.name(),live,ui::t);
+        if (live) panel.liveContext(hud.context());
     }
 
     void draw(ClassicMenuLayout.Paint paint,int width,int height,int mx,int my) {
@@ -64,7 +61,7 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
 
     @Override public void preview(int x,int y,int w,int h,String titleSize,String subtitleSize,
                                   TitleTiming.Frame frame,long elapsedMs) {
-        if (frame.finished || w <= 0 || h <= 0 || width <= 0 || height <= 0) return;
+        if (w <= 0 || h <= 0 || width <= 0 || height <= 0) return;
         int pixelsX = paint.framebufferWidth(), pixelsY = paint.framebufferHeight();
         if (pixelsX <= 0 || pixelsY <= 0) return;
         float scale = Math.min((float)w/width,(float)h/height);
@@ -76,8 +73,7 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
             GL11.glScissor(x*pixelsX/width,(height-y-h)*pixelsY/height,w*pixelsX/width,h*pixelsY/height);
             GL11.glTranslatef(x+(w-width*scale)/2,y+(h-height*scale)/2,0);
             GL11.glScalef(scale,scale,1);
-            ClassicHud preview = panel.useLive() && livePreview != null ? livePreview : sample;
-            preview.draw(this,width,height,titleSize,subtitleSize,cpu,frame,elapsedMs);
+            preview.drawSequence(this,width,height,titleSize,subtitleSize,cpu,panel.frames(elapsedMs));
         } finally {
             GL11.glPopMatrix();
             GL11.glPopAttrib();

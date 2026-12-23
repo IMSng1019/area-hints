@@ -1,0 +1,481 @@
+package areahint.titleeditor;
+
+import areahint.titleeditor.TitleEditorPanel.Canvas;
+import areahint.titleeditor.TitleProject.*;
+import areahint.titleeditor.TitleSamples.Kind;
+
+import java.math.BigDecimal;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.IntConsumer;
+
+import static areahint.titleeditor.TitleEditorPanel.*;
+
+/** 各页只保存选择和模拟信息；工程始终来自快捷面板的同一份草稿。 */
+final class TitleStudioPanel {
+    private static final String[] TABS = {"quick", "rules", "layers", "simulate", "crossing"};
+    private static final int QUICK = 0, RULES = 1, LAYERS = 2, SIMULATE = 3, CROSSING = 4;
+    private static final String[] SOURCES = {"legacy", "current", "up", "absolute", "root", "path", "dimension", "sub", "text"};
+    private static final String[] MOTIONS = {"inherit", "fade", "rise", "static"};
+    private static final String[] VISITS = {"any", "first", "repeat"};
+    private static final String[] FILTERS = {"any", "yes", "no"};
+    private static final String[] SAMPLES = {"example", "short_name", "long_name", "surface", "missing", "no_sub", "multiline"};
+    private static final String[] MODES = {"replace", "smooth", "queue", "text_only", "parallel"};
+
+    private final TitleEditorPanel panel;
+    private final Function<String, String> translate;
+    private final String titleStyle;
+    private int tab, rule, layer;
+    private int sampleLevel = 4;
+    private Kind kind = Kind.NORMAL;
+    private Visit visit = Visit.FIRST;
+    private TitleContext live, sample;
+    private TitleSequence sequence;
+    private long now;
+    private Input input;
+
+    TitleStudioPanel(TitleEditorPanel panel, Function<String, String> translate, String titleStyle) {
+        this.panel = panel;
+        this.translate = translate;
+        this.titleStyle = titleStyle;
+        if (!panel.useLive() && !project().rules.isEmpty()) selectMatch();
+    }
+
+    private TitleDraft draft() { return panel.draft(); }
+    private TitleProject project() { return draft().project(); }
+    private String t(String name) { return panel.t(name); }
+    boolean quick() { return tab == QUICK; }
+    boolean legacy() { return project().legacyLayout; }
+    boolean simulating() { return sequence != null; }
+    private boolean followsRule() { return tab == SIMULATE || tab == CROSSING; }
+    void now(long value) {
+        now = value;
+        if (sequence != null && !sequence.active()) sequence = null;
+    }
+
+    void liveContext(TitleContext context) {
+        live = context;
+        if (context != null && panel.useLive()) selectMatch();
+    }
+
+    private TitleContext context() {
+        if (panel.useLive() && live != null) return live;
+        if (sample == null) sample = TitleSamples.create(translate, sampleLevel, kind, titleStyle);
+        return sample;
+    }
+
+    // 连续试播只由“模拟进入”追加；预览重绘、改样本和拖动播放头均不产生触发。
+    List<TitleSequence.Frame> frames(long elapsedMs) {
+        if (sequence != null) return sequence.frames(now);
+        return TitleSequence.preview(project().effectiveStyle(draft().styleIndex()), context(), elapsedMs);
+    }
+
+    private void trigger() {
+        if (sequence == null) sequence = new TitleSequence();
+        sequence.trigger(project(), context(), visit, now);
+        panel.still();
+    }
+
+    void stop() {
+        sequence = null;
+        panel.still();
+    }
+
+    private int match() { return project().match(context(), visit); }
+    private int assigned(int index) { return index < 0 ? 0 : project().rules.get(index).style; }
+    private String styleName(int index) { return index == 0 ? t("default") : t("preset") + " " + index; }
+    private String matchLabel() {
+        int index = match();
+        return t("matched") + " " + (index < 0 ? "" : t("rule") + " " + (index + 1) + " > ") + styleName(assigned(index));
+    }
+    String suffix() { return project().styles.size() == 1 ? "" : "  /  " + styleName(draft().styleIndex()); }
+
+    private void selectMatch() {
+        int index = match();
+        rule = Math.max(0, index);
+        selectStyle(assigned(index));
+    }
+
+    private void selectStyle(int index) {
+        draft().selectStyle(index);
+        layer = 0;
+        panel.still();
+    }
+
+    void openLayers() {
+        selectMatch();
+        tab = LAYERS;
+    }
+
+    // 独立编辑同一套样式时保留暂停位置，方便比较不同内容在同一刻的效果。
+    void sourceChanged() { if (followsRule()) selectMatch(); }
+
+    private void sample(int level, Kind value) {
+        panel.sampleSource();
+        sample = null;
+        sampleLevel = level;
+        kind = value;
+        sourceChanged();
+    }
+
+    void tabs(Canvas c, int x, int y, int w) {
+        Cell bar = new Cell(c, x, y, w, 16);
+        for (int i = 0; i < TABS.length; i++) {
+            final int page = i;
+            bar.part(i, i + 1, TABS.length).button("tab_" + TABS[i], t(TABS[i]), tab == i, () -> {
+                tab = page;
+                if (followsRule()) selectMatch();
+                else if (simulating()) stop();
+                if (tab == RULES && !project().rules.isEmpty()) selectRule(rule);
+            });
+        }
+    }
+
+    void restore(Canvas c, int x, int y, int w, int h) {
+        panel.option(c, "restore", t("restore"), x, y, w, h, true, () -> {
+            project().legacyLayout = false;
+            panel.still();
+        });
+    }
+
+    int detailsHeight(int h) {
+        if (tab != LAYERS || legacy()) return 36;
+        int count = Math.min(draft().style().layers.size(), Math.max(1, (h - 64) / 22));
+        return 22 + count * 13;
+    }
+
+    // 只绘制当前选择附近的图层，超出的小窗口仍可逐层检查来源、取值和动效。
+    void details(Canvas c, int x, int y, int w, int h) {
+        panel.label(c, matchLabel(), x + 4, y + 4, w - 8, ACCENT);
+        if (legacy() && !simulating()) {
+            restore(c, x, y + 17, w, 17);
+        } else if (tab == LAYERS) {
+            List<Layer> layers = draft().style().layers;
+            int visible = (h - 22) / 13;
+            int first = Math.max(0, Math.min(layer - visible / 2, layers.size() - visible));
+            for (int i = first; i < Math.min(layers.size(), first + visible); i++) {
+                Layer item = layers.get(i);
+                String source = t(SOURCES[item.source.ordinal()]).replace("%s", Integer.toString(item.n));
+                String value = context().value(item);
+                if (value == null || value.isEmpty()) {
+                    value = item.source == Source.SUBTITLE ? t("no_sub") : item.source == Source.TEXT ? "—" : t("missing");
+                }
+                String line = (i + 1) + "  " + source + " · " + t(MOTIONS[item.motion.ordinal()]) + " > " + value.replace('\n', ' ');
+                final int selected = i;
+                panel.option(c, "select_layer_" + i, line, x, y + 18 + (i - first) * 13, w, 12,
+                        layer == i, () -> layer = selected);
+            }
+        } else {
+            String label = level(context().level()) + "  /  " + t(VISITS[visit.ordinal()]);
+            if (simulating()) label += "  /  " + t(MODES[project().mode.ordinal()]);
+            panel.label(c, label, x + 4, y + 19, w - 8, MUTED);
+        }
+    }
+
+    void properties(Canvas c, int x, int y, int w, int h) {
+        c.box(x, y, x + w, y + h, 0xff1b2839);
+        int row = Math.min(31, (h - 4) / 7);
+        Cell body = new Cell(c, x + 3, y + (h - row * 7) / 2, w - 6, row * 7);
+        switch (tab) {
+            case RULES: rules(body); break;
+            case LAYERS: layers(body); break;
+            case SIMULATE: simulate(body); break;
+            case CROSSING: crossing(body); break;
+        }
+    }
+
+    private String level(int level) {
+        if (level < 0) return t("any");
+        return level == 0 ? t("dimension") + " 0.5" : t("level") + " " + level;
+    }
+
+    private void selectRule(int index) {
+        rule = index;
+        selectStyle(assigned(index));
+    }
+
+    // 新规则置顶并复制当前样式，随后改动图层或时长不会连带修改原方案。
+    private void addRule() {
+        Rule next = new Rule();
+        next.level = context().level();
+        next.style = draft().styleIndex();
+        if (project().styles.size() < TitleProject.MAX_STYLES) {
+            next.style = project().styles.size();
+            project().styles.add(draft().style().copy());
+        }
+        project().rules.add(0, next);
+        selectRule(0);
+    }
+
+    private void rules(Cell body) {
+        List<Rule> rules = project().rules;
+        if (rules.size() < TitleProject.MAX_RULES) {
+            body.row(0).left().button("add_rule", "+ " + t("add_rule"), this::addRule);
+        }
+        if (rules.isEmpty()) {
+            body.row(1).label(t("default") + " · " + t("any"));
+            return;
+        }
+        body.row(0).right().button("delete_rule", t("remove"), () -> {
+            rules.remove(rule);
+            if (rules.isEmpty()) selectMatch();
+            else selectRule(Math.min(rule, rules.size() - 1));
+        });
+        Rule target = rules.get(rule);
+        body.row(1).choose("rule", t("rule") + " " + (rule + 1) + " / " + rules.size(),
+                delta -> selectRule(wrap(rule + delta, rules.size())));
+        body.row(2).left().label(t("priority") + " " + (rule + 1));
+        move(body.row(2).right(), "rule", rules, rule, index -> rule = index);
+        body.row(3).left().number("rule_level", level(target.level), target.level, -1, Integer.MAX_VALUE, n -> target.level = n);
+        body.row(3).part(2, 3, 4).button("any_level", t("any"), target.level == -1, () -> target.level = -1);
+        body.row(3).part(3, 4, 4).button("dimension_level", t("dimension"), target.level == 0, () -> target.level = 0);
+        body.row(4).button("visit", t("visit") + " · " + t(VISITS[target.visit.ordinal()]),
+                () -> target.visit = Visit.values()[(target.visit.ordinal() + 1) % VISITS.length]);
+        body.row(5).left().button("subtitle_filter", t("sub") + " · " + t(FILTERS[target.subtitle.ordinal()]),
+                () -> target.subtitle = next(target.subtitle));
+        body.row(5).right().button("surface_filter", t("surface") + " · " + t(FILTERS[target.surface.ordinal()]),
+                () -> target.surface = next(target.surface));
+        body.row(6).choose("assign", t("assign") + " > " + styleName(target.style), delta -> {
+            target.style = wrap(target.style + delta, project().styles.size());
+            selectStyle(target.style);
+        });
+    }
+
+    private static Filter next(Filter value) { return Filter.values()[(value.ordinal() + 1) % FILTERS.length]; }
+    private static int wrap(int value, int count) { return Math.floorMod(value, count); }
+
+    private void move(Cell cell, String id, List<?> items, int index, IntConsumer select) {
+        if (index > 0) cell.left().button(id + "_up", "↑", () -> {
+            Collections.swap(items, index, index - 1);
+            select.accept(index - 1);
+        });
+        if (index + 1 < items.size()) cell.right().button(id + "_down", "↓", () -> {
+            Collections.swap(items, index, index + 1);
+            select.accept(index + 1);
+        });
+    }
+
+    private static boolean usesN(Layer item) { return item.source == Source.UP || item.source == Source.LEVEL; }
+
+    private void layers(Cell body) {
+        List<Style> styles = project().styles;
+        int selected = draft().styleIndex();
+        body.row(0).left().choose("style", styleName(selected), delta -> selectStyle(wrap(selected + delta, styles.size())));
+        if (styles.size() < TitleProject.MAX_STYLES) {
+            body.row(0).part(2, 3, 4).button("copy_style", t("copy"), () -> {
+                styles.add(draft().style().copy());
+                selectStyle(styles.size() - 1);
+            });
+        }
+        if (selected > 0) body.row(0).part(3, 4, 4).button("delete_style", t("delete_style"), () -> {
+            project().removeStyle(selected);
+            selectStyle(0);
+        });
+        if (legacy()) {
+            body.row(3).label(t("disabled"));
+            return;
+        }
+        List<Layer> layers = draft().style().layers;
+        if (layers.size() < TitleProject.MAX_LAYERS) {
+            body.row(1).part(2, 3, 4).button("add_layer", "+ " + t("add_layer"), () -> {
+                layers.add(new Layer(Source.UP));
+                layer = layers.size() - 1;
+            });
+        }
+        if (layers.isEmpty()) return;
+        Layer target = layers.get(layer);
+        body.row(1).left().choose("layer", t("layer") + " " + (layer + 1) + "/" + layers.size(),
+                delta -> layer = wrap(layer + delta, layers.size()));
+        body.row(1).part(3, 4, 4).button("delete_layer", t("remove"), () -> {
+            layers.remove(layer);
+            layer = Math.max(0, Math.min(layer, layers.size() - 1));
+        });
+        body.row(2).part(0, 3, 4).named(t("binding")).choose("layer_source", t(SOURCES[target.source.ordinal()]).replace("%s", "N"),
+                delta -> target.source = Source.values()[wrap(target.source.ordinal() + delta, SOURCES.length)]);
+        move(body.row(2).part(3, 4, 4), "layer", layers, layer, index -> layer = index);
+        if (target.source == Source.TEXT) {
+            body.row(3).field("fixed", target.text.isEmpty() ? t("text") : target.text, target.text, value -> {
+                // 旧版逐个 char 交付输入，不把尚未到齐的代理对保存为乱码。
+                for (int i = 0; i < value.length();) {
+                    int cp = value.codePointAt(i);
+                    if (cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE) throw new IllegalArgumentException();
+                    i += Character.charCount(cp);
+                }
+                target.text = value;
+            });
+        } else if (target.source != Source.SUBTITLE && target.source != Source.DIMENSION) {
+            if (usesN(target)) body.row(3).left().number("layer_n", "N " + target.n, target.n, 1, Integer.MAX_VALUE, n -> target.n = n);
+            body.row(3).right().button("real", t(target.real ? "real" : "display"), () -> target.real = !target.real);
+        }
+        body.row(4).left().number("x", "X " + target.x, target.x, -4096, 4096, n -> target.x = n);
+        body.row(4).right().number("y", "Y " + target.y, target.y, -4096, 4096, n -> target.y = n);
+        Cell scale = body.row(5).left();
+        String factor = Float.toString(target.scale);
+        scale.arrows("scale", "-", "+", delta -> target.scale = Math.max(1, Math.min(100, Math.round(target.scale * 10) + delta)) / 10f)
+                .field("scale", t("scale") + " " + factor, factor, value -> {
+                    float n = new BigDecimal(value).floatValue();
+                    if (n < 0.1f || n > 10f) throw new IllegalArgumentException();
+                    target.scale = n;
+                });
+        String color = target.color == null ? "" : target.color;
+        Cell colorField = body.row(5).right();
+        if (!color.isEmpty()) {
+            colorField.part(4, 5, 5).button("clear_color", "×", () -> target.color = null);
+            colorField = colorField.part(0, 4, 5);
+        }
+        colorField.field("color", t("color") + " " + (color.isEmpty() ? t("inherit") : color), color, value -> {
+            if (!value.isEmpty() && !value.matches("#?[a-fA-F0-9]{6}")) throw new IllegalArgumentException();
+            target.color = value.isEmpty() ? null : ("#" + value.replace("#", "")).toUpperCase(Locale.ROOT);
+        });
+        body.row(6).part(0, 2, 3).named(t("motion")).choose("motion", t(MOTIONS[target.motion.ordinal()]),
+                delta -> target.motion = Motion.values()[wrap(target.motion.ordinal() + delta, MOTIONS.length)]);
+        body.row(6).part(2, 3, 3).button("decoration", t("underline"), target.decoration, () -> target.decoration = !target.decoration);
+    }
+
+    private void simulate(Cell body) {
+        String sampleLabel = (panel.useLive() ? t("example") + " · " : "") + level(sampleLevel);
+        body.row(0).number("sample_level", sampleLabel, sampleLevel, 0, Integer.MAX_VALUE, n -> sample(n, kind));
+        body.row(1).left().button("first", t("first"), visit == Visit.FIRST, () -> { visit = Visit.FIRST; selectMatch(); });
+        body.row(1).right().button("repeat", t("repeat"), visit == Visit.RETURN, () -> { visit = Visit.RETURN; selectMatch(); });
+        for (Kind option : Kind.values()) {
+            int i = option.ordinal();
+            body.row(2 + i / 2).part(i % 2, i % 2 + 1, 2).button("sample_" + SAMPLES[i], t(SAMPLES[i]),
+                    !panel.useLive() && sampleLevel > 0 && kind == option,
+                    () -> sample(sampleLevel == 0 ? 4 : sampleLevel, option));
+        }
+        body.row(5).right().button("sample_dimension", t("dimension"), !panel.useLive() && sampleLevel == 0, () -> sample(0, kind));
+        body.row(6).button("trigger", t("trigger") + " > " + styleName(assigned(match())), this::trigger);
+    }
+
+    private void crossing(Cell body) {
+        TitleProject p = project();
+        for (Mode mode : Mode.values()) {
+            int i = mode.ordinal();
+            body.row(i / 2).part(i % 2, i % 2 + 1, 2).button("mode_" + MODES[i], t(MODES[i]), p.mode == mode,
+                    () -> { p.mode = mode; stop(); });
+        }
+        if (p.mode == Mode.TEXT) body.row(3).label(t("text_fallback"));
+        if (p.mode == Mode.CROSSFADE) {
+            body.row(3).number("overlap", t("overlap") + " " + p.overlapMs + " ms", p.overlapMs, 0, 10000, n -> p.overlapMs = n);
+        }
+        if (p.mode == Mode.QUEUE || p.mode == Mode.PARALLEL) {
+            body.row(3).number("limit", t("limit") + " " + p.limit, p.limit, 1, 12, n -> p.limit = n);
+        }
+        if (p.mode == Mode.PARALLEL) {
+            body.row(2).right().button("columns", t(p.columns ? "columns" : "rows"), () -> p.columns = !p.columns);
+            body.row(4).number("gap", t("gap") + " " + p.gap, p.gap, 0, 100, n -> p.gap = n);
+        }
+        body.row(5).choose("example", t(SAMPLES[kind.ordinal()]), delta -> sample(sampleLevel,
+                Kind.values()[wrap(kind.ordinal() + delta, SAMPLES.length)]));
+        body.row(6).button("trigger", t("trigger") + " > " + styleName(assigned(match())), this::trigger);
+    }
+
+    // 在同一个矩形内按比例划分按钮，低分辨率下仍使用同一套命中区域。
+    private final class Cell {
+        final Canvas canvas;
+        final int x, y, w, h;
+        Cell(Canvas canvas, int x, int y, int w, int h) {
+            this.canvas = canvas;
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+        }
+        Cell row(int i) { return new Cell(canvas, x, y + i * h / 7, w, h / 7 - 2); }
+        Cell left() { return part(0, 1, 2); }
+        Cell right() { return part(1, 2, 2); }
+        Cell part(int from, int to, int total) {
+            int l = x + w * from / total, r = x + w * to / total;
+            return new Cell(canvas, l, y, r - l - (to == total ? 0 : 2), h);
+        }
+        void label(String text) { panel.label(canvas, text, x + 3, y + (h - 8) / 2, w - 6, MUTED); }
+        Cell named(String text) {
+            int used = canvas.width(text) + 8;
+            if (w - used < 86) return this;
+            new Cell(canvas, x, y, used, h).label(text);
+            return new Cell(canvas, x + used, y, w - used, h);
+        }
+        void button(String id, String text, Runnable action) { button(id, text, false, action); }
+        void button(String id, String text, boolean selected, Runnable action) {
+            panel.option(canvas, id, text, x, y, w, h, selected, action);
+        }
+        Cell arrows(String id, String prev, String next, IntConsumer action) {
+            int step = Math.min(20, w / 5);
+            new Cell(canvas, x, y, step, h).button(id + "-", prev, () -> action.accept(-1));
+            new Cell(canvas, x + w - step, y, step, h).button(id + "+", next, () -> action.accept(1));
+            return new Cell(canvas, x + step + 1, y, w - step * 2 - 2, h);
+        }
+        void choose(String id, String value, IntConsumer action) {
+            arrows(id, "<", ">", action).button(id, value, () -> action.accept(1));
+        }
+        void number(String id, String label, int value, int min, int max, IntConsumer action) {
+            arrows(id, "-", "+", delta -> action.accept((int) Math.max(min, Math.min(max, (long) value + delta))))
+                    .field(id, label, Integer.toString(value), raw -> {
+                        int parsed = id.endsWith("_level") && "0.5".equals(raw) ? 0 : Integer.parseInt(raw);
+                        if (parsed < min || parsed > max) throw new IllegalArgumentException();
+                        action.accept(parsed);
+                    });
+        }
+        void field(String id, String label, String original, Consumer<String> update) {
+            boolean focused = focused(id);
+            button(id, focused ? input.value() + "|" : label, focused, () -> input = new Input(id, original, update));
+        }
+    }
+
+    // 输入暂时越界或尚未构成颜色时回到原值，不能把输入到一半的数字提交。
+    private static final class Input {
+        final String id, original;
+        final Consumer<String> update;
+        String typed;
+        boolean invalid;
+        Input(String id, String original, Consumer<String> update) {
+            this.id = id;
+            this.original = original;
+            this.update = update;
+        }
+        String value() { return typed == null ? original : typed; }
+        void set(String text) {
+            typed = text;
+            try {
+                update.accept(text);
+                invalid = false;
+            } catch (IllegalArgumentException incomplete) {
+                invalid = true;
+                update.accept(original);
+            }
+        }
+    }
+
+    boolean editing() { return input != null; }
+    boolean focused(String id) { return input != null && input.id.equals(id); }
+    boolean invalid() { return editing() && input.invalid; }
+    void endEdit() { input = null; }
+    boolean key(int key) {
+        switch (key) {
+            case 256:
+                input.update.accept(input.original);
+                endEdit();
+                break;
+            case 257: case 335:
+                if (!invalid()) endEdit();
+                break;
+            case 259:
+                String text = input.value();
+                if (!text.isEmpty()) input.set(text.substring(0, text.offsetByCodePoints(text.length(), -1)));
+                break;
+            default: return false;
+        }
+        return true;
+    }
+
+    boolean type(int cp) {
+        if (Character.isISOControl(cp) || !Character.isValidCodePoint(cp)) return false;
+        String prior = input.typed == null ? "" : input.typed;
+        String next = prior + new String(Character.toChars(cp));
+        if (next.codePointCount(0, next.length()) <= ("fixed".equals(input.id) ? 128 : 16)) input.set(next);
+        return true;
+    }
+}

@@ -4,6 +4,8 @@ import areahint.AreashintClient;
 import areahint.config.ClientConfig;
 import areahint.titleeditor.TitlePlayback;
 import areahint.titleeditor.TitleProject;
+import areahint.titleeditor.TitleContext;
+import areahint.titleeditor.TitleSequence;
 import areahint.titleeditor.TitleTiming;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
@@ -13,6 +15,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.IRender {
     private final Minecraft client;
     private final boolean cpu;
+    private final TitleSequence sequence = new TitleSequence();
     private String currentColor;
     private String currentSubtitleColor;
 
@@ -20,14 +23,28 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
         this.client = client;
         this.cpu = cpu;
         ClientTickEvents.END_CLIENT_TICK.register(ignored -> {
+            if (sequence.active()) sequence.advance(nowMs());
             if (currentText != null) tick(clockMs());
         });
         HudRegistration.register(id, (context, delta) -> draw(context));
     }
 
+    private static long nowMs() { return System.nanoTime() / 1_000_000L; }
+
+    final void showProject(TitleProject project, TitleContext context, TitleProject.Visit visit) {
+        super.clearTitle();
+        sequence.trigger(project, context, visit, nowMs());
+    }
+
+    @Override public final void clearTitle() {
+        sequence.clear();
+        super.clearTitle();
+    }
+
     @Override
     public final void renderTitle(String title, String color, String subtitle, String subtitleColor) {
         // 只在触发时读取工程，打开草稿或应用新时长不会重置正在播放的时间轴。
+        sequence.clear();
         TitleProject project = ClientConfig.getTitleProject();
         TitleTiming timing = project == null ? null : project.timing();
         if (!start(title, subtitle, timing, clockMs(timing))) return;
@@ -41,9 +58,15 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
     }
 
     private void draw(GuiGraphicsExtractor context) {
-        if (currentText == null || client.player == null || !available() || !sample(clockMs())) return;
+        if ((!sequence.active() && currentText == null) || client.player == null || !available()) return;
         int width = client.getWindow().getGuiScaledWidth();
         int height = client.getWindow().getGuiScaledHeight();
+        if (sequence.active()) {
+            TitlePreviewRenderer.drawSequence(context, width, height, sequence.frames(nowMs()),
+                    ClientConfig.getTitleSize(), ClientConfig.getSubtitleSize(), cpu, ClientConfig.titleFonts().current(), false);
+            return;
+        }
+        if (!sample(clockMs())) return;
         TitlePreviewRenderer.drawFrame(context, width, height, currentText, currentColor, currentSubtitle,
                 currentSubtitleColor, ClientConfig.getTitleSize(), ClientConfig.getSubtitleSize(),
                 cpu, lastAlpha, lastYOffset, colorTimeMs, ClientConfig.titleFonts().current(), false);

@@ -58,6 +58,12 @@ $testPython = '.\.deps\ingame-test-venv\Scripts\python.exe'
 & $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-editor
 ```
 
+单独运行 `gui.title-editor-rules` 可验收四级域名规则。用例在隔离世界创建“望川郡 → 白鹭渡 → 旧码头 → 北门”和同级的石桥西、石桥东，从设置新建四级规则、调整图层顺序并模拟进入。应用后重新进入北门，再依次跨过同样显示为“石桥”的两处真实域名。先检查石桥西的空副字幕收起，再检查石桥东出现自己的“桥东小径”。脚本通过原版动作栏字形和青色、粉色两组像素核对全屏试播与真实 HUD 的文字、顺序和位置。报告分别保留 `title.rule-preview`、`title.rule-gate`、`title.rule-bridge` 和 `title.rule-union` 截图。
+
+```powershell
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-editor-rules
+```
+
 ```powershell
 & $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --minecraft-dir L:\cs --no-build --provision --case 'gui.*' --case 'hud.*'
 ```

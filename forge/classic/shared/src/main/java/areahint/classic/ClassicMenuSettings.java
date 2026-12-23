@@ -2,6 +2,7 @@ package areahint.classic;
 
 import areahint.data.ConfigData;
 import areahint.font.TitleFontStore;
+import areahint.titleeditor.TitleProject;
 import java.io.IOException;
 import java.util.*;
 
@@ -44,14 +45,19 @@ final class ClassicMenuSettings {
     private String t(String key) { return ui.t(key); }
     private String label(String op) { return t("screen.areahint.config."+FIELDS.get(op)); }
 
+    private void openEditor(boolean layers) {
+        ui.open(t("areahint.title_editor.title"),page -> {
+            if (page.titleEditor != null) return;
+            page.titleEditor = new ClassicTitleEditor(ui,draft);
+            if (layers) page.titleEditor.panel.openLayers();
+        });
+    }
+
     void open() {
         draft=ClassicClientSettings.get().copy();
         fontDraft=ClassicClientSettings.titleFonts.edit();
         ui.open(t("screen.areahint.config.title"),p -> {
-            String editor = t("areahint.title_editor.title");
-            p.action(editor,() -> ui.open(editor,page -> {
-                if (page.titleEditor == null) page.titleEditor = new ClassicTitleEditor(ui,draft);
-            }));
+            p.action(t("areahint.title_editor.title"),() -> openEditor(false));
             for (String field:FIELDS.keySet()) {
                 p.action(label(field)+"   "+value(field),() -> select(field));
                 if ("font".equals(field)) {
@@ -101,7 +107,8 @@ final class ClassicMenuSettings {
             case "enabled": return on(draft.isEnabled());
             case "frequency": return ConfigData.formatFrequency(draft.getFrequency())+" Hz";
             case "soundlevel": return ConfigData.formatSoundLevel(draft.getSoundLevel());
-            case "titlestyle": return t("commandui.titlestyle."+draft.getTitleStyle());
+            case "titlestyle": return draft.isCustomTitleStyle() ? t("screen.areahint.config.value.custom")
+                    : t("commandui.titlestyle."+draft.getTitleStyle());
             case "hideParentTitleOnReturn": return on(draft.shouldHideParentTitleOnReturn());
             case "titlesize": return size(draft.getTitleSize());
             case "font": return t(fontDraft.preview()!=null ? "screen.areahint.config.font.reset" :
@@ -206,6 +213,11 @@ final class ClassicMenuSettings {
             } else {
                 List<String> values="hintrender".equals(op) ? Arrays.asList("CPU","OpenGL") : "titlestyle".equals(op)
                         ? Arrays.asList("full","simple","mixed") : Arrays.asList("tp","minecraft:tp","teleport","minecraft:teleport");
+                if ("titlestyle".equals(op)) {
+                    TitleProject project = draft.getTitleProject();
+                    if (project != null && project.hasCustomLayout())
+                        p.action(t("screen.areahint.config.value.custom"),() -> openEditor(true));
+                }
                 for (String v:values) p.action("titlestyle".equals(op)?t("commandui.titlestyle."+v):v,() -> choose(op,v));
             }
         });

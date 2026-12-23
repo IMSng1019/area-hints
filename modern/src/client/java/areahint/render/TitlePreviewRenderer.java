@@ -4,6 +4,10 @@ import areahint.data.ConfigData;
 import areahint.font.TitleFont;
 import areahint.titleeditor.TitlePlayback;
 import areahint.titleeditor.TitleTiming;
+import areahint.titleeditor.TitleContext.Part;
+import areahint.titleeditor.TitleLayout;
+import areahint.titleeditor.TitleSequence;
+import java.util.List;
 import areahint.util.GuiMatrixCompat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -11,6 +15,37 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 /** 编辑器画布与游戏 HUD 使用相同的逻辑屏幕尺寸、字体测量和分行规则。 */
 public final class TitlePreviewRenderer {
     private TitlePreviewRenderer() {}
+
+    public static void drawSequence(GuiGraphicsExtractor context, int width, int height,
+                                    List<TitleSequence.Frame> frames, String titleSize, String subtitleSize,
+                                    boolean cpu, TitleFont font, boolean preview) {
+        var renderer = Minecraft.getInstance().font;
+        TitleLayout.draw(frames, width, height, ConfigData.getSizeScale(titleSize),
+                TitleRenderHelper.getSubtitleScale(titleSize, subtitleSize), renderer.lineHeight, new TitleLayout.Painter() {
+            @Override public List<String> wrap(String text, int available, float scale) {
+                return TitleRenderHelper.buildSubtitleLinesNormalized(text, renderer, available, scale, font);
+            }
+
+            @Override public float width(String text) {
+                return font == null ? renderer.width(text) : font.width(text, renderer::width);
+            }
+
+            @Override public void line(List<Part> parts, float x, float y, float scale, float alpha, long millis) {
+                GuiMatrixCompat.push(context);
+                try {
+                    GuiMatrixCompat.translate(context, x, y);
+                    TitleRenderHelper.drawParts(context, renderer, parts, scale, alpha, cpu, font, millis, preview);
+                } finally {
+                    GuiMatrixCompat.pop(context);
+                }
+            }
+
+            @Override public void decoration(float left, float top, float length, float alpha) {
+                int y = Math.round(top);
+                context.fill(Math.round(left), y, Math.round(left + length), y + 1, ((int) (alpha * 255) << 24) | 0xffffff);
+            }
+        });
+    }
 
     // 画布缩放交给外层矩阵，模拟屏幕内的字号和自动换行宽度不受面板宽度影响。
     public static void draw(GuiGraphicsExtractor context, int width, int height, String title, String color,

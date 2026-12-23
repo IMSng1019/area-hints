@@ -44,7 +44,7 @@ final class ClientPresentation {
     }
 
     static void clear() {
-        HUD.clear();
+        HUD.clearDisplay();
         ClassicClientLog.reset();
         title=""; started=0;
     }

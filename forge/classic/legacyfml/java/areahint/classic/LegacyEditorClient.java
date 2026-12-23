@@ -24,7 +24,10 @@ final class LegacyEditorClient {
         LegacyPersonal.API.connection(current);
         String dim = player == null ? null : ClassicAreas.dimension(player.dimension);
         if (connection != current || !java.util.Objects.equals(dim, currentDimension)) {
-            if (connection != current) ClassicMenuFlow.clearPreview();
+            if (connection != current) {
+                ClassicMenuFlow.clearPreview();
+                LegacyPersonal.HUD.clear();
+            } else LegacyPersonal.HUD.leaveDimension();
             MODEL.reset();
             ClassicEasyAdd.reset();
             ClassicRecording.end();

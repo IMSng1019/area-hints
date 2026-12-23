@@ -1,6 +1,7 @@
 package areahint.classic;
 
 import areahint.data.ConfigData;
+import areahint.titleeditor.TitleProject;
 import com.google.gson.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -157,6 +158,12 @@ public final class ClassicClientSettings {
                 data.addProperty(field,value); break;
             case "titlestyle":
                 if (!ConfigData.isValidStyleMode(value)) throw new IllegalArgumentException(value);
+                // 仅暂时覆盖自定义排版，保留每条规则的时长、播放模式和可恢复的图层。
+                TitleProject project = TitleProject.read(data.get("titleProject"));
+                if (project != null && project.hasCustomLayout()) {
+                    project.legacyLayout = true;
+                    data.add("titleProject",project.toJson());
+                }
                 data.addProperty(field,value); break;
             case "titlesize": case "replacesubtitlesize":
                 if (!("replacesubtitlesize".equals(cmd) && "auto".equals(value)) && !ConfigData.isValidSize(value))

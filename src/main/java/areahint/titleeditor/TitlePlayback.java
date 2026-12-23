@@ -49,7 +49,7 @@ public class TitlePlayback {
         return true;
     }
 
-    public final void clearTitle() {
+    public void clearTitle() {
         currentText = currentSubtitle = null;
         timing = null;
         animationState = AnimationState.NONE;

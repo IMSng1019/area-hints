@@ -1,7 +1,7 @@
 package areahint.gui;
 
 import areahint.AreashintClient;
-import areahint.AreashintClient.TitleContent;
+import areahint.AreashintClient.TitlePreview;
 import areahint.config.ClientConfig;
 import areahint.data.ConfigData;
 import areahint.font.TitleFont;
@@ -19,9 +19,7 @@ public final class TitleEditorScreen extends Screen {
     private final Screen parent;
     private final ConfigData settings;
     private final TitleEditorPanel panel;
-    private final TitleContent live = AreashintClient.previewTitle();
-    private final TitleContent sample = new TitleContent(I18nManager.translate("areahint.title_editor.sample"),
-            "#FFFFFF", I18nManager.translate("areahint.title_editor.sample_subtitle"), "#FFE0A3");
+    private final TitlePreview live = AreashintClient.previewTitle();
     private final TitleFont titleFont = ClientConfig.titleFonts().current();
     private final boolean cpu = "CPU".equals(ClientConfig.getHintRender());
 
@@ -31,6 +29,13 @@ public final class TitleEditorScreen extends Screen {
         this.settings = settings;
         panel = new TitleEditorPanel(ClientConfig.copy(), titleFont == null ? "Minecraft" : titleFont.name(),
                 live != null, I18nManager::translate);
+        if (live != null) panel.liveContext(live.context());
+    }
+
+    public static TitleEditorScreen layers(Screen parent, ConfigData settings) {
+        TitleEditorScreen screen = new TitleEditorScreen(parent, settings);
+        screen.panel.openLayers();
+        return screen;
     }
 
     private static long now() { return System.nanoTime() / 1_000_000L; }
@@ -57,15 +62,20 @@ public final class TitleEditorScreen extends Screen {
             @Override
             public void preview(int x, int y, int w, int h, String titleSize, String subtitleSize,
                                 TitleTiming.Frame frame, long elapsedMs) {
-                TitleContent content = panel.useLive() ? live : sample;
                 context.enableScissor(x, y, x + w, y + h);
                 GuiMatrixCompat.push(context);
                 try {
                     GuiMatrixCompat.translate(context, x, y);
                     GuiMatrixCompat.scale(context, (float) w / width, (float) h / height);
-                    TitlePreviewRenderer.draw(context, width, height, content.text(), content.color(),
-                            content.subtitle(), content.subtitleColor(), titleSize, subtitleSize, cpu,
-                            frame, elapsedMs, titleFont);
+                    if (live != null && panel.standardPreview()) {
+                        var content = live.standard();
+                        TitlePreviewRenderer.draw(context, width, height, content.text(), content.color(),
+                                content.subtitle(), content.subtitleColor(), titleSize, subtitleSize, cpu,
+                                frame, elapsedMs, titleFont);
+                    } else {
+                        TitlePreviewRenderer.drawSequence(context, width, height, panel.frames(elapsedMs),
+                                titleSize, subtitleSize, cpu, titleFont, true);
+                    }
                 } finally {
                     GuiMatrixCompat.pop(context);
                     context.disableScissor();

@@ -1102,7 +1102,8 @@ public class ClientNetworking {
      */
     private static void displayTitleStyleInfo(MinecraftClient client) {
         if (client.player != null) {
-            String style = ClientConfig.getTitleStyle();
+            String style = ClientConfig.isCustomTitleStyle()
+                    ? I18nManager.translate("screen.areahint.config.value.custom") : ClientConfig.getTitleStyle();
             sendChatMessage(client.player, net.minecraft.text.Text.of(I18nManager.translate("message.message.general_48") + style));
         }
     }

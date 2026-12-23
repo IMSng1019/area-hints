@@ -24,7 +24,8 @@ public class TitleStyleUI {
         if (client.player == null) return;
 
         client.player.sendMessage(Text.of(I18nManager.translate("gui.title.general_2")), false);
-        client.player.sendMessage(Text.of(I18nManager.translate("gui.message.general_9") + getStyleDisplayName(currentStyle)), false);
+        client.player.sendMessage(Text.of(I18nManager.translate("gui.message.general_9") + (areahint.config.ClientConfig.isCustomTitleStyle()
+                ? I18nManager.translate("screen.areahint.config.value.custom") : getStyleDisplayName(currentStyle))), false);
         client.player.sendMessage(Text.of(I18nManager.translate("gui.prompt.general_4")), false);
         client.player.sendMessage(Text.of(""), false);
 

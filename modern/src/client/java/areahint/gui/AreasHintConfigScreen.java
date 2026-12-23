@@ -121,7 +121,12 @@ public class AreasHintConfigScreen extends Screen {
             draft.setHintRender(nextRenderMode(draft.getHintRender()));
             button.setMessage(renderText(draft.getHintRender()));
         }));
-        this.list.addButton("screen.areahint.config.title_style", cycleButton(styleText(draft.getTitleStyle()), button -> {
+        this.list.addButton("screen.areahint.config.title_style", cycleButton(draft.isCustomTitleStyle()
+                ? Component.literal(t("screen.areahint.config.value.custom")) : styleText(draft.getTitleStyle()), button -> {
+            if (draft.isCustomTitleStyle()) {
+                areahint.util.ClientScreenCompat.setScreen(this.minecraft, TitleEditorScreen.layers(this, draft));
+                return;
+            }
             draft.setTitleStyle(nextValue(draft.getTitleStyle(), STYLE_MODES));
             button.setMessage(styleText(draft.getTitleStyle()));
         }));

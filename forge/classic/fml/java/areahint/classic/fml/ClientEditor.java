@@ -157,8 +157,11 @@ public final class ClientEditor {
     private static void updateWorld(Minecraft mc) {
         String dim = mc.player == null || mc.world == null ? null : ClientPlatform.dimension(mc);
         if (java.util.Objects.equals(dim, current) && connection == mc.getConnection()) return;
-        if (connection != mc.getConnection()) boundaries = ClassicClientSettings.get().isBoundVizEnabled();
-        if (connection != mc.getConnection()) areahint.classic.ClassicMenuFlow.clearPreview();
+        if (connection != mc.getConnection()) {
+            boundaries = ClassicClientSettings.get().isBoundVizEnabled();
+            areahint.classic.ClassicMenuFlow.clearPreview();
+            ClientPresentation.HUD.clear();
+        } else ClientPresentation.HUD.leaveDimension();
         connection = mc.getConnection();
         ClientPresentation.API.connection(connection);
         current = dim;

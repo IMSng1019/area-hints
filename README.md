@@ -715,7 +715,30 @@ Hold the action key (**X** by default) and open **Settings → Area Title Editor
 - The preview uses the current location's title, colors and subtitle. Areas without a subtitle show just the title. Switch to sample text using **Area preview** or use **Full-screen preview** to see the actual HUD scale. Previews are silent.
 - Use the size buttons to cycle through presets or click a value to enter a scale from 0.1 to 8. Subtitles also support automatic sizing. The `titlesize` and `replacesubtitlesize` commands still change sizes independently.
 - Enter durations in ticks. Each tick lasts 50 ms. Fade in, hold and fade out default to 10, 60 and 6 ticks. Set the hold to 100 ticks and the title starts moving up at tick 110 and disappears at tick 116. Drag to seek, press Space to play or pause, and use the arrow keys to move one tick at a time.
-- **Apply** saves the sizes and timing immediately for the next title. **Cancel** discards the editor draft. Choose **Default timing** and apply to restore the original animation while keeping the sizes. The project stores no area data or sample text.
+- **Apply** saves the local project for the next entry. **Cancel** discards the draft. **Default timing** resets just the selected style. The project stores no world data, samples or visit history.
+
+#### Level rules and layers
+
+1. In **Test**, pick a sample level or keep the current location. Open **Rules → Add rule** and enter the level or pick a dimension (level 0.5). A new rule copies the selected style. Use **Assign** to share a style across rules.
+2. Filter by first visit or revisit, subtitle and union name. Each filter is optional. Use the arrows to order the rules. The first rule satisfying every filter wins. The default style applies when nothing matches or a referenced style is deleted.
+3. In **Layers**, choose a style to edit. Add, reorder or delete layers. Pick a source, real or display name, offsets, relative size, color, motion and underline. Enter a color such as `#55FFFF` or clear it with × to inherit. **Quick** edits the selected style's timing.
+4. In **Test**, check the matching rule and use **Test entry** to simulate successive arrivals. First visits are tracked per connection, dimension and area ID, using real names for older data. Changing dimensions preserves visits. Disconnecting resets them. Previewing never counts as a visit. Hiding titles on return to a parent still applies.
+
+For a level 4 style, change the original title to the current area, keep its subtitle, add a layer two levels up and move it to the top, then add a level 1 footer. This skips level 3. Switch the first layer to one level up to see the parent instead. Missing ancestors, invalid links and cycles hide unavailable bindings. Display names prefer union names. Two areas sharing one display name can trigger independently. A missing subtitle removes its underline and space. Only the current area's `subtitle` and `subtitlecolor` are used. Dimensions never supply subtitles.
+
+Custom layouts appear as **Custom** in title style settings. Choosing an original `titlestyle` temporarily uses the standard title and subtitle. Choose **Enable custom layout** to restore the layers. Existing size, font and sound controls still apply.
+
+#### Switching areas
+
+| Mode | What happens on arrival |
+| --- | --- |
+| Replace now | Start the new title immediately. This is the default. |
+| Crossfade | Fade out the previous title as the new one starts. Set the overlap in milliseconds. |
+| Queue | Capture the content and style at arrival. At the waiting limit, drop the oldest waiting title and keep the active one. |
+| Text only | Keep the same style's clock and refresh text, colors and layout. A different style or timing starts a fresh title. |
+| Show together | Stack or use columns with adjustable spacing. Drop the oldest title at the limit. |
+
+Sounds still play once on actual entry. Changing dimensions or disconnecting clears playback. On classic Forge, older servers that only send plain titles can only display the received content with the default style's timing.
 
 ### Title styles and rendering
 

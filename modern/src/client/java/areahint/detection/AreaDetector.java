@@ -9,6 +9,7 @@ import areahint.util.AreaDataConverter;
 import areahint.debug.ClientDebugManager;
 import areahint.debug.ClientDebugManager.DebugCategory;
 import areahint.render.DomainRenderer;
+import areahint.titleeditor.TitleContext;
 
 import java.nio.file.Path;
 import java.util.*;
@@ -413,6 +414,19 @@ public class AreaDetector {
         return result;
     }
     
+    // 一次触发固定同一份名称索引，父链查找与实际检测共用真实名称。
+    public TitleContext titleContext(AreaData area, String dimension, String name, String color) {
+        Map<String, AreaData> byName = index.areasByName;
+        return TitleContext.create(dimension, name, color, ClientConfig.getTitleStyle(),
+                titleNode(area), key -> titleNode(byName.get(key)));
+    }
+
+    private static TitleContext.Node titleNode(AreaData area) {
+        if (area == null) return null;
+        return new TitleContext.Node(area.getName(), area.getLevel(), area.getBaseName(), area.getSurfacename(),
+                area.getColor(), area.getSubtitle(), area.getSubtitleColor());
+    }
+
     /** 返回检测索引中的直属上级域名，层级错误或断链时停止回溯。 */
     public String getParentAreaName(String name) {
         Map<String, AreaData> byName = index.areasByName;

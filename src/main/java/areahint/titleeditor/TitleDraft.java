@@ -2,33 +2,41 @@ package areahint.titleeditor;
 
 import areahint.data.ConfigData;
 
-/** 只编辑当前工程的公共字号与默认片段，示例文字、播放头和世界数据不进入工程。 */
+/** 样式和规则仅在应用时提交，公共字号仍与原指令使用相同配置。 */
 public final class TitleDraft {
     private String titleSize, subtitleSize;
-    private TitleTiming timing;
+    private final TitleProject project;
+    private int selected;
     private boolean legacy;
     private final boolean unreadable;
 
     public TitleDraft(ConfigData source) {
         titleSize = source.getTitleSize();
         subtitleSize = source.getSubtitleSize();
-        TitleProject project = source.getTitleProject();
-        unreadable = project == null && source.titleProjectJson() != null;
-        timing = project == null ? TitleTiming.DEFAULT : project.timing();
+        TitleProject stored = source.getTitleProject();
+        unreadable = stored == null && source.titleProjectJson() != null;
+        project = stored == null ? new TitleProject(TitleTiming.DEFAULT) : stored;
     }
 
-    // 输入不完整时可丢弃本次修改，不把越界数字的前几位当成有效值提交。
+    // 数字输入可回滚到编辑前的整份草稿，嵌套图层不可与原草稿共享。
     TitleDraft(TitleDraft source) {
         titleSize = source.titleSize;
         subtitleSize = source.subtitleSize;
-        timing = source.timing;
+        project = source.project.copy();
+        selected = source.selected;
         legacy = source.legacy;
         unreadable = source.unreadable;
     }
 
+    public TitleProject project() { return project; }
+    public void selectStyle(int index) {
+        if (index >= 0 && index < project.styles.size()) selected = index;
+    }
+    public int styleIndex() { return Math.min(selected, project.styles.size() - 1); }
+    public TitleProject.Style style() { return project.styles.get(styleIndex()); }
     public String titleSize() { return titleSize; }
     public String subtitleSize() { return subtitleSize; }
-    public TitleTiming timing() { return timing; }
+    public TitleTiming timing() { return style().timing; }
     public boolean canEditTiming() { return !unreadable; }
 
     public void size(boolean subtitle, String value) {
@@ -38,21 +46,20 @@ public final class TitleDraft {
 
     public void timing(TitleTiming timing) {
         if (unreadable) return;
-        this.timing = java.util.Objects.requireNonNull(timing);
+        style().timing = java.util.Objects.requireNonNull(timing);
         legacy = false;
     }
 
     public void resetTiming() {
         if (unreadable) return;
-        timing = TitleTiming.DEFAULT;
-        legacy = true;
+        style().timing = TitleTiming.DEFAULT;
+        legacy = styleIndex() == 0;
     }
 
-    // 外层设置可能还留有其他未确认修改，不用整份配置覆盖它。
     public void mergeInto(ConfigData target) {
         target.setTitleSize(titleSize);
         target.setSubtitleSize(subtitleSize);
-        // 未识别的工程继续原样留在配置中，避免旧客户端改字号时丢失新版图层。
-        if (!unreadable) target.setTitleProject(legacy ? null : new TitleProject(timing));
+        // 重置单套时长不能丢掉其他等级、规则和局部表现，未知格式始终保留原文。
+        if (!unreadable) target.setTitleProject(legacy && !project.advanced() ? null : project);
     }
 }

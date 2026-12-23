@@ -2,6 +2,8 @@ package areahint.render;
 
 import areahint.AreashintClient;
 import areahint.config.ClientConfig;
+import areahint.titleeditor.TitleProject;
+import areahint.titleeditor.TitleContext;
 import net.minecraft.client.Minecraft;
 
 /**
@@ -15,7 +17,7 @@ public class RenderManager {
     private final VulkanRender vulkanRender;
     
     // 当前渲染器
-    private IRender currentRender;
+    private TitleHudRenderer currentRender;
     
     // Minecraft客户端实例
     private final Minecraft client;
@@ -98,6 +100,10 @@ public class RenderManager {
             return;
         }
         currentRender.renderTitle(areaName, color != null ? color : "#FFFFFF", subtitle, subtitleColor);
+    }
+
+    public void showProject(TitleProject project, TitleContext context, TitleProject.Visit visit) {
+        currentRender.showProject(project, context, visit);
     }
 
     /**

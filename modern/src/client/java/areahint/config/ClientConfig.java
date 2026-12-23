@@ -20,6 +20,8 @@ public class ClientConfig {
     private static ConfigData config = new ConfigData();
     // 配置是否已经加载
     private static boolean loaded = false;
+    // 配置替换时才解析工程，检测热路径只读取生效快照，编辑器另从 copy() 建草稿。
+    private static TitleProject activeTitleProject;
     private static TitleFontStore titleFonts;
 
     public static TitleFontStore titleFonts() {
@@ -49,6 +51,7 @@ public class ClientConfig {
     public static void load() {
         Path configFile = AreashintClient.getConfigFile();
         config = FileManager.readConfigData(configFile);
+        activeTitleProject = config.getTitleProject();
         titleFonts = new TitleFontStore(configFile.getParent());
         loaded = true;
         AreashintClient.LOGGER.info("已加载配置: 频率={}, 渲染方式={}, 域名标题样式={}, 域名标题大小={}, 副字幕大小={}",
@@ -94,7 +97,11 @@ public class ClientConfig {
     }
 
     public static TitleProject getTitleProject() {
-        return config.getTitleProject();
+        return activeTitleProject;
+    }
+
+    public static boolean isCustomTitleStyle() {
+        return config.isCustomTitleStyle();
     }
 
     // 仅提交跳字编辑项，失败时继续使用原配置，避免重载世界索引或再次触发提示音。
@@ -103,6 +110,7 @@ public class ClientConfig {
         draft.mergeInto(next);
         if (!loaded || !FileManager.writeConfigData(AreashintClient.getConfigFile(), next)) return false;
         config = next;
+        activeTitleProject = config.getTitleProject();
         return true;
     }
 
@@ -116,6 +124,7 @@ public class ClientConfig {
         }
 
         config = newConfig.copy();
+        activeTitleProject = config.getTitleProject();
         save();
     }
 
@@ -190,6 +199,8 @@ public class ClientConfig {
     public static void setTitleStyle(String titleStyle) {
         String normalizedStyle = ConfigData.normalizeStyleMode(titleStyle);
         config.setTitleStyle(normalizedStyle);
+        config.useLegacyTitleStyle(true);
+        activeTitleProject = config.getTitleProject();
         save();
     }
 

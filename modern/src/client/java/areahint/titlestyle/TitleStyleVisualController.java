@@ -20,16 +20,22 @@ public final class TitleStyleVisualController {
             "commandui.titlestyle.title",
             "commandui.titlestyle.prompt",
             currentStyleDetail(),
-            styleOptions(),
+            styleOptions(parent),
             () -> CommandUiActions.runCommand("areahint titlestyle cancel")));
     }
 
-    private static List<WizardOptionScreen.OptionSpec> styleOptions() {
-        return List.of(
+    private static List<WizardOptionScreen.OptionSpec> styleOptions(Screen parent) {
+        List<WizardOptionScreen.OptionSpec> options = new java.util.ArrayList<>();
+        if (ClientConfig.isCustomTitleStyle()) {
+            options.add(new WizardOptionScreen.OptionSpec("screen.areahint.config.value.custom", "", -1,
+                    () -> setScreen(areahint.gui.TitleEditorScreen.layers(parent, ClientConfig.copy()))));
+        }
+        options.addAll(List.of(
             option("commandui.titlestyle.full", "full"),
             option("commandui.titlestyle.simple", "simple"),
             option("commandui.titlestyle.mixed", "mixed")
-        );
+        ));
+        return options;
     }
 
     private static WizardOptionScreen.OptionSpec option(String labelKey, String style) {
@@ -44,7 +50,8 @@ public final class TitleStyleVisualController {
     }
 
     private static String currentStyleDetail() {
-        return format("commandui.titlestyle.detail", styleDisplayName(ClientConfig.getTitleStyle()));
+        return format("commandui.titlestyle.detail", ClientConfig.isCustomTitleStyle()
+                ? I18nManager.translate("screen.areahint.config.value.custom") : styleDisplayName(ClientConfig.getTitleStyle()));
     }
 
     private static String styleDisplayName(String style) {

@@ -672,6 +672,30 @@ def title_font(ctx):
         ui.evidence["checks"].extend(["拖入预览与取消", "保存 TTF", "显示中英混排标题和两行副字幕", "恢复默认字体"])
 
 
+def _open_title_editor(ui):
+    ui.click(ui.label_button(ui.panel(), "commandui.button.settings"))
+    page = ui.screen("AreasHintConfigScreen")
+    key = "areahint.title_editor.title"
+    for _ in range(12):
+        if any(plain(w["text"]) == ui.labels[key] for w in _actionable(page, "button")):
+            ui.click(ui.label_button(page, key))
+            view = ui.wait_view(lambda v: _short(v) == "TitleEditorScreen" and _actionable(v),
+                                "从设置打开跳字编辑器并绘制第一帧")
+            ui.validate(view)
+            return view
+        page = ui.page_next(page)
+    raise AssertionError("配置面板缺少跳字编辑器入口")
+
+
+def _title_control(ui, name):
+    def find(view):
+        return [w for w in _actionable(view) if w.get("editorId") == name]
+    view = ui.wait_view(find, f"等待跳字编辑器控件 {name}")
+    matches = find(view)
+    assert len(matches) == 1, f"找不到唯一的跳字编辑器控件 {name}"
+    return matches[0]
+
+
 def title_editor(ctx):
     import time
     from hud_cases import TITLE, SUBTITLE, _after_fade, _capture, _hold, _set_option, layout_errors as hud_errors
@@ -684,23 +708,10 @@ def title_editor(ctx):
         timing = {"enterMs": 500, "holdMs": 5000, "exitMs": 300}
 
         def open_editor():
-            ui.click(ui.label_button(ui.panel(), "commandui.button.settings"))
-            page = ui.screen("AreasHintConfigScreen")
-            key = "areahint.title_editor.title"
-            for _ in range(12):
-                if any(plain(w["text"]) == ui.labels[key] for w in _actionable(page, "button")):
-                    ui.click(ui.label_button(page, key))
-                    view = ui.wait_view(lambda v: _short(v) == "TitleEditorScreen" and _actionable(v),
-                                        "从设置打开跳字编辑器并绘制第一帧")
-                    ui.validate(view)
-                    return view
-                page = ui.page_next(page)
-            raise AssertionError("配置面板缺少跳字编辑器入口")
+            return _open_title_editor(ui)
 
         def control(name):
-            matches = [w for w in _actionable(ui.snapshot()) if w.get("editorId") == name]
-            assert len(matches) == 1, f"找不到唯一的跳字编辑器控件 {name}"
-            return matches[0]
+            return _title_control(ui, name)
 
         def finish(name):
             ui.click(control(name))
@@ -815,6 +826,157 @@ def title_editor(ctx):
             _set_option(game, "replacesubtitlesize", "subtitlesize", initial[1])
 
 
+def _check_rule_ink(masks, expected, scale):
+    """上下顺序、颜色和行数均独立于编辑器工程，文字用原版动作栏的实际字形核对。"""
+    from player_text import _match, _unpack
+
+    observed = sorted([(line["bounds"][1], kind, line) for kind in ("title", "subtitle")
+                       for line in masks[kind]], key=lambda item: item[0])
+    assert len(observed) == len(expected), f"预期 {len(expected)} 行，实际 {len(observed)} 行"
+    rows = []
+    for (top, kind, line), text, samples in zip(observed, expected, masks["references"], strict=True):
+        assert kind == ("subtitle" if text in ("往来皆是客", "桥东小径") else "title"), f"{text} 的图层颜色不符"
+        assert not rows or top > rows[-1]["bounds"][3], f"{text} 与上一行重叠"
+        assert len(samples) == 1, f"未分离出 {text} 的唯一原版参考"
+        score = _match(_unpack(samples[0]), _unpack(line), 1 if scale <= 3 else 2)[0]
+        assert score >= .88, f"{text} 与原版动作栏笔画的交并比只有 {score:.3f}"
+        rows.append(dict(text=text, bounds=line["bounds"], score=round(score, 4)))
+    return rows
+
+
+def title_editor_rules(ctx):
+    import time
+    from hud_cases import _capture, _set_option
+
+    with session(ctx) as ui:
+        game = ui.game
+        original = game.config()
+        assert not original.get("titleProject"), "跳字规则用例需要无工程的独立测试实例"
+        settings = (("titlesize", "titleSize", original.get("titleSize", "medium")),
+                    ("replacesubtitlesize", "subtitlesize", original.get("subtitlesize", "auto")))
+        gate = ["白鹭渡", "北门", "往来皆是客", "望川郡"]
+        bridge = ["白鹭渡", "石桥", "望川郡"]
+        east = ["白鹭渡", "石桥", "桥东小径", "望川郡"]
+
+        def click(*names):
+            for name in names:
+                ui.click(_title_control(ui, name))
+
+        def apply():
+            click("apply")
+            ui.screen("AreasHintConfigScreen")
+            ui.leave()
+
+        def arrive(name, x):
+            game.place(x, 16.5)
+            game.wait(lambda: game.state().get("area") == name, "客户端实际命中" + name)
+            game.call("hud", action="clear-chat")
+            game.ticks(12)
+
+        def after_animation():
+            deadline = time.monotonic() + 4
+            game.wait(lambda: time.monotonic() >= deadline, "等待默认 76 刻跳字动画结束")
+
+        def check(label, frames, expected, references):
+            scale = round(ctx.viewport["guiScale"])
+            masks = ctx.call("hud", action="text-ink", frames=frames,
+                             references=[references[text] for text in expected], scale=scale)
+            rows = _check_rule_ink(masks, expected, scale)
+            ui.evidence[label] = dict(rows=rows, frames=frames)
+            return [line["bounds"] for line in rows]
+
+        try:
+            # 对齐原版动作栏的 1 倍字号。上级也有副字幕，故意用于验证绝不补位。
+            for command, key, _ in settings:
+                _set_option(game, command, key, "small")
+            game.close()
+            game.place(248.5, 16.5)
+            game.call("look", yaw=0.0, pitch=85.0)
+            for name, parent, level, x, z, size, surface, sub in (
+                    ("望川郡", None, 1, 252, 0, 32, None, None),
+                    ("白鹭渡", "望川郡", 2, 254, 2, 28, None, None),
+                    ("旧码头", "白鹭渡", 3, 256, 4, 24, None, "上级字幕"),
+                    ("北门", "旧码头", 4, 258, 12, 8, None, "往来皆是客"),
+                    ("石桥西", "旧码头", 4, 268, 14, 4, "石桥", None),
+                    ("石桥东", "旧码头", 4, 274, 14, 4, "石桥", "桥东小径")):
+                extra = dict(subtitle=sub, subtitlecolor="#FF55FF") if sub else {}
+                game.add(rectangle(name, x, z, size, level=level, surfacename=surface, color="#55FFFF",
+                                   **{"base-name": parent}, **extra))
+            arrive("北门", 262.5)
+            _open_title_editor(ui)
+            click("tab_rules", "add_rule", "rule_level")
+            ui.call("text", text="4")
+            ui.call("enter")
+            click("tab_layers", "layer_source+", "add_layer", "layer_n+", "layer_up", "layer_up",
+                  "add_layer", "layer_source+")
+            _title_control(ui, "layer_n")
+            ui.validate(ui.snapshot())
+            ui.capture("layers", ui.snapshot())
+            # 用当前真实域名试播；从全屏预览的稳定帧和退场帧提取字形，不读取渲染器的目标值。
+            click("tab_simulate", "trigger", "expand")
+            _title_control(ui, "collapse")
+            game.ticks(12)
+            preview = [ui.capture("preview-" + str(i), ui.snapshot())[:-4] for i in (1, 2)]
+            # 模拟结束会返回静帧，主动定位末尾才能取得空画布。
+            track = _title_control(ui, "track")
+            assert ui.call("drag-title-head", start=track["x"], end=track["x"] + track["width"] - 1,
+                           y=track["clickY"])
+            assert ui.snapshot()["positionMs"] == 3800
+            preview.extend(ui.capture("ended-" + str(i), ui.snapshot())[:-4] for i in (1, 2))
+            click("collapse")
+            assert not game.config().get("titleProject"), "编辑或试播提前保存了工程"
+            apply()
+            project = game.config()["titleProject"]
+            assert project["version"] == 2 and len(project["rules"]) == 1
+            rule = project["rules"][0]
+            assert (rule["level"], rule["visit"], rule["style"]) == (4, "ANY", 1), rule
+            layers = project["styles"][rule["style"]]["layers"]
+            assert [item["source"] for item in layers] == ["UP", "CURRENT", "SUBTITLE", "LEVEL"], layers
+            assert layers[0]["n"] == 2 and layers[-1]["n"] == 1
+            assert [item["source"] for item in project["styles"][0]["layers"]] == ["TITLE", "SUBTITLE"]
+            assert all(not item["text"] for item in layers), "工程错误保存了本次试播文字"
+            ui.evidence["checks"].append("从设置创建四级规则，默认样式独立，模拟进入未写盘，应用后数据绑定已保存")
+
+            game.place(248.5, 16.5)
+            game.wait(lambda: game.state().get("area") is None, "离开四级域名后重新进入")
+            arrive("北门", 262.5)
+            north = [_capture(ctx, "gate-1"), _capture(ctx, "gate-2")]
+            arrive("石桥西", 270.5)
+            stone = [_capture(ctx, "bridge-1"), _capture(ctx, "bridge-2")]
+            arrive("石桥东", 276.5)
+            union = [_capture(ctx, "union-1"), _capture(ctx, "union-2")]
+            after_animation()
+            faded = [_capture(ctx, "rules-idle-1"), _capture(ctx, "rules-idle-2")]
+            references = {}
+            for text in dict.fromkeys(gate + bridge + east):
+                game.call("hud", action="text-reference", text=text)
+                game.ticks(3)
+                references[text] = _capture(ctx, "rule-ref-" + str(len(references)))
+            ui.evidence["references"] = references
+            shown = check("rule-preview", preview, gate, references)
+            ctx.record_player_state("title.rule-preview", preview[0] + ".png")
+            actual = check("rule-gate", north + faded, gate, references)
+            assert shown == actual, f"全屏预览与实播的四行位置不同 {shown} / {actual}"
+            ctx.record_player_state("title.rule-gate", north[0] + ".png")
+            empty = check("rule-bridge", stone + faded, bridge, references)
+            assert empty[-1][1] < actual[-1][1], "无副字幕时落款没有收起空行"
+            ctx.record_player_state("title.rule-bridge", stone[0] + ".png")
+            check("rule-union", union + faded, east, references)
+            ctx.record_player_state("title.rule-union", union[0] + ".png")
+            ui.evidence["checks"].extend(["试播与实播按原版动作栏字形逐行核对，石桥西没有副字幕或上级补位",
+                                          "同为石桥，进入石桥东后出现自己的副字幕"])
+        finally:
+            ui.leave()
+            game.call("hud", action="text-reference", text="")
+            if game.config().get("titleProject"):
+                _open_title_editor(ui)
+                click("tab_rules", "delete_rule", "tab_layers", "style+", "delete_style", "tab_quick", "reset")
+                apply()
+                assert not game.config().get("titleProject"), "删除规则和样式后未能恢复初始配置"
+            for command, key, old in settings:
+                _set_option(game, command, key, old)
+
+
 def panel_navigation(ctx):
     with session(ctx) as ui:
         view = ui.menu() if ui.classic else ui.panel()
@@ -866,4 +1028,8 @@ def scenarios(target):
         cases.append(Scenario("gui.title-editor", "跳字试播、定位、取消、应用与真实域名延时淡出", title_editor, visual=True,
                               player_states=("title.tick-70", "title.tick-110", "title.tick-116",
                                              "title.cancelled", "title.applied", "title.extended-hud")))
+        cases.append(Scenario("gui.title-editor-rules", "四级域名规则、跨级图层、动态副字幕与无副字幕实播",
+                              title_editor_rules, visual=True,
+                              player_states=("title.rule-preview", "title.rule-gate", "title.rule-bridge",
+                                             "title.rule-union")))
     return cases

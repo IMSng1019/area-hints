@@ -1,5 +1,7 @@
 package areahint.classic;
 
+import areahint.data.ConfigData;
+import areahint.titleeditor.TitleProject;
 import com.google.gson.*;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -93,6 +95,7 @@ final class ClassicMenuTest {
         check(ClassicClientSettings.get().getFrequency()==12.5);
         check(ClassicClientSettings.get().shouldHideParentTitleOnReturn());
         check(ClassicClientSettings.get().getTitleProject().timing().holdMs()==5000);
+        customTitleStyle(ui);
         verifyDimensionNameSettings(game, ui);
         check(ClassicClientSettings.get().getTitleProject()==null);
         check(!ClassicClientSettings.get().shouldHideParentTitleOnReturn());
@@ -136,6 +139,30 @@ final class ClassicMenuTest {
         check(ui.page.visible().stream().anyMatch(row->row.label.endsWith("/areahint editviz")));
         ui.start(null,java.util.Collections.singletonList("南城"));
         check(ui.page.visible().stream().noneMatch(row->"commandui.tcp.title".equals(row.label)));
+    }
+
+    private static void customTitleStyle(ClassicMenuFlow ui) throws java.io.IOException {
+        ConfigData settings = ClassicClientSettings.get().copy();
+        TitleProject project = settings.getTitleProject();
+        project.styles.get(0).layers.add(new TitleProject.Layer(TitleProject.Source.TOP));
+        settings.setTitleProject(project);
+        ClassicClientSettings.save(settings);
+        click(ui,"commandui.button.settings");
+        click(ui,"screen.areahint.config.title_style   screen.areahint.config.value.custom");
+        click(ui,"screen.areahint.config.value.custom");
+        check(ui.page.titleEditor != null);
+        ui.back();
+        click(ui,"commandui.titlestyle.simple");
+        click(ui,"screen.areahint.config.done");
+        ConfigData changed = ClassicClientSettings.get();
+        check(!changed.isCustomTitleStyle() && changed.getTitleProject().hasCustomLayout());
+        check(changed.getTitleProject().timing().holdMs()==5000);
+        // 旧指令窗口也保留恢复自定义方案的入口。
+        ui.command("titlestyle");
+        click(ui,"screen.areahint.config.value.custom");
+        check(ui.page.titleEditor.panel.draft().project().legacyLayout);
+        ui.back();
+        ui.back();
     }
 
     private static void titleEditor(ClassicMenuFlow ui,double frequency) {

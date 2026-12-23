@@ -3,19 +3,22 @@ package areahint.classic;
 import areahint.render.AreaTitleVisibility;
 import areahint.font.TitleFont;
 import areahint.data.ConfigData;
+import areahint.titleeditor.TitleContext;
+import areahint.titleeditor.TitleContext.Part;
+import areahint.titleeditor.TitleLayout;
 import areahint.titleeditor.TitlePlayback;
 import areahint.titleeditor.TitleProject;
+import areahint.titleeditor.TitleSequence;
 import areahint.titleeditor.TitleTiming;
+import areahint.titleeditor.TitleVisits;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 /** 五个客户端共用主版的显示路径、字体度量和动画，平台只负责绘制实际游戏字形。 */
 public final class ClassicHud {
@@ -26,8 +29,13 @@ public final class ClassicHud {
         void box(float x, float y, float width, float height, int argb);
     }
 
+    private static final TitleProject.Layer MAIN = new TitleProject.Layer(TitleProject.Source.TITLE);
     private final Map<String,JsonObject> index = new HashMap<>();
     private final AreaTitleVisibility titleVisibility = new AreaTitleVisibility();
+    private final TitleVisits visits = new TitleVisits();
+    private final TitleSequence sequence = new TitleSequence();
+    private TitleContext context;
+    private boolean sequenced;
     private List<JsonObject> snapshot;
     private String dimension, name, style, dimensionName, dimensionColor;
     private List<Part> path = Collections.emptyList();
@@ -38,12 +46,29 @@ public final class ClassicHud {
     private int wrapWidth = -1;
     private float wrapScale;
     private Object wrapFont;
+    private String wrapText;
 
     public String title() { return title; }
     public long started() { return started; }
+    TitleContext context() { return context; }
 
+    // 只在真正断开或更换连接时清除本次到访记录。
     public void clear() {
+        visits.clear();
+        clearDisplay();
+    }
+
+    // 在新维度快照抵达前就返回原维度，也属于一次回访。
+    public void leaveDimension() {
+        visits.leave();
+    }
+
+    // 换维度、重载或暂时关闭都要清空队列，但仍保留各维度的首访状态。
+    public void clearDisplay() {
         titleVisibility.reset();
+        sequence.clear();
+        sequenced = false;
+        context = null;
         title = subtitle = "";
         dimension = null;
         snapshot = null;
@@ -51,10 +76,15 @@ public final class ClassicHud {
         index.clear();
         sampled = started = 0;
         timing = null;
+        lines = Collections.emptyList();
+        wrapText = null;
+        wrapFont = null;
         wrapWidth = -1;
     }
 
     public boolean due(long now) {
+        // 隐藏 HUD 时仍按客户端时间淘汰过期片段，不等待下一次域名检测。
+        if (sequence.active()) sequence.advance(now/1_000_000L);
         long interval = Math.max(1, Math.round(1e9 / ClassicClientSettings.get().getFrequency()));
         if (sampled != 0 && now - sampled < interval) return false;
         sampled = now;
@@ -83,52 +113,60 @@ public final class ClassicHud {
         boolean hideOnReturn = ClassicClientSettings.get().shouldHideParentTitleOnReturn();
         if (dimensionChanged) {
             titleVisibility.reset();
+            sequence.clear();
             // 新维度的首次跳字即使同名也应显示。
             if (hideOnReturn) started = 0;
         }
         boolean visible = titleVisibility.update(areaName, hideOnReturn, editor::getParentAreaName);
-        List<Part> next = new ArrayList<>();
-        if (area == null) {
-            next.add(new Part(fallback == null ? dimension : fallback,fallbackColor));
-        } else {
-            LinkedList<JsonObject> chain = new LinkedList<>();
-            Set<String> seen = new HashSet<>();
-            boolean parents = "full".equals(style) || ("mixed".equals(style) && area.get("level").getAsInt()==2);
-            for (JsonObject item=area; item!=null && seen.add(ClassicArea.string(item,"name"));) {
-                chain.addFirst(item);
-                if (!parents) break;
-                item = index.get(ClassicArea.string(item,"base-name"));
-            }
-            for (JsonObject item : chain) {
-                if (!next.isEmpty()) next.add(new Part("·","#FFFFFF"));
-                String surface = ClassicArea.string(item,"surfacename");
-                next.add(new Part(surface == null ? ClassicArea.string(item,"name") : surface, ClassicArea.string(item,"color")));
-            }
-        }
+        JsonElement id = area == null ? null : area.get("id");
+        String stableId = id != null && id.isJsonPrimitive() && id.getAsJsonPrimitive().isString() ? id.getAsString() : null;
+        TitleProject.Visit visit = visits.enter(dimension,name,stableId);
+        // 只在真实变化或快照刷新时沿当前索引取父链，排队项与试播不再依赖可变世界数据。
+        context = TitleContext.create(dimension,fallback,fallbackColor,style,node(area),key -> node(index.get(key)));
         String sub = area == null ? null : ClassicArea.string(area,"subtitle");
         String color = area == null ? null : ClassicArea.string(area,"subtitlecolor");
-        present(next,sub,color,now,visible);
+        present(context.parts(MAIN),sub,color,now,visible,visit);
         if (changed) ClassicClientLog.transition(dimension,fallback,area);
-        return changed;
+        return visit != null;
+    }
+
+    private static TitleContext.Node node(JsonObject area) {
+        if (area == null) return null;
+        return new TitleContext.Node(ClassicArea.string(area,"name"),area.get("level").getAsInt(),
+                ClassicArea.string(area,"base-name"),ClassicArea.string(area,"surfacename"),ClassicArea.string(area,"color"),
+                ClassicArea.string(area,"subtitle"),ClassicArea.string(area,"subtitlecolor"));
     }
 
     /** 同一协议的早期服务端只发送变化后的提示；缺少快照时仍能显示文本。 */
     public void fromPacket(String text,String color,String sub,String subColor,long now) {
-        present(Collections.singletonList(new Part(text,color)),sub,subColor,now,true);
+        context = null;
+        present(Collections.singletonList(new Part(text,color)),sub,subColor,now,true,null);
     }
 
-    private void present(List<Part> next,String sub,String color,long now,boolean visible) {
+    private void present(List<Part> next,String sub,String color,long now,boolean visible,TitleProject.Visit visit) {
         String normalized = TitlePlayback.normalizeSubtitle(sub);
         String body = normalized == null ? "" : normalized;
+        TitleProject project = ClassicClientSettings.get().getTitleProject();
+        // 工程以真实到达为准，纯时长方案也能区分同名联合域名。无工程时保留原来的文本去重。
+        boolean managed = context != null && project != null;
+        boolean trigger = managed ? visit != null : sequenced || started == 0 || !next.equals(path)
+                || !body.equals(subtitle) || !Objects.equals(color,subtitleColor);
         // 即使不播放动画也更新当前域名文本，供调试信息和后续切换使用。
         if (!visible) {
             started = 0;
-        } else if (started == 0 || !next.equals(path) || !body.equals(subtitle) || !Objects.equals(color,subtitleColor)) {
+            sequenced = false;
+            sequence.clear();
+        } else if (trigger) {
             started = now;
-            // 在真实触发时锁定三段时长，应用草稿不能让正在退场的跳字重新出现。
-            TitleProject project = ClassicClientSettings.get().getTitleProject();
-            timing = project == null ? null : project.timing();
-            wrapWidth = -1;
+            sequenced = managed && project.advanced();
+            if (sequenced) {
+                sequence.trigger(project,context,visit,now/1_000_000L);
+            } else {
+                sequence.clear();
+                // 在真实触发时锁定三段时长，应用草稿不能让正在退场的跳字重新出现。
+                timing = project == null ? null : project.timing();
+                wrapWidth = -1;
+            }
         }
         path = next;
         StringBuilder name = new StringBuilder();
@@ -138,28 +176,44 @@ public final class ClassicHud {
         subtitleColor = color;
     }
 
-    // 单独缓存预览的折行结果，保留各级颜色，禁止试播修改检测、去重和音效状态。
-    ClassicHud snapshot() {
-        ClassicHud copy = new ClassicHud();
-        copy.path = path;
-        copy.title = title;
-        copy.subtitle = subtitle;
-        copy.subtitleColor = subtitleColor;
-        return copy;
-    }
-
     public void render(Painter painter,int width,int height,long now,boolean cpu) {
+        ConfigData config = ClassicClientSettings.get();
+        if (sequenced) {
+            if (sequence.active()) drawSequence(painter,width,height,config.getTitleSize(),config.getSubtitleSize(),cpu,
+                    sequence.frames(now/1_000_000L));
+            return;
+        }
         if (started == 0 || title.isEmpty()) return;
         long elapsed = (now-started)/1_000_000L;
         TitleTiming active = timing == null ? TitleTiming.DEFAULT : timing;
         if (elapsed < 0 || elapsed >= active.totalMs()) return;
-        ConfigData config = ClassicClientSettings.get();
         draw(painter,width,height,config.getTitleSize(),config.getSubtitleSize(),cpu,
                 active.at(elapsed),timing == null ? System.currentTimeMillis() : elapsed);
     }
 
-    void draw(Painter painter,int width,int height,String titleSize,String subtitleSize,boolean cpu,
-              TitleTiming.Frame frame,long millis) {
+    // 编辑器与实播只传入各自时间轴的画面，经典版绘制器负责字形、精确颜色和 CPU 底纹。
+    void drawSequence(Painter painter,int width,int height,String titleSize,String subtitleSize,boolean cpu,
+                      List<TitleSequence.Frame> frames) {
+        TitleLayout.draw(frames,width,height,ConfigData.getSizeScale(titleSize),
+                ClassicClientSettings.scale(titleSize,subtitleSize),painter.fontHeight(),new TitleLayout.Painter() {
+            @Override public List<String> wrap(String text,int width,float scale) {
+                return wrapped(painter,text,width,scale);
+            }
+            @Override public float width(String text) {
+                TitleFont font = ClassicClientSettings.titleFonts.current();
+                return font == null ? painter.width(text) : font.width(text,painter::width);
+            }
+            @Override public void line(List<Part> parts,float x,float y,float scale,float alpha,long millis) {
+                ClassicHud.line(painter,parts,x,y,scale,(int)(alpha*255),cpu,millis);
+            }
+            @Override public void decoration(float left,float top,float width,float alpha) {
+                painter.box(left,top,width,1,((int)(alpha*255)<<24) | 0xffffff);
+            }
+        });
+    }
+
+    private void draw(Painter painter,int width,int height,String titleSize,String subtitleSize,boolean cpu,
+                      TitleTiming.Frame frame,long millis) {
         if (!TitlePlayback.visible(frame)) return;
         int alpha = (int)(255*frame.alpha);
         float x = width/2;
@@ -168,16 +222,20 @@ public final class ClassicHud {
         line(painter,path,x,y,titleScale,alpha,cpu,millis);
         if (subtitle.isEmpty()) return;
         float scale = ClassicClientSettings.scale(titleSize,subtitleSize);
-        Object metrics = ClassicClientSettings.titleFonts.current()==null ? painter : ClassicClientSettings.titleFonts.current();
-        if (width!=wrapWidth || scale!=wrapScale || wrapFont!=metrics) {
-            lines = wrap(painter,subtitle,width,scale);
-            wrapWidth=width; wrapScale=scale; wrapFont=metrics;
-        }
         y += Math.round(painter.fontHeight()*titleScale)+4;
-        for (String text : lines) {
+        for (String text : wrapped(painter,subtitle,width,scale)) {
             line(painter,Collections.singletonList(new Part(text,subtitleColor)),x,y,scale,alpha,cpu,millis);
             y+=Math.max(1,Math.round((painter.fontHeight()+2)*scale));
         }
+    }
+
+    private List<String> wrapped(Painter p,String text,int width,float scale) {
+        Object metrics = ClassicClientSettings.titleFonts.current()==null ? p : ClassicClientSettings.titleFonts.current();
+        if (width!=wrapWidth || scale!=wrapScale || wrapFont!=metrics || !text.equals(wrapText)) {
+            lines = wrap(p,text,width,scale);
+            wrapWidth=width; wrapScale=scale; wrapFont=metrics; wrapText=text;
+        }
+        return lines;
     }
 
     private static List<String> wrap(Painter p,String text,int width,float scale) {
@@ -245,14 +303,4 @@ public final class ClassicHud {
         }
     }
 
-    private static final class Part {
-        final String text,color;
-        Part(String text,String color) { this.text=text==null ? "" : text; this.color=color; }
-        @Override public boolean equals(Object object) {
-            if (!(object instanceof Part)) return false;
-            Part other=(Part)object;
-            return text.equals(other.text) && Objects.equals(color,other.color);
-        }
-        @Override public int hashCode() { return Objects.hash(text,color); }
-    }
 }

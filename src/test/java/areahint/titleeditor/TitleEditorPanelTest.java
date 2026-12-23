@@ -72,6 +72,17 @@ class TitleEditorPanelTest implements TitleEditorPanel.Canvas {
         assertNull(active.getTitleProject());
     }
 
+    @Test void standardPreviewPreservesTheLegacyFormattedLineUntilAnAdvancedEdit() {
+        assertTrue(panel.standardPreview());
+        panel.draft().timing(new TitleTiming(100, 500, 300));
+        assertTrue(panel.standardPreview());
+        panel.draft().style().layers.get(0).real = true;
+        assertFalse(panel.standardPreview());
+        panel.draft().style().layers.get(0).real = false;
+        click("live >");
+        assertFalse(panel.standardPreview());
+    }
+
     @Test void invalidInputCannotSaveAPartialNumber() {
         click("60");
         "10000".chars().forEach(panel::type);

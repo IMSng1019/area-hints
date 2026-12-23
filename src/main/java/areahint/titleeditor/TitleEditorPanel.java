@@ -19,7 +19,7 @@ public final class TitleEditorPanel {
 
     public enum Action { NONE, APPLY, CANCEL }
 
-    private static final int WHITE = 0xfff3f7fc, MUTED = 0xffb6c6da, ACCENT = 0xff67e5c4;
+    static final int WHITE = 0xfff3f7fc, MUTED = 0xffb6c6da, ACCENT = 0xff67e5c4;
     private static final int[] PHASE_COLORS = { 0xff74baff, ACCENT, 0xffffb676 };
     private static final String[] FIELDS = { "main", "sub", "enter", "hold", "exit" };
     private static final String[] SIZES = { "auto", "extra_small", "small", "medium_small", "medium",
@@ -27,9 +27,10 @@ public final class TitleEditorPanel {
 
     private TitleDraft draft, beforeInput;
     private final PreviewTransport transport;
+    private final TitleStudioPanel studio;
     private final Function<String, String> translate;
     private final boolean hasLive;
-    private final String info, sound, levels;
+    private final String fontInfo, titleStyle, sound, levels;
     private final List<Hit> hits = new ArrayList<>();
     private Hit dragging;
     private boolean live, expanded, failed;
@@ -44,17 +45,24 @@ public final class TitleEditorPanel {
         this.live = hasLive = live;
         draft = new TitleDraft(active);
         transport = new PreviewTransport(draft.timing());
-        info = t("font") + " " + fontName + "   " + t("style") + " "
-                + translate.apply("screen.areahint.config.value.style." + active.getTitleStyle());
+        studio = new TitleStudioPanel(this, translate, active.getTitleStyle());
+        fontInfo = t("font") + " " + fontName;
+        titleStyle = translate.apply("screen.areahint.config.value.style." + active.getTitleStyle());
         sound = t("sound") + " " + (ConfigData.SOUND_EVENT_NONE.equals(active.getSoundEvent())
                 ? translate.apply("screen.areahint.config.value.off") : active.getSoundEvent());
         levels = t("pitch") + " " + active.getSoundPitch() + "    " + t("volume") + " "
                 + Math.round(active.getSoundLevel() * 100) + "%";
     }
 
-    private String t(String name) { return translate.apply("areahint.title_editor." + name); }
+    String t(String name) { return translate.apply("areahint.title_editor." + name); }
     public TitleDraft draft() { return draft; }
     public boolean useLive() { return live; }
+    public boolean standardPreview() { return live && !studio.simulating() && !draft.project().advanced(); }
+    public void liveContext(TitleContext context) { studio.liveContext(context); }
+    public void openLayers() { if (draft.canEditTiming()) studio.openLayers(); }
+    public List<TitleSequence.Frame> frames(long elapsedMs) { return studio.frames(elapsedMs); }
+    void sampleSource() { live = false; }
+    void still() { transport.showStill(draft.timing()); }
     public void failed() { failed = true; }
     public void mergeInto(ConfigData target) { draft.mergeInto(target); }
 
@@ -63,19 +71,25 @@ public final class TitleEditorPanel {
         this.mouseY = mouseY;
         tooltip = null;
         hits.clear();
+        studio.now(nowMs);
         transport.advance(nowMs, draft.timing());
         int w = Math.min(width - 12, 780), h = Math.min(height - 10, 480);
         int x = (width - w) / 2, y = (height - h) / 2, right = x + w, bottom = y + h;
-        int sidebar = Math.min(216, Math.max(134, w / 3));
+        boolean quick = studio.quick();
+        int sidebar = quick ? Math.min(216, Math.max(134, w / 3)) : Math.min(308, Math.max(182, w / 2));
         int split = right - sidebar;
-        int top = y + 25, baseline = bottom - 75;
+        int top = y + (draft.canEditTiming() ? 42 : 25), baseline = bottom - (quick ? 69 : 25);
         long ms = transport.position();
         if (expanded) {
             // 原尺寸下直接复用游戏的逻辑像素，控制栏不参与画布的排版、分行或定位。
             c.box(0, 0, width, height, 0xff213346);
             c.preview(0, 0, width, height, draft.titleSize(), draft.subtitleSize(), draft.timing().at(ms), ms);
             c.box(x - 3, height - 49, right + 3, height, 0xe6141e2c);
-            controls(c, x, height - 45, w);
+            if (studio.simulating()) {
+                // 队列和并行试播可能有多个时钟，避免把单样式播放头当成连续进度。
+                studio.details(c, x, height - 42, w - 96, 36);
+                option(c, "stop", t("stop"), right - 90, height - 34, 90, 20, true, studio::stop);
+            } else controls(c, x, height - 45, w);
             int back = Math.min(width - 12, c.width(t("collapse")) + 20);
             button(c, "collapse", t("collapse"), width - back - 6, 5, back, 20);
             showTooltip(c, width);
@@ -86,11 +100,12 @@ public final class TitleEditorPanel {
         c.box(x, y, x + 3, y + 20, ACCENT);
         int badge = Math.min(w / 3, Math.max(76, c.width(t(live ? "live" : "example")) + 18));
         int expand = Math.min(w / 3, c.width(t("expand")) + 16);
-        String heading = draft.canEditTiming() ? t("title") : t("unreadable");
+        String heading = draft.canEditTiming() ? t("title") + studio.suffix() : t("unreadable");
         if (failed) heading = t("failed");
         if (invalid) heading = t(editing < 2 ? "size_hint" : "time_hint");
+        if (studio.invalid()) heading = t("invalid");
         label(c, heading, x + 9, y + 6, w - badge - expand - 20,
-                invalid || failed || !draft.canEditTiming() ? 0xffff897e : WHITE);
+                invalid || studio.invalid() || failed || !draft.canEditTiming() ? 0xffff897e : WHITE);
         button(c, "expand", t("expand"), right - badge - expand - 4, y, expand, 20);
         if (hasLive) {
             button(c, "source", t(live ? "live" : "example") + " >", right - badge, y, badge, 20);
@@ -98,8 +113,10 @@ public final class TitleEditorPanel {
             label(c, t("example"), right - badge + 6, y + 6, badge - 8, MUTED);
         }
 
+        if (draft.canEditTiming()) studio.tabs(c, x, y + 22, w);
         // 左侧使用与实际窗口相同的宽高比，先按游戏宽度换行，再整体缩放。
-        int room = split - x - 6, available = baseline - top - 39;
+        int details = quick ? (baseline - top >= 90 ? 39 : 17) : studio.detailsHeight(baseline - top);
+        int room = split - x - 6, available = baseline - top - details;
         float scale = Math.min((room - 2f) / width, (available - 2f) / height);
         int pw = Math.max(1, Math.round(width * scale)), ph = Math.max(1, Math.round(height * scale));
         int px = x + (room - pw) / 2, py = top + (available - ph) / 2;
@@ -107,14 +124,36 @@ public final class TitleEditorPanel {
         c.box(px - 1, py - 1, px + pw + 1, py + ph + 1, 0xff486076);
         c.box(px, py, px + pw, py + ph, 0xff213346);
         c.preview(px, py, pw, ph, draft.titleSize(), draft.subtitleSize(), draft.timing().at(ms), ms);
-        label(c, info, x + 5, baseline - 35, room - 9, MUTED);
-        label(c, sound, x + 5, baseline - 23, room - 9, MUTED);
-        label(c, levels, x + 5, baseline - 11, room - 9, MUTED);
-        properties(c, split, top, sidebar, baseline - top);
-        controls(c, x, baseline + 4, w);
         int actionW = Math.min(94, (w - 16) / 3);
-        if (draft.canEditTiming()) button(c, "reset", t("reset"), x, bottom - 20, actionW, 20);
-        else label(c, t("unreadable"), x + 4, bottom - 14, w - 2 * actionW - 15, MUTED);
+        if (quick) {
+            if (details == 39) {
+                label(c, sound, x + 5, baseline - 23, room - 9, MUTED);
+                label(c, levels, x + 5, baseline - 11, room - 9, MUTED);
+            }
+            int infoY = baseline - details;
+            if (studio.legacy() || draft.project().hasCustomLayout()) {
+                int fontWidth = Math.min(room / 3, c.width(fontInfo) + 12);
+                label(c, fontInfo, x + 5, infoY + 4, fontWidth - 8, MUTED);
+                if (studio.legacy()) studio.restore(c, x + fontWidth, infoY + 1, room - fontWidth, 14);
+                else {
+                    String custom = translate.apply("screen.areahint.config.value.custom");
+                    option(c, "legacy", t("style") + " " + custom + " > " + t("legacy"),
+                            x + fontWidth, infoY + 1, room - fontWidth, 14, false, () -> {
+                                draft.project().legacyLayout = true;
+                                still();
+                            });
+                }
+            } else label(c, fontInfo + "   " + t("style") + " " + titleStyle, x + 5, infoY + 4, room - 9, MUTED);
+            properties(c, split, top, sidebar, baseline - top);
+            controls(c, x, baseline + 1, w);
+            if (draft.canEditTiming()) button(c, "reset", t("reset"), x, bottom - 20, actionW, 20);
+            else label(c, t("unreadable"), x + 4, bottom - 14, w - 2 * actionW - 15, MUTED);
+        } else {
+            studio.details(c, x, baseline - details, room, details);
+            studio.properties(c, split, top, sidebar, baseline - top);
+            if (studio.simulating()) option(c, "stop", t("stop"), x, bottom - 20, actionW, 20, true, studio::stop);
+            else button(c, "play", t(transport.playing() ? "pause" : "play"), x, bottom - 20, actionW, 20);
+        }
         button(c, "cancel", t("cancel"), right - 2 * actionW - 5, bottom - 20, actionW, 20);
         button(c, "apply", t("apply"), right - actionW, bottom - 20, actionW, 20);
         showTooltip(c, width);
@@ -132,16 +171,16 @@ public final class TitleEditorPanel {
 
     private void properties(Canvas c, int x, int y, int w, int h) {
         c.box(x, y, x + w, y + h, 0xff1b2839);
-        int row = Math.min(36, (h - 8) / 5);
-        int fh = Math.min(22, row - 3);
+        int row = Math.min(36, (h - 3) / 5);
+        int fh = Math.min(22, row - 1);
         int control = Math.min(118, w * 3 / 5);
         int left = x + w - control - 4;
         int step = Math.min(20, control / 5);
-        int first = y + (h - row * 5 - 6) / 2;
+        int first = y + (h - row * 5 - 3) / 2;
         for (int i = 0; i < FIELDS.length; i++) {
             String id = FIELDS[i];
-            int top = first + i * row + (row - fh) / 2 + (i < 2 ? 0 : 6);
-            if (i == 2) c.box(x + 5, top - 5, x + w - 5, top - 4, 0xff39495b);
+            int top = first + i * row + (row - fh) / 2 + (i < 2 ? 0 : 3);
+            if (i == 2) c.box(x + 5, top - 3, x + w - 5, top - 2, 0xff39495b);
             if (i >= 2) c.box(x, top + 3, x + 2, top + fh - 3, PHASE_COLORS[i - 2]);
             label(c, t(id), x + 5, top + (fh - 8) / 2, left - x - 7, MUTED);
             if (i >= 2 && !draft.canEditTiming()) {
@@ -189,18 +228,26 @@ public final class TitleEditorPanel {
     }
 
     private void button(Canvas c, String id, String text, int x, int y, int w, int h) {
-        boolean hovered = hit(id, x, y, w, h).contains(mouseX, mouseY);
+        option(c, id, text, x, y, w, h, editing >= 0 && id.equals(FIELDS[editing]), null);
+    }
+
+    void option(Canvas c, String id, String text, int x, int y, int w, int h, boolean selected, Runnable action) {
+        Hit target = hit(id, x, y, w, h);
+        target.action = action;
+        boolean hovered = target.contains(mouseX, mouseY);
         boolean primary = id.equals("apply");
-        boolean selected = editing >= 0 && id.equals(FIELDS[editing]);
         int bg = primary ? (hovered ? 0xff358675 : 0xff216858) : hovered ? 0xff405776 : 0xff2a3b52;
         c.box(x, y, x + w, y + h, selected ? 0xff0b1624 : bg);
-        if (selected || hovered) c.box(x, y + h - 1, x + w, y + h, selected && invalid ? 0xffff736b : ACCENT);
-        String shown = fit(c, text, w - 4);
+        if (selected || hovered) {
+            boolean bad = selected && (invalid || studio.invalid() && studio.focused(id));
+            c.box(x, y + h - 1, x + w, y + h, bad ? 0xffff736b : ACCENT);
+        }
+        String shown = studio.focused(id) ? tail(c, text, w - 4) : fit(c, text, w - 4);
         if (hovered && !shown.equals(text)) tooltip = text;
         c.text(shown, x + (w - c.width(shown)) / 2, y + (h - 8) / 2, WHITE);
     }
 
-    private void label(Canvas c, String text, int x, int y, int w, int color) {
+    void label(Canvas c, String text, int x, int y, int w, int color) {
         String shown = fit(c, text, w);
         if (!shown.equals(text) && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + 10) tooltip = text;
         c.text(shown, x, y, color);
@@ -217,6 +264,17 @@ public final class TitleEditorPanel {
         return text.substring(0, end) + "..";
     }
 
+    // 长文字和十位数等级的输入框始终露出光标及末尾，截取时保留完整码点。
+    private static String tail(Canvas c, String text, int width) {
+        int start = text.length();
+        while (start > 0) {
+            int next = text.offsetByCodePoints(start, -1);
+            if (c.width(text.substring(next)) > width) break;
+            start = next;
+        }
+        return text.substring(start);
+    }
+
     private Hit hit(String id, int x, int y, int w, int h) {
         Hit hit = new Hit(id, x, y, w, h);
         hits.add(hit);
@@ -227,6 +285,7 @@ public final class TitleEditorPanel {
     private static final class Hit {
         final String id;
         final int x, y, w, h;
+        Runnable action;
         Hit(String id, int x, int y, int w, int h) {
             this.id = id;
             this.x = x;
@@ -247,13 +306,20 @@ public final class TitleEditorPanel {
             if (!hit.contains(x, y)) continue;
             String id = hit.id;
             if ("cancel".equals(id)) return Action.CANCEL;
-            if ("apply".equals(id) && invalid) return Action.NONE;
+            if ("apply".equals(id) && (invalid || studio.invalid())) return Action.NONE;
             endEdit();
+            studio.now(nowMs);
+            if (hit.action != null) {
+                hit.action.run();
+                if (transport.position() >= draft.timing().totalMs()) still();
+                return Action.NONE;
+            }
+            if (studio.simulating() && !"expand".equals(id) && !"collapse".equals(id) && !"source".equals(id)) studio.stop();
             switch (id) {
                 case "apply": return Action.APPLY;
                 case "expand": expanded = true; break;
                 case "collapse": expanded = false; break;
-                case "source": live = !live; break;
+                case "source": live = !live; studio.sourceChanged(); break;
                 case "reset": draft.resetTiming(); transport.showStill(draft.timing()); break;
                 case "track": dragging = hit; drag(x); break;
                 case "play": transport.toggle(nowMs, draft.timing()); break;
@@ -295,6 +361,8 @@ public final class TitleEditorPanel {
 
     // 共用历史 GLFW 键码，SDL 和早期 LWJGL 的转换由宿主负责。
     public boolean key(int key, long nowMs) {
+        if (studio.editing()) return studio.key(key);
+        if (studio.simulating() && (key == 32 || key == 263 || key == 262 || key == 268 || key == 269)) studio.stop();
         switch (key) {
             case 256:
                 if (!expanded) return false;
@@ -320,6 +388,7 @@ public final class TitleEditorPanel {
     }
 
     public boolean type(int cp) {
+        if (studio.editing()) return studio.type(cp);
         if (editing < 0 || (cp != '.' && (cp < '0' || cp > '9'))) return false;
         if (input == null) input = "";
         if (input.length() < 7 && (cp != '.' || !input.contains("."))) {
@@ -330,6 +399,7 @@ public final class TitleEditorPanel {
     }
 
     private void endEdit() {
+        studio.endEdit();
         if (invalid) {
             draft = beforeInput;
             transport.showStill(draft.timing());

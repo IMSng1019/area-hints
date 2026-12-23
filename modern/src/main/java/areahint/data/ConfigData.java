@@ -70,6 +70,20 @@ public class ConfigData {
         return TitleProject.read(titleProject);
     }
 
+    // “自定义”仅用于显示，不更改三种合法标题样式及公共字号。
+    public boolean isCustomTitleStyle() {
+        TitleProject project = getTitleProject();
+        return project != null && !project.legacyLayout && project.hasCustomLayout();
+    }
+
+    public void useLegacyTitleStyle(boolean legacy) {
+        TitleProject project = getTitleProject();
+        if (project != null && project.hasCustomLayout()) {
+            project.legacyLayout = legacy;
+            setTitleProject(project);
+        }
+    }
+
     public void setTitleProject(TitleProject project) {
         titleProject = project == null ? null : project.toJson();
     }

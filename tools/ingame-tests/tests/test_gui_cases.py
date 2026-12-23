@@ -22,6 +22,33 @@ def button(x=20, y=40, hit=True, **kwargs):
 
 
 class GuiContractTest(unittest.TestCase):
+    def test_title_rule_case_uses_the_shared_screen_and_requires_distinct_evidence(self):
+        def by_id(loader, mc):
+            return {item.id: item for item in gui_cases.scenarios(SimpleNamespace(loader=loader, mc=mc))}
+        for loader, mc in (("fabric", "1.20.4"), ("neoforge", "1.21.1"), ("forge", "1.20.4")):
+            scenario = by_id(loader, mc)["gui.title-editor-rules"]
+            self.assertTrue(scenario.visual)
+            self.assertEqual(scenario.player_states, ("title.rule-preview", "title.rule-gate", "title.rule-bridge",
+                                                      "title.rule-union"))
+        self.assertNotIn("gui.title-editor-rules", by_id("forge", "1.7.10"))
+
+    def test_title_rule_images_detect_missing_wrong_or_overlapping_layers(self):
+        import base64
+
+        def line(top, bits):
+            return dict(bounds=[10, top, 14, top + 2], bits=base64.b64encode(bytes([bits])).decode())
+        first, sub, last = line(10, 0xF1), line(14, 0x56), line(18, 0x3C)
+        refs = [[first], [sub], [last]]
+        expected = ["北门", "往来皆是客", "望川郡"]
+        sample = dict(title=[first, last], subtitle=[sub], references=refs)
+        rows = gui_cases._check_rule_ink(sample, expected, 2)
+        self.assertEqual([row["text"] for row in rows], expected)
+        for invalid in (dict(sample, subtitle=[]), dict(sample, title=[first, sub, last], subtitle=[]),
+                        dict(sample, references=list(reversed(refs))),
+                        dict(sample, subtitle=[line(12, 0x56)])):
+            with self.assertRaises(AssertionError):
+                gui_cases._check_rule_ink(invalid, expected, 2)
+
     def test_description_route_waits_for_the_selection_screen(self):
         name = "deletedimensionalitydescription"
         title = "Delete Dimension Description"

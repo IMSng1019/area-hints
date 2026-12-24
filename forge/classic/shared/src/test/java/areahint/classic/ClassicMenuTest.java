@@ -218,11 +218,68 @@ final class ClassicMenuTest {
             check(ClassicClientSettings.get().getTitleProject()==null);
             int[] target = buttons.get(prefix+action);
             check(target!=null && layout.click(target[0],target[1]));
+            if ("cancel".equals(action)) {
+                check(layout.titleEditor()!=null);
+                buttons.clear();
+                layout.draw(640,360,0,0);
+                int[] back=buttons.get(prefix+"project_back");
+                check(back!=null && layout.click(back[0],back[1]));
+                check(layout.titleEditor().draft().timing().holdMs()==5000);
+                check(layout.titleEditor().key(256,System.nanoTime()/1_000_000L));
+                buttons.clear();
+                layout.draw(640,360,0,0);
+                int[] discard=buttons.get(prefix+"project_discard");
+                check(discard!=null && layout.click(discard[0],discard[1]));
+            }
             check(layout.titleEditor()==null);
             check(ClassicClientSettings.get().getFrequency()==frequency);
             check(!ClassicClientSettings.get().shouldHideParentTitleOnReturn());
         }
         check(ClassicClientSettings.get().getTitleProject().timing().holdMs()==5000);
+        // 在同一设置草稿中先另存、取消，然后重新打开并应用，旧版 Gson 和真实菜单都必须保留工程身份。
+        String prefix="areahint.title_editor.";
+        click(ui,prefix+"title");
+        check(layout.titleEditor().key(83,0,true,false));
+        for (char c : "旧版 1".toCharArray()) check(layout.titleEditor().type(c));
+        check(layout.titleEditor().key(257,0));
+        buttons.clear();
+        layout.draw(640,360,0,0);
+        check(buttons.keySet().stream().anyMatch(label -> label.startsWith("旧版 1")));
+        check(layout.titleEditor().key(256,0));
+        check(!layout.titleEditor().key(256,0));
+        ui.back();
+        check(ClassicClientSettings.get().getTitleProjectId().isEmpty());
+        click(ui,prefix+"title");
+        java.util.function.Consumer<String> press=command -> {
+            buttons.clear();
+            layout.draw(640,360,0,0);
+            int[] button=buttons.get(prefix+command);
+            check(button!=null && layout.click(button[0],button[1]));
+        };
+        press.accept("projects");
+        press.accept("project_open");
+        press.accept("apply");
+        check(layout.titleEditor()==null);
+        String applied=ClassicClientSettings.get().getTitleProjectId();
+        check(!applied.isEmpty());
+        // 从文件页导出，再用旧版路径输入框导回同名包，输入框返回后不能销毁原有编辑器。
+        click(ui,prefix+"title");
+        ClassicMenuFlow.Page editor=ui.page;
+        press.accept("projects");
+        press.accept("project_export");
+        press.accept("project_export");
+        press.accept("import_audio");
+        check(ui.page.submit!=null && ui.page.title.equals(prefix+"asset_path"));
+        Path exported=ClassicClientSettings.configDir().resolve("title-exports/旧版 1.areahints");
+        check(java.nio.file.Files.isRegularFile(exported));
+        ui.page.submit.accept("\"" + exported.toAbsolutePath() + "\"");
+        check(ui.page==editor && layout.titleEditor().draft().switched());
+        ConfigData imported=ClassicClientSettings.get().copy();
+        layout.titleEditor().mergeInto(imported);
+        check(imported.getTitleProjectId().isEmpty() && imported.getTitleProjectName().startsWith("旧版 1"));
+        press.accept("cancel");
+        press.accept("project_discard");
+        check(applied.equals(ClassicClientSettings.get().getTitleProjectId()));
     }
 
     private static void verifyDimensionNameSettings(Path game, ClassicMenuFlow ui) throws java.io.IOException {

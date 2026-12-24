@@ -43,6 +43,7 @@ public final class ClassicPersonalTest {
             if (ClassicClientSettings.get().getFrequency()!=2.5) throw new AssertionError("非法值改变了配置");
         }
         ClassicHudTest.run();
+        areahint.titleeditor.ClassicTitleArchiveTest.run(game);
         Path language=game.resolve("areas-hint/lang/my_pack.json");
         Files.write(language,"{\"command.button.area\":\"本地语言 %{0}\"}".getBytes(StandardCharsets.UTF_8));
         ClassicClientSettings.apply(new String[]{"language","select","my_pack"});

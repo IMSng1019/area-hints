@@ -21,17 +21,18 @@ public final class TitleEditorScreen extends Screen {
     private final ConfigData settings;
     private final TitleEditorPanel panel;
     private final TitlePreview live = AreashintClient.previewTitle();
-    private final TitleFont titleFont = ClientConfig.titleFonts().current();
     private final boolean cpu = "CPU".equals(ClientConfig.getHintRender());
 
     TitleEditorScreen(Screen parent, ConfigData settings) {
         super(Text.literal(I18nManager.translate("areahint.title_editor.title")));
         this.parent = parent;
         this.settings = settings;
+        TitleFont titleFont = ClientConfig.titleFont();
         panel = new TitleEditorPanel(ClientConfig.copy(), titleFont == null ? "Minecraft" : titleFont.name(),
                 live != null, I18nManager::translate);
         panel.fonts(ClientConfig.titleFonts().names());
         areahint.soundevent.TitleAudioClient.attach(panel);
+        panel.projects(AreashintClient.getConfigDir(), () -> panel.fonts(ClientConfig.titleFonts().names()));
         if (live != null) panel.liveContext(live.context());
     }
 
@@ -102,6 +103,8 @@ public final class TitleEditorScreen extends Screen {
                         GuiMatrixCompat.scale(context, panel.zoom(), panel.zoom());
                         GuiMatrixCompat.translate(context, -panel.viewX(), -panel.viewY());
                     }
+                    // 导入后仅预览草稿的字体，应用前 HUD 仍从当前配置取值。
+                    TitleFont titleFont = ClientConfig.titleFonts().resolve(panel.draft().fontId(), ClientConfig.titleFonts().current());
                     if (live != null && panel.standardPreview()) {
                         var content = live.standard();
                         TitlePreviewRenderer.draw(context, width, height, content.text(), content.color(),

@@ -75,7 +75,7 @@ final class TitleAssetPanel {
     }
 
     // 游戏目录按宿主顺序添加，音阶和本地文件放在相邻页，方便交替试听。
-    private void refresh(String selectId) {
+    void refresh(String selectId) {
         source = work.panel.sound();
         categories.clear();
         categories.addAll(Arrays.asList("note_block", "local"));
@@ -229,6 +229,16 @@ final class TitleAssetPanel {
             work.button(c, "audio_insert", t("insert"), x + part, bottom, part - 1, bh, false, this::insert);
             if (canReplace)
                 work.button(c, "audio_replace", t("swap_asset"), x + part * 2, bottom, w - part * 2, bh, false, this::replace);
+        } else if (kind().equals("image")) {
+            // PNG 只有经玩家选入的原稿才随工程保存，移除引用不删除素材库文件。
+            List<String> images = work.panel.draft().images;
+            String id = asset().id;
+            boolean included = images.contains(id);
+            work.button(c, "asset_insert", t(included ? "detach_image" : "attach_image"), x, bottom, w, bh, included, () -> {
+                if (included) images.remove(id);
+                else if (images.size() < TitleDocument.MAX_IMAGES) images.add(id);
+                else error("limit");
+            });
         } else if (kind().equals("component") || work.layer() != null && !work.layer().locked
                 && (kind().equals("font") || kind().equals("motion") && work.clip() != null)) {
             work.button(c, "asset_insert", t("insert") + " · " + categoryName(), x, bottom, w, bh, false, this::insert);

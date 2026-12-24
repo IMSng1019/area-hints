@@ -62,6 +62,9 @@ public final class TitleContext {
         this(chain, dimension, titleStyle, null);
     }
 
+    // 切换工程只改变标题路径的展示策略，真实域名链仍取自本机。
+    TitleContext withStyle(String style) { return new TitleContext(chain, dimension, style, example); }
+
     private TitleContext(List<Node> chain, Part dimension, String titleStyle, IntFunction<Node> example) {
         this.example = example;
         this.chain = chain;

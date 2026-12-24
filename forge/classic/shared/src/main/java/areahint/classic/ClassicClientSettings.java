@@ -74,6 +74,12 @@ public final class ClassicClientSettings {
 
     public static ConfigData get() { return current; }
 
+    static Path configDir() { return file.getParent(); }
+
+    static areahint.font.TitleFont titleFont() {
+        return titleFonts.resolve(current.getTitleFontId(),titleFonts.current());
+    }
+
     public static void followLanguage(String gameLocale) {
         if (current.isLanguageLocked() || gameLocale==null) return;
         String locale=gameLocale.toLowerCase(Locale.ROOT);
@@ -133,6 +139,10 @@ public final class ClassicClientSettings {
         JsonObject data = read();
         // 恢复默认时 Gson 会略过空字段，先移除旧工程，再合并草稿中保留的原始工程或新工程。
         data.remove("titleProject");
+        data.remove("titleProjectId");
+        data.remove("titleProjectName");
+        data.remove("titleFontId");
+        data.remove("titleImages");
         for (Map.Entry<String,JsonElement> entry : GSON.toJsonTree(draft.copy()).getAsJsonObject().entrySet())
             data.add(entry.getKey(),entry.getValue());
         data.remove("subtitleSize");

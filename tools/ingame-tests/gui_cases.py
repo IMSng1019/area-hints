@@ -777,7 +777,8 @@ def title_editor(ctx):
             assert len(preview["title"]) == 1 and len(preview["subtitle"]) == 2, f"画布跳字不完整：{preview}"
             for tick, shot in zip((70, 110, 116), frames):
                 ctx.record_player_state(f"title.tick-{tick}", shot)
-            finish("cancel")
+            ui.click(control("cancel"))
+            finish("project_discard")
             assert game.config() == original, "试播或取消改写了个人配置"
             cancelled = open_editor()
             check_draft(cancelled, 3000, initial)
@@ -1295,6 +1296,57 @@ def _check_audio_project(project, trim_ms):
     assert keys[0]["curve"] == "EASE", keys
 
 
+def _mix_title_audio(ui, compact, trim_ms):
+    """从同一套音轨操作验证 S5 实播与 S6 跨客户端分享。"""
+    def click(*names):
+        for name in names:
+            ui.click(_title_control(ui, name))
+
+    def enter(name, value):
+        click(name)
+        ui.call("text", text=value)
+        ui.call("enter")
+
+    def drag_asset():
+        item = _title_control(ui, "asset_0")
+        lane = _title_control(ui, "audio_empty")
+        assert ui.call("drag-title-head", start=item["clickX"], y=item["clickY"],
+                       end=lane["x"] + 2, endY=lane["clickY"])
+
+    enter("audio_search", "harp")
+    drag_asset()
+    _title_control(ui, "audio_lane_0")
+    if compact:
+        click("audio_drawer")
+    enter("audio_rate", "0.25")
+    assert ui.call("drop-title-audio")
+    click("audio_audition")
+    ui.wait_view(lambda v: v.get("audioVoices") == v.get("audioPcm") == 1, "独立试听一路 WAV")
+    drag_asset()
+    _title_control(ui, "audio_lane_1")
+    if compact:
+        click("audio_drawer")
+    enter("audio_rate", "0.5")
+    # 半速下 1 刻对应 25 ms 源素材。没有前导静音时先试剪再还原，保护最初的瞬态。
+    if not trim_ms:
+        enter("audio_trim_left", "1")
+    enter("audio_trim_left", f"{trim_ms / 25:.2f}")
+    enter("audio_start", "0")
+    ui.evidence["sourceTrimMs"] = trim_ms
+    enter("track_volume", "75")
+    enter("audio_volume", "60")
+    enter("fade_in", "50")
+    enter("fade_out", "100")
+    enter("seek", "0")
+    click("audio_key_add")
+    enter("audio_key_value", "25")
+    click("audio_key_curve", "audio_key_curve")
+    enter("seek", "4")
+    click("audio_key_add")
+    enter("audio_key_value", "80")
+    enter("master", "80")
+
+
 def title_audio(ctx):
     import os
     from shutil import copyfile
@@ -1335,12 +1387,6 @@ def title_audio(ctx):
                                 and v["positionMs"] >= after_ms,
                                 f"预览 {after_ms} ms 后恰好有 {n} 个解码片段")
 
-        def drag_asset():
-            item = _title_control(ui, "asset_0")
-            lane = _title_control(ui, "audio_empty")
-            assert ui.call("drag-title-head", start=item["clickX"], y=item["clickY"],
-                           end=lane["x"] + 2, endY=lane["clickY"])
-
         try:
             game.place(332.5, 16.5)
             game.add(rectangle("QaAudio", 336, 12, 8, color="#55FFFF"))
@@ -1348,38 +1394,7 @@ def title_audio(ctx):
             game.wait(lambda: game.state().get("area") == "QaAudio", "首次进入实测域名")
             compact = _open_title_editor(ui)["width"] < 550
             click("tab_rules", "add_rule", "tab_audio")
-            enter("audio_search", "harp")
-            drag_asset()
-            _title_control(ui, "audio_lane_0")
-            if compact:
-                click("audio_drawer")
-            enter("audio_rate", "0.25")
-            assert ui.call("drop-title-audio")
-            click("audio_audition")
-            voices(1)
-            drag_asset()
-            _title_control(ui, "audio_lane_1")
-            if compact:
-                click("audio_drawer")
-            enter("audio_rate", "0.5")
-            # 半速下 1 刻对应 25 ms 源素材。没有前导静音时先试剪再还原，保护最初的瞬态。
-            if not trim_ms:
-                enter("audio_trim_left", "1")
-            enter("audio_trim_left", f"{trim_ms / 25:.2f}")
-            enter("audio_start", "0")
-            ui.evidence["sourceTrimMs"] = trim_ms
-            enter("track_volume", "75")
-            enter("audio_volume", "60")
-            enter("fade_in", "50")
-            enter("fade_out", "100")
-            enter("seek", "0")
-            click("audio_key_add")
-            enter("audio_key_value", "25")
-            click("audio_key_curve", "audio_key_curve")
-            enter("seek", "4")
-            click("audio_key_add")
-            enter("audio_key_value", "80")
-            enter("master", "80")
+            _mix_title_audio(ui, compact, trim_ms)
             ready = voices(0)
             ui.validate(ready)
             ctx.record_player_state("title.audio-keys", ui.capture("audio-keys", ready))
@@ -1493,4 +1508,13 @@ def scenarios(target):
         cases.append(Scenario("gui.title-audio", "拖入音符盒和 WAV、音量线、试听、混音与 HUD 同步",
                               title_audio, visual=True,
                               player_states=("title.audio-keys", "title.audio-paused", "title.audio-hud")))
+        from title_share_cases import title_export, title_import
+        cases.append(Scenario("gui.title-export", "建立含组件与多轨音频的工程并导出", title_export,
+                              visual=True, fresh_client=True,
+                              player_states=("title.saved", "title.unsaved", "title.export", "title.missing",
+                                             "title.relinked")))
+        cases.append(Scenario("gui.title-import", "干净客户端导入、编辑、重新导出与三种域名实播", title_import,
+                              visual=True, fresh_client=True,
+                              player_states=("title.import-preview", "title.reexport", "title.hud-short",
+                                             "title.hud-long", "title.hud-no_sub")))
     return cases

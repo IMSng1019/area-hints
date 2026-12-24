@@ -77,9 +77,10 @@ public final class TitleAudioClient {
 
     private static Path choose() {
         try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
-            var filters = stack.pointers(stack.UTF8("*.wav"), stack.UTF8("*.ttf"), stack.UTF8("*.png"));
+            var filters = stack.pointers(stack.UTF8("*.wav"), stack.UTF8("*.ttf"),
+                    stack.UTF8("*.png"), stack.UTF8("*.areahints"));
             String path = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(
-                    I18nManager.translate("areahint.title_editor.import_audio"), "", filters, "WAV / TTF / PNG", false);
+                    I18nManager.translate("areahint.title_editor.import_audio"), "", filters, "WAV / TTF / PNG / .areahints", false);
             return path == null ? null : Path.of(path);
         }
     }

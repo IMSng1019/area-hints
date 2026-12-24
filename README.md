@@ -697,7 +697,9 @@ The client configuration is stored at `areas-hint/config.json` in the game direc
 | `recordKey` | Shared action key; `88` is X |
 | `titleSize` | Presets from `extra_large` to `extra_small`, or `custom:<scale>` |
 | `subtitlesize` | `auto`, a size preset, or `custom:<scale>`; the older `subtitleSize` spelling is also accepted when reading |
-| `titleProject` | Optional local project with a format version and three phase durations. Omit it to use the original animation. |
+| `titleProject` | Active snapshot with timing, styles, rules, layers, animation, components and audio tracks. Omit it to use the original animation. |
+| `titleProjectId` / `titleProjectName` | Local ID and name of the applied project. The ID follows local renames. |
+| `titleFontId` / `titleImages` | Shared font and attached source images. An unspecified font uses the existing `title-font.ttf`. |
 | `boundVizEnabled` | Persistent boundary visualization setting |
 | `xaeroMinimapOverlayEnabled` | Enable the overlay when a matching Xaero minimap is installed |
 | `xaeroWorldMapOverlayEnabled` | Enable the overlay when a matching Xaero world map is installed |
@@ -715,7 +717,18 @@ Hold the action key (**X** by default) and open **Settings → Area Title Editor
 - The preview uses the current location's title, colors and subtitle. Areas without a subtitle show just the title. Switch to sample text using **Area preview** or use **Full-screen preview** to see the actual HUD scale. Preview playback includes the active audio tracks. Pausing, seeking and stepping through ticks are silent.
 - Use the size buttons to cycle through presets or click a value to enter a scale from 0.1 to 8. Subtitles also support automatic sizing. The `titlesize` and `replacesubtitlesize` commands still change sizes independently.
 - Enter durations in ticks. Each tick lasts 50 ms. Fade in, hold and fade out default to 10, 60 and 6 ticks. Set the hold to 100 ticks and the title starts moving up at tick 110 and disappears at tick 116. Drag to seek, press Space to play or pause, and use the arrow keys to move one tick at a time.
-- **Apply** saves the local project for the next entry. **Cancel** discards the draft. **Default timing** resets just the selected style. The project stores no world data, samples or visit history.
+- **Apply** writes the draft to the client settings for the next area entry. **Default timing** resets just the selected style.
+
+#### Managing and sharing projects
+
+1. Open **Projects** at the top left. Save the current setup or choose **New** and enter a name. **Save** updates the project you are editing. **Save As** creates a separate copy and switches to it. Both leave your HUD unchanged.
+2. Select a saved project to **Open**, **Duplicate** or **Rename** it. **Restore defaults** starts a fresh draft with the original behavior. A star marks unsaved changes. When switching, cancelling or exiting with Esc, you can save, discard changes or go back to editing.
+3. Return to the editor and click **Apply**. The editor reopens the active snapshot, including adjustments made by commands. To keep a separate version in your library, save it first. If the active snapshot differs from the saved version, the editor suggests a new name when you save.
+4. Open **Projects → Export** to review the draft’s fonts, WAV files, images and game sounds. Exclude files you lack permission to share. Confirm to write `areas-hint/title-exports/<name>.areahints`. Existing filenames receive a numbered suffix. Game events travel as IDs and may require the same resource packs on the receiving client.
+5. Drop a single `.areahints` file into the editor or choose **Projects → Import**. If prompted, paste the full path and click **Next**. Preview the draft with local areas or samples, edit it, then save or apply it. Cancelling keeps imported assets in the library.
+6. Select any missing file marked `!` and click **Relink** or drop a file of the same type onto the review page. You can also reach this page through **Export**. This updates all matching references and supports undo. Timing and keyframes stay intact. Missing fonts fall back to the game font and missing WAV clips stay silent.
+
+For a local backup, keep `areas-hint/title-projects/`, `title-fonts/` and `title-media/` together. To share a project, send just its exported package. It includes fixed text and asset filenames. Local project IDs, world data, samples, visit history and unrelated settings stay on your client.
 
 #### Level rules and layers
 
@@ -766,7 +779,7 @@ These text features use local project format 4. Earlier projects retain format 1
 **Local files and playback**
 
 - Import mono or stereo integer PCM WAV files at 8–96 kHz and 8, 16, 24 or 32 bits, up to 60 seconds and 16 MiB. WAV and PNG files go into `areas-hint/title-media/`. Fonts use `title-fonts/`. Identical files are reused. Cancelling the draft keeps imported assets. On 26.3 and some classic Forge clients, paste the full path to select a file.
-- To relink a missing clip, select it, select a different file and click **Replace asset**. Timing, cuts, fades and keyframes stay intact. A shorter replacement leaves silence at the end. The library also lets you apply fonts, components and motions. PNG files up to 4096 × 4096 and 16 MiB can be stored for future use.
+- To relink a missing clip, select it, select a different file and click **Replace asset**. Timing, cuts, fades and keyframes stay intact. A shorter replacement leaves silence at the end. The library also lets you apply fonts, components and motions. Select a PNG and click **Add to project** to attach its source or **Remove from project** to detach it. PNG files may be up to 4096 × 4096 and 16 MiB. Painting and image layers are planned for a later stage.
 - Game events reference the current resource pack by ID. The editor uses the first variant for repeatable playback. If decoding fails, the editor flags the event and uses native playback from the beginning only. These events cannot show a waveform, resume mid-clip or change gain continuously. The mixer follows the game master and player levels and uses the default Java Sound device, which can differ from the selected in-game output device.
 
 #### Switching areas

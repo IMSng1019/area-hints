@@ -185,8 +185,7 @@ class CompatRegressions(unittest.TestCase):
                         public static String getHintRender() { return mode; }
                         public static String getTitleSize() { return "medium"; }
                         public static String getSubtitleSize() { return "auto"; }
-                        public static ClientConfig titleFonts() { return new ClientConfig(); }
-                        public Object current() { return null; }
+                        public static Object titleFont() { return "project.ttf"; }
                         public static TitleProject getTitleProject() {
                             return new TitleProject(new TitleTiming(0, 5000, 300));
                         }
@@ -228,8 +227,12 @@ class CompatRegressions(unittest.TestCase):
                     package areahint.render;
                     class VulkanModCompat { static boolean isUsable() { return true; } }
                     class TitlePreviewRenderer {
-                        static void drawFrame(Object... args) { areahint.titleeditor.SoundProbe.draws++; }
+                        static void drawFrame(Object... args) {
+                            if (!"project.ttf".equals(args[13])) throw new AssertionError("HUD font");
+                            areahint.titleeditor.SoundProbe.draws++;
+                        }
                         static void drawSequence(Object... args) {
+                            if (!"project.ttf".equals(args[7])) throw new AssertionError("sequence font");
                             if (((java.util.List<?>) args[3]).isEmpty()) throw new AssertionError("empty frame");
                             areahint.titleeditor.SoundProbe.draws++;
                         }

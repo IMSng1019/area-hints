@@ -75,6 +75,24 @@ $env:AREA_HINT_TEST_WAV = 'L:\cs\agent-compat\samples\title-sample.wav'
 
 脚本从音符盒目录拖入竖琴音阶，导入 WAV 并拖到另一轨。按素材起音位置修剪前导静音，移回第 0 刻后调整轨道与片段音量，设置两点渐强、淡入和淡出。它检查独立试听、试播 350 ms 后的双轨混音、暂停和定位，再用 `/areahint soundlevel` 调整总音量、比对完整工程、重开并重新进入测试域名。报告中的 `sourceTrimMs` 是原音频裁去的毫秒数，`previewMix` 和 `hudMix` 记录混音器中的活动片段。截图为 `title.audio-keys`、`title.audio-paused` 和 `title.audio-hud`。用例验证游戏内的播放调度与解码，扬声器输出和设备延迟仍需另行检查。
 
+### 跨客户端分享跳字工程
+
+联跑 `gui.title-export` 与 `gui.title-import` 会为每个窗口分别启动发送端和接收端，创建各自的世界、工程目录和素材库。两端仅通过本轮目标目录下的 `title-share-<窗口>.areahints` 交接。请提供可用于本机分享测试的 WAV 和 TTF，选用拉丁字母 H 的外观明显区别于原版游戏字体的 TTF。脚本使用仓库图标作 PNG 原稿，报告目录会保留测试素材副本和分享包。
+
+```powershell
+$env:AREA_HINT_TEST_WAV = 'L:\cs\agent-compat\samples\title-sample.wav'
+$env:AREA_HINT_TEST_TTF = 'L:\cs\agent-compat\samples\title-sample.ttf'
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --display 1280x720@3 --case gui.title-export --case gui.title-import
+```
+
+发送端在新工程中设置等级规则和逐字动效，加入 PNG、图层字体、组件、音符盒和带音量关键帧的 WAV，另存、复制、重命名、切换后测试未保存时返回编辑。保存副本并确认导出后，脚本逐项检查归档、素材摘要和原稿。随后用同名工程另导出一份不含 WAV 的包，再次拖入并手动重新链接，检查本机同名素材不会自动顶替、链接后不重复入库、原包和本地 HUD 配置不变。
+
+接收端先检查空目录，再从游戏窗口拖入包，核对字体切换效果。将停留从 80 刻改为 90 刻，另存、再次导出并逐字段比对，随后应用并实际进入有副字幕的短域名、长域名及无副字幕域名。检查主行与全屏预览、两条本机副字幕与原版动作栏的笔画、空副行和双轨 PCM 活动数。报告中可对照发送端的 `archiveSha256` 和接收端的 `importedSha256`，并查看 `title.import-preview`、`title.reexport` 和三张 `title.hud-*` 截图。
+
+要复测跨版本导入，先在源版本运行 `--case gui.title-export`。将 `AREA_HINT_TEST_PACKAGE` 设为该报告的 `visual.exported` 指向的文件，再在另一版本单独运行 `--case gui.title-import`。接收端只需界面导出的测试包。
+
+### 其他界面与实播检查
+
 ```powershell
 & $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-editor-rules
 ```

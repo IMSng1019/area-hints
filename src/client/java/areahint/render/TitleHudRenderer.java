@@ -105,12 +105,12 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
         int height = client.getWindow().getScaledHeight();
         if (sequence.active()) {
             TitlePreviewRenderer.drawSequence(context, width, height, sequence.frames(sync()),
-                    ClientConfig.getTitleSize(), ClientConfig.getSubtitleSize(), cpu, ClientConfig.titleFonts().current(), false);
+                    ClientConfig.getTitleSize(), ClientConfig.getSubtitleSize(), cpu, ClientConfig.titleFont(), false);
             return;
         }
         if (!sample(clockMs())) return;
         TitlePreviewRenderer.drawFrame(context, width, height, currentText, currentColor, currentSubtitle,
                 currentSubtitleColor, ClientConfig.getTitleSize(), ClientConfig.getSubtitleSize(),
-                cpu, lastAlpha, lastYOffset, colorTimeMs, ClientConfig.titleFonts().current(), false);
+                cpu, lastAlpha, lastYOffset, colorTimeMs, ClientConfig.titleFont(), false);
     }
 }

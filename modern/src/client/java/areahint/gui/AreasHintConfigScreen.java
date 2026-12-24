@@ -3,6 +3,7 @@ package areahint.gui;
 import areahint.AreashintClient;
 import areahint.config.ClientConfig;
 import areahint.data.ConfigData;
+import areahint.font.TitleFont;
 import areahint.font.TitleFontStore;
 import areahint.i18n.I18nManager;
 import areahint.render.TitleRenderHelper;
@@ -204,9 +205,13 @@ public class AreasHintConfigScreen extends Screen {
         }));
     }
 
+    private TitleFont fontPreview() {
+        return ClientConfig.titleFonts().resolve(draft.getTitleFontId(), fontDraft.preview());
+    }
+
     private Component fontButtonText() {
         if (draft.isCustomTitleFont()) return Component.literal(t("screen.areahint.config.value.custom"));
-        return Component.literal(t(fontDraft.preview() == null ? "screen.areahint.config.font.drop" : "screen.areahint.config.font.reset"));
+        return Component.literal(t(fontPreview() == null ? "screen.areahint.config.font.drop" : "screen.areahint.config.font.reset"));
     }
 
     private void changeFont() {
@@ -215,8 +220,10 @@ public class AreasHintConfigScreen extends Screen {
             areahint.util.ClientScreenCompat.setScreen(this.minecraft, editor);
             return;
         }
-        if (fontDraft.preview() != null) {
-            fontDraft.reset();
+        if (fontPreview() != null) {
+            // 重置工程字体只切回原版，保留共享素材和旧的 title-font.ttf。
+            if (draft.getTitleFontId().isEmpty()) fontDraft.reset();
+            else draft.setTitleFontId("minecraft");
             fontStatus = null;
             fontButton.setMessage(fontButtonText());
             return;
@@ -227,6 +234,7 @@ public class AreasHintConfigScreen extends Screen {
         var input = new areahint.commandui.WizardTextInputScreen(this, "screen.areahint.config.font", List.of(field),
                 null, null, null, values -> {
                     boolean accepted = fontDraft.paste(values.get(0));
+                    if (accepted) draft.setTitleFontId("");
                     areahint.util.ClientScreenCompat.setScreen(this.minecraft, this);
                     showFontStatus(accepted ? "screen.areahint.config.font.ready" : "screen.areahint.config.font.invalid");
                 }, null);
@@ -252,6 +260,7 @@ public class AreasHintConfigScreen extends Screen {
 
     private void importFont(List<Path> paths) {
         if (fontDraft.drop(paths)) {
+            draft.setTitleFontId("");
             draft.useLegacyTitleFont(true);
             fontButton.setMessage(fontButtonText());
             showFontStatus("screen.areahint.config.font.ready");
@@ -267,7 +276,7 @@ public class AreasHintConfigScreen extends Screen {
 
     private void drawFontPreview(GuiGraphicsExtractor context, int x, int y, int left) {
         // 像素箭头与托盘由界面绘制，不依赖字体是否包含图标字符。
-        int color = fontDraft.preview() == null ? 0xffdbedff : 0xffa0ffb3;
+        int color = fontPreview() == null ? 0xffdbedff : 0xffa0ffb3;
         context.fill(x + 10, y + 4, x + 12, y + 11, color);
         for (int i = 0; i < 4; i++) {
             context.fill(x + 7 + i, y + 8 + i, x + 15 - i, y + 9 + i, color);
@@ -276,7 +285,7 @@ public class AreasHintConfigScreen extends Screen {
         context.fill(x + 15, y + 12, x + 17, y + 16, color);
         context.fill(x + 7, y + 14, x + 15, y + 16, color);
         int space = x - left - this.font.width(t("screen.areahint.config.font")) - 14;
-        TitleRenderHelper.preview(context, this.font, fontDraft.preview(),
+        TitleRenderHelper.preview(context, this.font, fontPreview(),
                 t("screen.areahint.config.font.sample"), x - 8, y + 10, space);
     }
 
@@ -294,7 +303,7 @@ public class AreasHintConfigScreen extends Screen {
         this.addRenderableWidget(Button.builder(Component.literal(t("screen.areahint.config.cancel")), button -> this.onClose()).bounds(x + BOTTOM_BUTTON_WIDTH + 4, y, BOTTOM_BUTTON_WIDTH, BUTTON_HEIGHT).build());
         this.addRenderableWidget(Button.builder(Component.literal(t("screen.areahint.config.done")), button -> {
             try {
-                fontDraft.save();
+                if (draft.getTitleFontId().isEmpty()) fontDraft.save();
             } catch (IOException | SecurityException error) {
                 showFontStatus("screen.areahint.config.font.save_failed");
                 return;

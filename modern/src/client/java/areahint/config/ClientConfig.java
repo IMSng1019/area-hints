@@ -3,6 +3,7 @@ package areahint.config;
 import areahint.AreashintClient;
 import areahint.data.ConfigData;
 import areahint.file.FileManager;
+import areahint.font.TitleFont;
 import areahint.font.TitleFontStore;
 import areahint.titleeditor.TitleProject;
 import areahint.titleeditor.TitleDraft;
@@ -97,6 +98,12 @@ public class ClientConfig {
         return config.copy();
     }
 
+    // 工程引用库中的独立文件，旧配置继续沿用原公共字体。
+    public static TitleFont titleFont() {
+        TitleFontStore store = titleFonts();
+        return store.resolve(config.getTitleFontId(), store.current());
+    }
+
     public static TitleProject getTitleProject() {
         return activeTitleProject;
     }
@@ -110,6 +117,9 @@ public class ClientConfig {
         ConfigData next = copy();
         draft.mergeInto(next);
         if (!loaded || !FileManager.writeConfigData(AreashintClient.getConfigFile(), next)) return false;
+        // 跨工程应用时同时清理静音队列，保留本次连接的到访历史和可见性判断。
+        if (draft.switched() && AreashintClient.getRenderManager() != null)
+            AreashintClient.getRenderManager().clearAreaTitle();
         areahint.soundevent.TitleAudioClient.changed();
         config = next;
         activeTitleProject = config.getTitleProject();

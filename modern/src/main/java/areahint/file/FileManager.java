@@ -446,6 +446,10 @@ public class FileManager {
                     "  // 选项: \"auto\" (自动比域名标题小一级), \"extra_large\", \"large\", \"medium_large\", \"medium\", \"medium_small\", \"small\", \"extra_small\", 或 \"custom:1.25\"\n" +
                     "  \"subtitlesize\": \"" + config.getSubtitleSize() + "\",\n\n" +
                     (project == null ? "" : "  // 当前跳字工程，三段时长以毫秒保存\n  \"titleProject\": " + project + ",\n\n") +
+                    (config.getTitleProjectId().isEmpty() ? "" : "  \"titleProjectId\": " + GSON.toJson(config.getTitleProjectId()) + ",\n") +
+                    (config.getTitleProjectName().isEmpty() ? "" : "  \"titleProjectName\": " + GSON.toJson(config.getTitleProjectName()) + ",\n") +
+                    (config.getTitleFontId().isEmpty() ? "" : "  \"titleFontId\": " + GSON.toJson(config.getTitleFontId()) + ",\n") +
+                    (config.getTitleImages().isEmpty() ? "" : "  \"titleImages\": " + GSON.toJson(config.getTitleImages()) + ",\n") +
                     "  // BoundVizEnabled: 边界可视化开关\n" +
                     "  // true: 显示域名边界, false: 隐藏域名边界\n" +
                     "  \"boundVizEnabled\": " + config.isBoundVizEnabled() + ",\n\n" +

@@ -27,12 +27,13 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         this.outerDraft = outerDraft;
         ClassicHud hud = ui.host.hud();
         boolean live = hud != null && hud.context() != null;
-        TitleFont font = ClassicClientSettings.titleFonts.current();
+        TitleFont font = ClassicClientSettings.titleFont();
         ConfigData active = ClassicClientSettings.get();
         cpu = "CPU".equals(active.getHintRender());
         panel = new TitleEditorPanel(active,font == null ? "Minecraft" : font.name(),live,ui::t);
         panel.fonts(ClassicClientSettings.titleFonts.names());
         if (hud != null) hud.attach(panel,ui.host,this::pastePath);
+        panel.projects(ClassicClientSettings.configDir(),() -> panel.fonts(ClassicClientSettings.titleFonts.names()));
         if (live) panel.liveContext(hud.context());
     }
 
@@ -72,6 +73,8 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
             panel.failed();
             return;
         }
+        // 确认落盘后再终止旧工程的音轨和队列，保存失败仍可继续编辑或取消。
+        if (panel.draft().switched() && ui.host.hud() != null) ui.host.hud().projectApplied();
         panel.mergeInto(outerDraft);
         ui.back();
     }
@@ -98,7 +101,8 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
                 GL11.glScalef(panel.zoom(),panel.zoom(),1);
                 GL11.glTranslatef(-panel.viewX(),-panel.viewY(),0);
             }
-            preview.drawSequence(this,width,height,titleSize,subtitleSize,cpu,panel.frames(elapsedMs),panel::bounds);
+            TitleFont font = ClassicClientSettings.titleFonts.resolve(panel.draft().fontId(), ClassicClientSettings.titleFonts.current());
+            preview.drawSequence(this,width,height,titleSize,subtitleSize,cpu,panel.frames(elapsedMs),panel::bounds,font);
         } finally {
             GL11.glPopMatrix();
             GL11.glPopAttrib();

@@ -134,6 +134,9 @@ def planned_profiles(selected, displays, server_template):
                 label = profile_for(case) + "-private"
             else:
                 label = profile_for(case) + ("-server" if server_template or case.dedicated else "")
+            if case.fresh_client:
+                # 消费分享包前必须重建进程、素材目录和配置，不能命中上一项的磁盘或内存缓存。
+                label += "-" + case.id
             groups.setdefault(label, []).append(case)
         for label, group in groups.items():
             yield (label if not index else label + "-" + display.key), display, group

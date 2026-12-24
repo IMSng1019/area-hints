@@ -62,7 +62,7 @@ final class ClassicMenuSettings {
                 p.action(label(field)+"   "+value(field),() -> select(field));
                 if ("font".equals(field)) {
                     p.fontRow=p.entries.get(p.entries.size()-1);
-                    p.fontPreview=fontDraft.preview();
+                    p.fontPreview=fontPreview();
                 }
             }
             p.info(t("screen.areahint.config.group.singleplayer_dimension_names"));
@@ -86,7 +86,7 @@ final class ClassicMenuSettings {
     }
     private boolean save() {
         if (form!=null) {
-            try { fontDraft.save(); }
+            try { if (draft.getTitleFontId().isEmpty()) fontDraft.save(); }
             catch (IOException | SecurityException error) {
                 ui.showError("screen.areahint.config.font.save_failed");
                 return false;
@@ -102,6 +102,9 @@ final class ClassicMenuSettings {
         }
     }
     private String on(boolean enabled) { return t("screen.areahint.config.value."+(enabled?"on":"off")); }
+    private areahint.font.TitleFont fontPreview() {
+        return ClassicClientSettings.titleFonts.resolve(draft.getTitleFontId(),fontDraft.preview());
+    }
     private String value(String op) {
         switch (op) {
             case "enabled": return on(draft.isEnabled());
@@ -112,7 +115,7 @@ final class ClassicMenuSettings {
             case "hideParentTitleOnReturn": return on(draft.shouldHideParentTitleOnReturn());
             case "titlesize": return size(draft.getTitleSize());
             case "font": return draft.isCustomTitleFont() ? t("screen.areahint.config.value.custom")
-                    : t(fontDraft.preview()!=null ? "screen.areahint.config.font.reset" :
+                    : t(fontPreview()!=null ? "screen.areahint.config.font.reset" :
                     ui.host.supportsFontDrop() ? "screen.areahint.config.font.drop" : "screen.areahint.config.font.path");
             case "replacesubtitlesize": return size(draft.getSubtitleSize());
             case "replacesoundevent": return draft.customTitleSound() ? t("screen.areahint.config.value.custom")
@@ -147,6 +150,7 @@ final class ClassicMenuSettings {
     void dropFont(List<java.nio.file.Path> paths) {
         if (ui.page==null || ui.page!=form) return;
         if (fontDraft.drop(paths)) {
+            draft.setTitleFontId("");
             draft.useLegacyTitleFont(true);
             ui.refresh();
             ui.status=t("screen.areahint.config.font.ready");
@@ -161,13 +165,18 @@ final class ClassicMenuSettings {
                     ui.page.titleEditor.panel.openFonts();
                     return;
                 }
-                if (fontDraft.preview()!=null) {
-                    fontDraft.reset();
+                if (fontPreview()!=null) {
+                    // 工程使用独立素材时只改引用，旧的公共字体仍留在原处。
+                    if (draft.getTitleFontId().isEmpty()) fontDraft.reset();
+                    else draft.setTitleFontId("minecraft");
                     ui.status="";
                     ui.refresh();
                 } else {
                     ui.input(t("screen.areahint.config.font.path"),"",4096,path -> {
-                        if (fontDraft.paste(path)) finish();
+                        if (fontDraft.paste(path)) {
+                            draft.setTitleFontId("");
+                            finish();
+                        }
                         else ui.showError("screen.areahint.config.font.invalid");
                     });
                 }

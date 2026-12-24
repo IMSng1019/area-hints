@@ -123,6 +123,14 @@ public final class ClassicHud {
         pausedNanos = 0;
     }
 
+    // 即便两个工程的片段结构相同，重新链接后的素材和播放快照也应随应用而切换。
+    void projectApplied() {
+        stopSequence();
+        if (sound != null) sound.reload();
+        started = 0;
+        sequenced = false;
+    }
+
     // 只在宿主替换设置快照时比较工程，调整总音量不重启片段，也不再解析素材。
     private void syncAudio(long now) {
         refreshSound();
@@ -292,16 +300,16 @@ public final class ClassicHud {
     // 编辑器与实播只传入各自时间轴的画面，经典版绘制器负责字形、精确颜色和 CPU 底纹。
     void drawSequence(Painter painter,int width,int height,String titleSize,String subtitleSize,boolean cpu,
                       List<TitleSequence.Frame> frames) {
-        drawSequence(painter,width,height,titleSize,subtitleSize,cpu,frames,null);
+        drawSequence(painter,width,height,titleSize,subtitleSize,cpu,frames,null,ClassicClientSettings.titleFont());
     }
 
     void drawSequence(Painter painter,int width,int height,String titleSize,String subtitleSize,boolean cpu,
-                      List<TitleSequence.Frame> frames,Consumer<TitleLayout.Bounds> bounds) {
+                      List<TitleSequence.Frame> frames,Consumer<TitleLayout.Bounds> bounds,TitleFont inherited) {
         TitleLayout.draw(frames,width,height,ConfigData.getSizeScale(titleSize),
                 ClassicClientSettings.scale(titleSize,subtitleSize),painter.fontHeight(),new TitleLayout.Painter() {
-            private TitleFont font = ClassicClientSettings.titleFonts.current();
+            private TitleFont font = inherited;
             @Override public void font(String id) {
-                font = ClassicClientSettings.titleFonts.resolve(id, ClassicClientSettings.titleFonts.current());
+                font = ClassicClientSettings.titleFonts.resolve(id,inherited);
             }
             @Override public Object metricsKey() { return font == null ? painter : font; }
             @Override public boolean cpu() { return cpu; }
@@ -346,7 +354,7 @@ public final class ClassicHud {
         float x = width/2;
         float y = height/4 + frame.offsetY;
         float titleScale = ConfigData.getSizeScale(titleSize);
-        TitleFont font = ClassicClientSettings.titleFonts.current();
+        TitleFont font = ClassicClientSettings.titleFont();
         line(painter,path,x,y,titleScale,alpha,cpu,millis,font);
         if (subtitle.isEmpty()) return;
         float scale = ClassicClientSettings.scale(titleSize,subtitleSize);

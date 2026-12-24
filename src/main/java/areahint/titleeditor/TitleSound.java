@@ -93,6 +93,16 @@ public final class TitleSound {
 
     public void chooser(Supplier<Path> picker) { chooser = picker; }
 
+    TitleMedia media() { return media; }
+
+    // 切换草稿时终止编辑器声音并刷新文件索引，保留 HUD 的会话和音符盒目录。
+    void refreshPreview() {
+        stop();
+        editor.fired.clear();
+        media.clear();
+        assets = null;
+    }
+
     public void choose() {
         if (panel == null) return;
         stop();

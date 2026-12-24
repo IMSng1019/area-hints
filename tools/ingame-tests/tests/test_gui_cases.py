@@ -39,10 +39,72 @@ class GuiContractTest(unittest.TestCase):
             audio = by_id(loader, mc)["gui.title-audio"]
             self.assertTrue(audio.visual)
             self.assertEqual(audio.player_states, ("title.audio-keys", "title.audio-paused", "title.audio-hud"))
+            sender = by_id(loader, mc)["gui.title-export"]
+            receiver = by_id(loader, mc)["gui.title-import"]
+            self.assertTrue(sender.visual and receiver.visual and sender.fresh_client and receiver.fresh_client)
+            self.assertEqual(sender.player_states, ("title.saved", "title.unsaved", "title.export",
+                                                    "title.missing", "title.relinked"))
+            self.assertEqual(receiver.player_states, ("title.import-preview", "title.reexport", "title.hud-short",
+                                                      "title.hud-long", "title.hud-no_sub"))
         self.assertNotIn("gui.title-editor-rules", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-workspace", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-typography", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-audio", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-export", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-import", by_id("forge", "1.7.10"))
+
+    def test_sharing_hands_off_one_file_between_separate_game_processes_per_display(self):
+        from run import planned_profiles
+        from title_share_cases import _handoff
+        from visual_profiles import DEFAULT_DISPLAYS
+        selected = [case for case in gui_cases.scenarios(SimpleNamespace(loader="fabric", mc="26.3"))
+                    if case.id in ("gui.title-audio", "gui.title-export", "gui.title-import")]
+        plans = list(planned_profiles(selected, DEFAULT_DISPLAYS, False))
+        self.assertEqual(len(set(label for label, _, _ in plans)), 3 * len(DEFAULT_DISPLAYS))
+        paths = set()
+        for display in DEFAULT_DISPLAYS:
+            exchange = [_handoff(SimpleNamespace(game_dir=Path("target", label, "game"), requested_display=display))
+                        for label, viewport, cases in plans if display == viewport and cases[0].fresh_client]
+            self.assertEqual(len(exchange), 2)
+            self.assertEqual(exchange[0], exchange[1])
+            self.assertEqual(exchange[0].suffix, ".areahints")
+            paths.add(exchange[0])
+        self.assertEqual(len(paths), len(DEFAULT_DISPLAYS))
+
+    def test_share_probe_requires_referenced_media_and_editable_components(self):
+        from hashlib import sha256
+        import json
+        from title_share_cases import _archive
+        # 仅用各扩展名的标识字节测试报告核对逻辑，实际媒体必须通过客户端解码。
+        files = {"title-sample." + ext: ext.encode() for ext in ("ttf", "wav", "png")}
+        resources = {name: "media/" + sha256(data).hexdigest() + Path(name).suffix for name, data in files.items()}
+        animation = dict(units=dict(target="CHARACTER"))
+        main = dict(source="CURRENT", format={"font": "title-sample.ttf"}, clips=[dict(animation=animation)])
+        project = dict(styles=[{}, dict(layers=[main, dict(source="SUBTITLE")])], rules=[dict(level=1, style=1)],
+                       components=[[main]], animations=[animation])
+        document = dict(images=["title-sample.png"], volume=.8, project=project)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sample.areahints"
+
+            def write(doc=document, *, extra=False, corrupt=False):
+                raw = json.dumps(doc).encode()
+                manifest = dict(resources=resources, version=1, projectSha256=sha256(raw).hexdigest(),
+                                events=["minecraft:block.note_block.harp"])
+                with ZipFile(path, "w") as archive:
+                    archive.writestr("manifest.json", json.dumps(manifest))
+                    archive.writestr("project.json", raw)
+                    for name, data in files.items():
+                        archive.writestr(resources[name], data if not corrupt else b"")
+                    if extra:
+                        archive.writestr("world.json", "{}")
+
+            write()
+            self.assertEqual(_archive(path), (document, resources))
+            for bad in (dict(extra=True), dict(corrupt=True), dict(doc=dict(document, recordKey=88)),
+                        dict(doc=dict(document, project=dict(project, components=[])))):
+                write(**bad)
+                with self.assertRaises(AssertionError):
+                    _archive(path)
 
     def test_title_audio_requires_a_user_fixture_and_persisted_relative_levels(self):
         from unittest.mock import patch

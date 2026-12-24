@@ -258,7 +258,9 @@ final class TitleWorkspace {
         compact = height < 236;
         int w = width - 6, actions = Math.min(224, w * 2 / 5);
         c.box(0, 0, width, height, 0xfa0d1521);
-        studio.tabs(c, 3, 2, w - actions - 3);
+        int file = panel.hasProjects() ? Math.min(w / 10, c.width(t("projects")) + 12) : 0;
+        if (file > 0) panel.projectButton(c, 3, 2, file - 1, 16);
+        studio.tabs(c, 3 + file, 2, w - actions - 3 - file);
         int left = width - actions - 3;
         String[] commands = {"undo", "redo", "cancel", "apply"};
         for (int i = 0; i < commands.length; i++) {

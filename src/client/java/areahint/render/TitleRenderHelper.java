@@ -111,7 +111,7 @@ public final class TitleRenderHelper {
     public static List<String> buildSubtitleLinesNormalized(String normalizedSubtitle, TextRenderer textRenderer,
                                                             int screenWidth, float subtitleScale) {
         return buildSubtitleLinesNormalized(normalizedSubtitle, textRenderer, screenWidth, subtitleScale,
-                ClientConfig.titleFonts().current());
+                ClientConfig.titleFont());
     }
 
     static List<String> buildSubtitleLinesNormalized(String normalizedSubtitle, TextRenderer textRenderer,
@@ -240,7 +240,7 @@ public final class TitleRenderHelper {
     public static void drawCenteredLine(DrawContext drawContext, TextRenderer textRenderer,
                                         String line, String color, float alpha, float scale, int y, boolean drawBackground) {
         drawCenteredLine(drawContext, textRenderer, line, color, alpha, scale, y, drawBackground,
-                ClientConfig.titleFonts().current(), System.currentTimeMillis(), false);
+                ClientConfig.titleFont(), System.currentTimeMillis(), false);
     }
 
     static void drawCenteredLine(DrawContext drawContext, TextRenderer textRenderer, String line, String color,

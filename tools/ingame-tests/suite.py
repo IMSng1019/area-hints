@@ -25,6 +25,7 @@ class Scenario:
     visual: bool = False
     player_states: tuple[str, ...] = ()
     private_world: bool = False
+    fresh_client: bool = False
 
     def __post_init__(self):
         if self.player_states and (not self.visual or len(set(self.player_states)) != len(self.player_states)):

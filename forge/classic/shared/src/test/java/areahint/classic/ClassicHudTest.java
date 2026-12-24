@@ -84,6 +84,10 @@ final class ClassicHudTest {
             ConfigData active=original.copy();
             active.setSoundLevel(1);
             active.setSoundEvent("minecraft:ui.button.click");
+            active.setTitleProjectId(java.util.UUID.randomUUID().toString());
+            active.setTitleProjectName("未命名方案");
+            active.setTitleFontId("公共.ttf");
+            active.setTitleImages(Arrays.asList("花饰.png"));
             TitleProject project=new TitleProject(TitleTiming.DEFAULT);
             TitleAudio.Track track=new TitleAudio.Track();
             project.styles.get(0).audio.add(track);
@@ -111,6 +115,11 @@ final class ClassicHudTest {
             hud.due(now+3_400_000_000L);
             if (stops[0]!=2 || ClassicClientSettings.get().customTitleSound()
                     || !ClassicClientSettings.get().getTitleProject().hasCustomSound()) throw new AssertionError("旧指令破坏工程");
+            ConfigData changed=ClassicClientSettings.get();
+            if (!active.getTitleProjectId().equals(changed.getTitleProjectId())
+                    || !active.getTitleProjectName().equals(changed.getTitleProjectName())
+                    || !active.getTitleFontId().equals(changed.getTitleFontId())
+                    || !active.getTitleImages().equals(changed.getTitleImages())) throw new AssertionError("旧指令丢失工程引用");
             if (!hud.update(editor,"Child","Wilderness","#ffffff",now+4_000_000_000L) || hud.customSound())
                 throw new AssertionError("切回原提示音后仍使用多轨");
             ClassicClientSettings.save(active);
@@ -118,9 +127,18 @@ final class ClassicHudTest {
             hud.update(editor,"Root","Wilderness","#ffffff",now+5_000_000_000L);
             hud.clear();
             if (plays.size()!=3 || stops[0]!=3) throw new AssertionError("断线未释放声音");
+            hud.update(editor,"Root","Wilderness","#ffffff",now+6_000_000_000L);
+            hud.projectApplied();
+            if (hud.update(editor,"Root","Wilderness","#ffffff",now+6_100_000_000L)
+                    || plays.size()!=4 || stops[0]!=4) throw new AssertionError("切换工程重复触发或遗留音轨");
         } finally {
             hud.clear();
             ClassicClientSettings.save(original);
+            if (!original.getTitleProjectId().equals(ClassicClientSettings.get().getTitleProjectId())
+                    || !original.getTitleProjectName().equals(ClassicClientSettings.get().getTitleProjectName())
+                    || !original.getTitleFontId().equals(ClassicClientSettings.get().getTitleFontId())
+                    || !original.getTitleImages().equals(ClassicClientSettings.get().getTitleImages()))
+                throw new AssertionError("恢复旧方案残留工程引用");
         }
     }
 

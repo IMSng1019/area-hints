@@ -7,8 +7,10 @@ import com.google.gson.annotations.SerializedName;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -65,6 +67,24 @@ public class ConfigData {
 
     // 未应用时此项缺省，读取或打开草稿不会启动新播放器。
     private JsonElement titleProject;
+
+    // 生效快照独立于本地工程文件。旧配置未指定字体时继续使用 title-font.ttf。
+    private String titleProjectId, titleProjectName, titleFontId;
+    private List<String> titleImages;
+
+    public String getTitleProjectId() { return titleProjectId == null ? "" : titleProjectId; }
+    public String getTitleProjectName() { return titleProjectName == null ? "" : titleProjectName; }
+    public String getTitleFontId() { return titleFontId == null ? "" : titleFontId; }
+    public List<String> getTitleImages() {
+        return titleImages == null ? Collections.emptyList() : Collections.unmodifiableList(titleImages);
+    }
+
+    public void setTitleProjectId(String id) { titleProjectId = id == null || id.isEmpty() ? null : id; }
+    public void setTitleProjectName(String name) { titleProjectName = name == null || name.isEmpty() ? null : name; }
+    public void setTitleFontId(String id) { titleFontId = id == null || id.isEmpty() ? null : id; }
+    public void setTitleImages(List<String> images) {
+        titleImages = images == null || images.isEmpty() ? null : new ArrayList<>(images);
+    }
 
     public TitleProject getTitleProject() {
         return TitleProject.read(titleProject);
@@ -240,6 +260,10 @@ public class ConfigData {
         copy.setTitleSize(normalizeSize(this.titleSize));
         copy.setSubtitleSize(normalizeSubtitleSize(this.subtitleSize));
         copy.titleProject = titleProject;
+        copy.setTitleProjectId(titleProjectId);
+        copy.setTitleProjectName(titleProjectName);
+        copy.setTitleFontId(titleFontId);
+        copy.setTitleImages(titleImages);
         copy.setBoundVizEnabled(this.boundVizEnabled);
         copy.setXaeroMinimapOverlayEnabled(this.xaeroMinimapOverlayEnabled);
         copy.setXaeroWorldMapOverlayEnabled(this.xaeroWorldMapOverlayEnabled);

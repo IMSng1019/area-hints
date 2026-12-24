@@ -18,7 +18,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
@@ -41,15 +43,9 @@ public final class TitleMedia {
 
     // 文件名禁止分隔符、备用数据流、设备名和控制字符，资源 ID 与本地文件使用不同的命名空间。
     public static boolean validId(String id) {
-        if (id == null || id.length() <= 4 || id.length() > 255 || id.startsWith(".") || !id.trim().equals(id)) return false;
+        if (!TitleFontStore.safeFilename(id)) return false;
         String suffix = id.substring(id.length() - 4).toLowerCase(Locale.ROOT);
-        if (!".wav".equals(suffix) && !".ttf".equals(suffix) && !".png".equals(suffix)) return false;
-        for (int i = 0; i < id.length(); i++) {
-            char c = id.charAt(i);
-            if (Character.isISOControl(c) || "/\\:*?\"<>|".indexOf(c) >= 0) return false;
-        }
-        String stem = id.substring(0, id.indexOf('.')).trim().toLowerCase(Locale.ROOT);
-        return !stem.isEmpty() && !stem.matches("con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]");
+        return ".wav".equals(suffix) || ".ttf".equals(suffix) || ".png".equals(suffix);
     }
 
     public static boolean validAudio(String id) {
@@ -79,18 +75,41 @@ public final class TitleMedia {
         return ids;
     }
 
+    static int limit(String name) {
+        return name.toLowerCase(Locale.ROOT).endsWith(".ttf") ? 64 * 1024 * 1024 : FILE_LIMIT;
+    }
+
     private static byte[] read(Path path) throws IOException {
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw new IOException("无效的素材文件");
         try (SeekableByteChannel file = Files.newByteChannel(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
             long size = file.size();
-            if (size <= 0 || size > FILE_LIMIT) throw new IOException("素材为空或超过 16 MiB");
+            if (size <= 0 || size > limit(path.getFileName().toString())) throw new IOException("素材为空或过大");
             ByteBuffer data = ByteBuffer.allocate((int) size);
             while (data.hasRemaining()) if (file.read(data) <= 0) throw new IOException("素材文件已更改");
+            if (file.size() != size) throw new IOException("素材文件已更改");
             return data.array();
         }
     }
 
     private static void verifyImage(byte[] data) throws IOException {
+        // 部分读图器解出最后一行后即返回，先独立检查各块长度、校验值和结束位置。
+        ByteBuffer chunks = ByteBuffer.wrap(data);
+        if (data.length < 20 || chunks.getLong() != 0x89504e470d0a1a0aL) throw new IOException("PNG 文件头无效");
+        CRC32 crc = new CRC32();
+        while (true) {
+            if (chunks.remaining() < 12) throw new IOException("PNG 截断");
+            int length = chunks.getInt();
+            if (length < 0 || length > chunks.remaining() - 8) throw new IOException("PNG 块长度无效");
+            crc.reset();
+            crc.update(data, chunks.position(), length + 4);
+            int kind = chunks.getInt();
+            chunks.position(chunks.position() + length);
+            if (chunks.getInt() != (int) crc.getValue()) throw new IOException("PNG 校验失败");
+            if (kind == 0x49454e44) {
+                if (length != 0 || chunks.hasRemaining()) throw new IOException("PNG 末尾无效");
+                break;
+            }
+        }
         ImageReader png = ImageIO.getImageReadersByFormatName("png").next();
         try (MemoryCacheImageInputStream input = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
             png.setInput(input, true, true);
@@ -103,25 +122,80 @@ public final class TitleMedia {
     }
 
     public String add(Path file) throws IOException {
+        return add(file, Collections.<String>emptySet());
+    }
+
+    String add(Path file, Set<String> reserved) throws IOException {
         if (file == null || file.getFileName() == null) throw new IOException("无效的素材路径");
         String name = file.getFileName().toString();
         if (!validId(name)) throw new IOException("仅支持 .wav、.png、.ttf 文件");
+        byte[] data = read(file);
+        TitleSamplesPcm audio = verify(name, data);
+        String id = archive(name, data, reserved);
+        if (audio != null) cache(id, audio);
+        return id;
+    }
+
+    // 仅在保存或分享时给旧版公共字体创建稳定引用，不触碰原文件。
+    public String snapshotFont() throws IOException {
+        return snapshotFont(Collections.<String>emptySet());
+    }
+
+    String snapshotFont(Set<String> reserved) throws IOException {
+        Path font = config.resolve("title-font.ttf");
+        return Files.notExists(font, LinkOption.NOFOLLOW_LINKS) ? "minecraft" : add(font, reserved);
+    }
+
+    static TitleSamplesPcm verify(String id, byte[] data) throws IOException {
+        if (!validId(id) || data.length == 0 || data.length > limit(id)) throw new IOException("素材无效");
         try {
-            if (name.toLowerCase(Locale.ROOT).endsWith(".ttf")) return TitleFontStore.addLayer(config, file);
-            byte[] data = read(file);
-            TitleSamplesPcm audio = validAudio(name) ? TitleSamplesPcm.wave(data) : null;
-            if (audio == null) verifyImage(data);
-            Files.createDirectories(directory);
-            if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new IOException("素材目录不可用");
-            String id = archive(name, data);
-            if (audio != null) cache(id, audio);
-            return id;
+            if (validAudio(id)) return TitleSamplesPcm.wave(data);
+            if (id.toLowerCase(Locale.ROOT).endsWith(".ttf")) TitleFontStore.verifyLayer(data);
+            else verifyImage(data);
+            return null;
         } catch (RuntimeException invalid) {
             throw new IOException("无法导入素材", invalid);
         }
     }
 
-    private String archive(String name, byte[] data) throws IOException {
+    private Path folder(String id) throws IOException {
+        if (!validId(id)) throw new IOException("素材名无效");
+        Path folder = id.toLowerCase(Locale.ROOT).endsWith(".ttf") ? config.resolve("title-fonts") : directory;
+        if (!Files.notExists(folder, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("素材目录不可用");
+        return folder;
+    }
+
+    boolean occupied(String id) throws IOException {
+        return !Files.notExists(folder(id).resolve(id), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    byte[] export(String id) throws IOException {
+        Path file = folder(id).resolve(id);
+        if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) return null;
+        byte[] data = read(file);
+        verify(id, data);
+        return data;
+    }
+
+    public boolean available(String id) {
+        try {
+            return export(id) != null;
+        } catch (IOException | RuntimeException invalid) {
+            return false;
+        }
+    }
+
+    // 为编号后缀预留空间，不在表情字符的代理对中间截断。
+    static String stem(String name) {
+        return name.substring(0, name.offsetByCodePoints(0, Math.min(70, name.codePointCount(0, name.length() - 4))));
+    }
+
+    // 不覆盖任何已有引用。调用方先校验完整内容，再按文件种类提交。
+    String archive(String name, byte[] data, Set<String> reserved) throws IOException {
+        Path directory = folder(name);
+        Files.createDirectories(directory);
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new IOException("素材目录不可用");
         String suffix = name.substring(name.length() - 4);
         // 一次导入只比较同格式、同长度文件。改名后重新拖入可复用已有引用。
         try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
@@ -132,9 +206,10 @@ public final class TitleMedia {
                         && Files.size(candidate) == data.length && Arrays.equals(data, read(candidate))) return id;
             }
         }
-        String stem = name.substring(0, Math.min(220, name.length() - 4));
+        String stem = stem(name);
         String id = name;
-        for (int n = 2; Files.exists(directory.resolve(id), LinkOption.NOFOLLOW_LINKS); n++) id = stem + "-" + n + suffix;
+        for (int n = 2; reserved.contains(id) || Files.exists(directory.resolve(id), LinkOption.NOFOLLOW_LINKS); n++)
+            id = stem + "-" + n + suffix;
         Path staging = Files.createTempFile(directory, "media-", ".tmp");
         try {
             Files.write(staging, data);

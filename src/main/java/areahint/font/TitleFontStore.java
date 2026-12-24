@@ -17,9 +17,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** 公共字体保留旧文件名，独立图层只引用本机字体目录内的文件名。 */
 public final class TitleFontStore {
+    private static final Pattern DEVICE = Pattern.compile("con|prn|aux|nul|conin\\$|conout\\$|com[0-9¹²³]|lpt[0-9¹²³]");
     private final Path file, library;
     private final Map<String, TitleFont> loaded = new HashMap<>();
     private TitleFont.Atlas atlas = new TitleFont.Atlas(TitleFont.PAGES);
@@ -57,13 +59,21 @@ public final class TitleFontStore {
     public static boolean validId(String id) {
         if (id == null) return false;
         if (id.isEmpty() || "minecraft".equals(id)) return true;
-        if (id.length() <= 4 || id.length() > 255 || id.startsWith(".") || !id.trim().equals(id)
-                || !id.toLowerCase(Locale.ROOT).endsWith(".ttf")) return false;
+        return safeFilename(id) && id.toLowerCase(Locale.ROOT).endsWith(".ttf");
+    }
+
+    // 所有素材沿用同一套跨平台文件名限制，禁止用双向控制字符伪装文件扩展名。
+    public static boolean safeFilename(String id) {
+        if (id == null || id.length() <= 4 || id.length() > 255 || id.startsWith(".") || !id.trim().equals(id)) return false;
         for (int i = 0; i < id.length(); i++) {
             char c = id.charAt(i);
-            if (Character.isISOControl(c) || "/\\:*?\"<>|".indexOf(c) >= 0) return false;
+            if (Character.isISOControl(c) || "/\\:*?\"<>|".indexOf(c) >= 0
+                    || c >= '\u202a' && c <= '\u202e' || c >= '\u2066' && c <= '\u2069') return false;
         }
-        return true;
+        int separator = id.indexOf('.');
+        if (separator < 1) return false;
+        String stem = id.substring(0, separator).trim().toLowerCase(Locale.ROOT);
+        return !stem.isEmpty() && !DEVICE.matcher(stem).matches();
     }
 
     public void releaseLayers() {
@@ -93,8 +103,8 @@ public final class TitleFontStore {
     // 失败也缓存到下次刷新，避免每次测量和逐帧预览都重复打开损坏的字体。
     public TitleFont resolve(String id, TitleFont inherited) {
         if (id == null || id.isEmpty()) return inherited;
-        if ("minecraft".equals(id) || !validId(id)) return null;
         if (loaded.containsKey(id)) return loaded.get(id);
+        if ("minecraft".equals(id) || !validId(id)) return null;
         TitleFont font = null;
         try {
             Path path = library.resolve(id);
@@ -115,12 +125,17 @@ public final class TitleFontStore {
             throw new IOException("无效的字体文件");
         }
         byte[] bytes = read(source);
+        verifyLayer(bytes);
+        return archive(directory.resolve("title-fonts"), source.getFileName().toString(), bytes);
+    }
+
+    // 导入分享包先解码验证全部素材，只有整包可读后才把字体写进素材库。
+    public static void verifyLayer(byte[] bytes) throws IOException {
         try {
             decode(bytes);
         } catch (FontFormatException invalid) {
             throw new IOException("无效的字体内容", invalid);
         }
-        return archive(directory.resolve("title-fonts"), source.getFileName().toString(), bytes);
     }
 
     // 同名但内容不同的字体自动编号，换公共字体时不会悄悄替换旧图层。

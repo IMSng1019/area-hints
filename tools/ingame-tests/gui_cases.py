@@ -1526,4 +1526,8 @@ def scenarios(target):
                               visual=True, fresh_client=True,
                               player_states=("art.layers", "art.history", "art.reedited", "art.reexport", "art.preview",
                                              "art.hud-short", "art.hud-long", "art.hud-chinese")))
+        from title_gallery_cases import gallery_scenarios
+        cases.extend(gallery_scenarios(target))
+        from title_crossing_cases import crossing_scenario
+        cases.append(crossing_scenario())
     return cases

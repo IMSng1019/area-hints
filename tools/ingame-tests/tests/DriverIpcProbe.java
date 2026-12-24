@@ -177,6 +177,41 @@ public final class DriverIpcProbe {
         } catch (IllegalArgumentException expectedError) {
             // 超过右边界一个像素也不能静默裁剪。
         }
+        // 逐色取整有少许偏差，色域外的装饰不能改变实际字形的包围框。
+        image.setRGB(411, 174, 0x54fbfb);
+        image.setRGB(415, 193, 0x55ffff);
+        image.setRGB(70, 1, 0x67e5c4);
+        javax.imageio.ImageIO.write(image, "png", evidence.resolve("gallery.png").toFile());
+        req.addProperty("frame", "gallery");
+        req.addProperty("action", "text-gallery");
+        JsonObject masks = (JsonObject)Reflect.call(probe, new String[]{"inspect"}, game, req);
+        if (masks.has("subtitle") || !"[411,174,416,194]".equals(masks.getAsJsonObject("title").get("bounds").toString()))
+            throw new AssertionError("没有按实测坐标分离域名笔画 " + masks);
+    }
+
+    private static void verifyFrameIntervals() throws Exception {
+        Class<?> probe = Reflect.type("areahint.testdriver.TitleFrameProbe");
+        Object hud = new Object(), preview = new Object();
+        JsonObject usage = (JsonObject)Reflect.call(probe, new String[]{"atlas"}, (Object)new Object[]{hud, null, preview, null});
+        if (usage.get("hud").getAsInt() != 1 || usage.get("preview").getAsInt() != 1)
+            throw new AssertionError("图集两组槽位统计错误 " + usage);
+        try {
+            Reflect.call(probe, new String[]{"atlas"}, (Object)new Object[]{null, hud, hud, null});
+            throw new AssertionError("预览与 HUD 混用了同一纹理");
+        } catch (IllegalStateException expected) {
+            // 不同下标也不能混用同一纹理。
+        }
+        Reflect.call(probe, new String[]{"sample"}, true);
+        for (long time : new long[]{1000, 2010, 6000}) Reflect.call(probe, new String[]{"frame"}, time);
+        JsonObject sample = (JsonObject)Reflect.call(probe, new String[]{"sample"}, false);
+        if (!"[1010,3990]".equals(sample.get("intervalsNs").toString()) || sample.get("usedBytes").getAsLong() <= 0)
+            throw new AssertionError("相邻帧没有按单调时钟差值采样 " + sample);
+        Reflect.call(probe, new String[]{"frame"}, 10000L);
+        Reflect.call(probe, new String[]{"sample"}, true);
+        Reflect.call(probe, new String[]{"frame"}, 12000L);
+        sample = (JsonObject)Reflect.call(probe, new String[]{"sample"}, false);
+        if (sample.getAsJsonArray("intervalsNs").size() != 0)
+            throw new AssertionError("新采样包含了上一个场景或截图时间");
     }
 
     public static void main(String[] args) throws Exception {
@@ -196,6 +231,7 @@ public final class DriverIpcProbe {
         exchange(directory, game, "{\"id\":5,\"op\":\"recover\"}", 5, true);
         if (original.down || game.currentScreen != null) throw new AssertionError("重新绑定后原键或界面未恢复");
         verifyUiHitTesting();
+        verifyFrameIntervals();
         legacyShutdown(directory);
         LegacyFabricGame legacyFabric = new LegacyFabricGame();
         exchange(directory, legacyFabric, "{\"id\":8,\"op\":\"command\",\"text\":\"areahint sethigh\"}", 8, true);

@@ -157,9 +157,11 @@ def exclusions_for(target, patterns, profile, *, older_classic=False):
         exclusions["gui.area-management"] = exclusions["integration.xaero.interaction"]
     if "integration.vulkan" in exclusions:
         exclusions["hud.position.vulkan"] = exclusions["integration.vulkan"]
+        exclusions["gui.title-gallery-vulkan"] = exclusions["integration.vulkan"]
     if profile != "all":
         groups = {case.id: profile_for(case) for case in integrations.definitions(target)}
         groups["hud.position.vulkan"] = "vulkan"
+        groups["gui.title-gallery-vulkan"] = "vulkan"
         groups.update(dict.fromkeys(("gui.approval-empty", "gui.approval-player", "gui.approval-reject"), "core"))
         groups["gui.area-management"] = "integrations"
         groups.update(dict.fromkeys(("gui.classic-approval", "gui.area-editor-search"), "core"))
@@ -359,8 +361,11 @@ def run_profile(target, args, profile, selected, release, directory, display=DEF
         command, mods, notes, instance = prepare(target, args, game, requested, release,
                                                f"127.0.0.1:{port}" if port else None, display=display,
                                                allow_commands=not private_world)
-        # 新世界的移动教程会遮住绘画工具栏，仅在本轮图像测试的独立实例中关闭。
-        if any(case.id.startswith("gui.title-art-") for case in selected):
+        # 新世界的移动教程会遮住绘画工具栏及角落题签，只改本轮图像测试的独立实例。
+        gallery = any(case.id.startswith("gui.title-gallery-") for case in selected)
+        if gallery:
+            command.insert(1, "-Dareahint.test.titleFrames=true")
+        if gallery or any(case.id.startswith("gui.title-art-") for case in selected):
             with (game / "options.txt").open("a", encoding="utf-8") as settings:
                 settings.write("tutorialStep:none\n")
         diagnostics.update(instance=instance, installed_files=sorted(mods), dependency_errors=notes)

@@ -440,6 +440,8 @@ public final class GuiActions {
             Object draft = Reflect.field(panel, "draft");
             Object timing = Reflect.get(draft, "timing");
             result.addProperty("positionMs", (Number)Reflect.get(transport, "position"));
+            if (Boolean.getBoolean("areahint.test.titleFrames"))
+                result.addProperty("titleStyleIndex", (Number)Reflect.get(draft, "styleIndex"));
             result.addProperty("playing", (Boolean)Reflect.get(transport, "playing"));
             result.addProperty("titleSize", (String)Reflect.get(draft, "titleSize"));
             result.addProperty("subtitleSize", (String)Reflect.get(draft, "subtitleSize"));

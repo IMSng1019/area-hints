@@ -106,6 +106,34 @@ $env:AREA_HINT_TEST_ART_PACKAGE = 'L:\cs\agent-compat\runs\<发送端编号>\fab
 
 接收端先检查工程和素材目录为空，采集本机“北门”和“江船候渡”的原始 HUD 作对照。导入后从图层页直接打开图片原稿，撤销、重做发送端的最后一笔蒙版，读取原稿画布的同一像素，再补画、修改蒙版、另存和重新导出。全屏预览验证文字位置不变而金箔独立移动。应用后分别跨入 `H`、`HHHHHHH` 和“北门”，检查竖横笔画、中文标题与副字幕、导入原稿与实播花饰的像素重合度。报告包含 `candidateColors`、`historyPixel`、`preview`、`moved`、`hud` 和两端分享包的摘要。
 
+### 十二套原创工程的预览、再编辑与实播
+
+`gui.title-gallery-export` 在同一编辑器中依次拖入 [十二份示例](../../docs/area-title-examples/)，每套都在本机域名“南渡”试播，截取入场、第 20 刻和片尾，保存后通过素材核对页导出。两端可在同一条命令内运行，脚本按目标与窗口建立独立交接目录。跨版本时，可按下面的顺序在新进程中逐次接收，第二步的目录请使用发送端报告的 `visual.exported`。
+
+```powershell
+$paths = @('--no-build', '--minecraft-dir', 'L:\cs', '--cache', 'L:\cs\agent-compat\cache', '--output', 'L:\cs\agent-compat\runs')
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 @paths --display 1280x720@3 --case gui.title-gallery-export
+$env:AREA_HINT_TEST_GALLERY = 'L:\cs\agent-compat\runs\<发送端编号>\fabric-1.20.4\title-gallery-1280x720@3'
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 26.3 @paths --display 1440x900@2 --case gui.title-gallery-import
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 @paths --display 1280x720@3 --case gui.title-gallery-vulkan --provision
+```
+
+接收端首先检查工程、字体和素材目录为空。每套导入后，用本地实际域名按规则顺序算出首访预览应选中的样式，核对编辑器选中项，只给它增加一刻停留。在“栖霞港”试播第 20 刻，保存并再次导出。校验时允许内容相同的原稿被去重改名，按包内摘要比较所有笔迹、蒙版和历史引用。再应用到本机，先进入另一个无副字幕的地点，再返回栖霞港。十二套轮用六种无副字幕输入，含单字、长英文、跨语种混排、超长中文、组合字符和七字中文。每套都在 OpenGL、CPU 各采集两张实播图，独立核对当前后端、文字增减、动态文字的绝对坐标和笔画交并比。真实的首访记录不随草稿重置，发现提示的固定文案可以随回访变化。单独的 Vulkan 用例要求可用的 VulkanMod，每套各实播两处，回退不会计为通过。
+
+有独立图片的样式还要验证预览和 HUD 实际占用了相应的纹理槽。报告的 `previewAtlas`、`afterApplyAtlas` 和 `hud` 下的 `atlas` 分别记录试播、应用后返回设置页和实播时的槽位。切换工程后，两组旧纹理槽均须清零。此检查只观察客户端保存的纹理对象引用。
+
+报告中的 `visual.projects` 逐套保留导入和导出包的 SHA-256、文字边界、掩码摘要、字形评分及截图名。测试驱动只为图册用例注册额外的 HUD 计时回调。`visual.frameIntervals` 为试播或实播采样窗口中相邻回调间隔的均值、中位数、P95 和最大值，含场景绘制、游戏 40 FPS 上限和垃圾回收。堆用量为每段采样前后的整个客户端 JVM 快照，未强制回收。截图、PNG 读回与脚本轮询在采样窗口外执行。以上数据不能单独推算跳字绘制成本、显存占用或内存泄漏。
+
+### 五种连续跨域名模式
+
+单独运行下面的测试。它直接拖入 `01-upper.areahints`，不依赖另一个客户端的导出目录。
+
+```powershell
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --display 1280x720@3 --case gui.title-gallery-crossing
+```
+
+每次从编辑器的连续模式页切换并应用，分别进入青色的 `HHHHHHH` 与粉色的 `H`。两个真实地点均没有副字幕。测试驱动只读当前后端的绑定文字、起点、时长和退场标记，脚本另从实播截图检查字形。立即替换必须重启时钟，仅替换文字必须保留起点。平滑切换将交叠调整为 1800 毫秒，在中间一帧检查前一地点的残留笔画和新地点的主行。排队时只有前一行可见，新段在此前起点加 3800 毫秒时开始。并行时核对两个标题的垂直间距。报告的 `visual.modes` 保存每种模式的编辑器画面、前后地点、队列快照和交叠证据。
+
 ### 其他界面与实播检查
 
 ```powershell

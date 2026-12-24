@@ -22,6 +22,7 @@ final class PlayerTextProbe {
             case "text-reference": reference(mc, q.get("text").getAsString()); return true;
             case "text-ink": return ink(q);
             case "text-argb": return argb(q);
+            case "text-gallery": return gallery(q);
             default: throw new IllegalArgumentException("未知的玩家文字测量");
         }
     }
@@ -193,6 +194,28 @@ final class PlayerTextProbe {
         JsonObject result = new JsonObject();
         result.add("bounds", bounds);
         result.addProperty("bits", Base64.getEncoder().encodeToString(bits));
+        return result;
+    }
+
+    // 图册的文字可能在屏幕任意位置、换行或竖排，整幅取色后保留绝对坐标和笔画空隙。
+    private static JsonObject gallery(JsonObject q) throws IOException {
+        BufferedImage frame = image(q.get("frame").getAsString());
+        int w = frame.getWidth(), h = frame.getHeight();
+        int[] data = frame.getRGB(0, 0, w, h, null, 0, w);
+        JsonObject result = new JsonObject();
+        for (int color : new int[]{0x55ffff, 0xff55ff}) {
+            BitSet[] rows = new BitSet[h];
+            int first = h, end = 0;
+            for (int y = 0; y < h; y++) {
+                BitSet row = rows[y] = new BitSet();
+                for (int x = 0; x < w; x++) if (distance(data[y * w + x], color) <= 8) row.set(x);
+                if (!row.isEmpty()) {
+                    first = Math.min(first, y);
+                    end = y + 1;
+                }
+            }
+            if (end > first) result.add(color == 0x55ffff ? "title" : "subtitle", region(rows, first, end));
+        }
         return result;
     }
 

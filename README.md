@@ -721,6 +721,8 @@ Hold the action key (**X** by default) and open **Settings → Area Title Editor
 
 #### Managing and sharing projects
 
+Try [Coastal Notes, twelve editable title projects](docs/area-title-examples/README.md). Drop any `.areahints` file into the editor. The examples use the Minecraft font and your local area data. They are silent.
+
 1. Open **Projects** at the top left. Save the current setup or choose **New** and enter a name. **Save** updates the project you are editing. **Save As** creates a separate copy and switches to it. Both leave your HUD unchanged.
 2. Select a saved project to **Open**, **Duplicate** or **Rename** it. **Restore defaults** starts a fresh draft with the original behavior. A star marks unsaved changes. When switching, cancelling or exiting with Esc, you can save, discard changes or go back to editing.
 3. Return to the editor and click **Apply**. The editor reopens the active snapshot, including adjustments made by commands. To keep a separate version in your library, save it first. If the active snapshot differs from the saved version, the editor suggests a new name when you save.
@@ -790,6 +792,12 @@ These text features use local project format 4. Earlier projects retain format 1
 4. Use the right-side arrows to switch between layers, transforms, effects and frames. Group layers, clip to the layer below, blend, mirror, stretch, rotate or apply one-axis perspective. Adjust brightness, contrast, blur, outline and shadow. An adjustment layer affects the composite below it. Choose whether a layer appears on every frame or just one, preview the previous frame with onion skin and set 20–10000 ms per frame. Artwork supports up to 48 layers and 24 frames.
 5. Double-click an image or textured text on the canvas, or select it and choose **Paint → Edit artwork**. Duplicate tracks share artwork. **Update shared art** changes all its references in this project. **Make independent** changes just this layer. The painting session retains 32 undo steps. Returning to the timeline groups the edit into one step. Projects with artwork use format 6. Saving and sharing retain the five most recent painting steps. Review source images, hidden layers, masks and history before distributing them.
 
+#### Size a banner to the title
+
+In **Create**, select an image and use **Relative layout** to anchor it to a title at X = 50%. Under **Typography**, choose **Match width** and set **Padding** to 20. The image spans the measured text plus 40 GUI pixels, subject to the minimum and maximum widths. Without a reference it spans the screen minus the padding. Only the width stretches.
+
+In **Visual effects**, key **Center wipe** at 0%, 100%, 100% and 0% at the start, end of the entrance, start of the exit and end of the clip. The wipe crops image columns and fades glyphs by their visible fraction. It intersects with the existing left-to-right reveal. Projects using either **Match width** or **Center wipe** require format 7. Other projects keep formats 1–6.
+
 #### Separate a screenshot
 
 Open **Paint → Split screenshot** and drop a PNG. Local analysis estimates the title area, text and ornaments, colors, height, spacing, outline, shadow and font category. Check the suggested regions against the original. Drag to reselect, split or merge regions, or switch **Reselect** to **Add crop** to isolate a background or icon.
@@ -803,7 +811,7 @@ Choose the current area, subtitle, typed fixed text or an image for each region 
 | Replace now | Start the new title immediately. This is the default. |
 | Crossfade | Fade out the previous title as the new one starts. Set the overlap in milliseconds. |
 | Queue | Capture the content and style at arrival. At the waiting limit, drop the oldest waiting title and keep the active one. |
-| Text only | Keep the same style's clock and refresh text, colors and layout. A different style or timing starts a fresh title. |
+| Text only | Keep the same style's clock and refresh text, colors and layout. Restart when the style or timing changes or when the area name has already ended. |
 | Show together | Stack or use columns with adjustable spacing. Drop the oldest title at the limit. |
 
 Sounds still play once on actual entry. Changing dimensions or disconnecting clears playback. On classic Forge, older servers that only send plain titles can only display the received content with the default style's timing.

@@ -61,6 +61,7 @@ public final class TestDriver {
             });
             Object event = Reflect.field(Reflect.type(api), "END_CLIENT_TICK");
             Reflect.type("net.fabricmc.fabric.api.event.Event").getMethod("register", Object.class).invoke(event, callback);
+            if (Boolean.getBoolean("areahint.test.titleFrames")) TitleFrameProbe.install(loader);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("无法注册 Fabric 客户端测试 tick", error);
         }
@@ -72,6 +73,7 @@ public final class TestDriver {
         try {
             Object event = Reflect.field(Reflect.type(pkg + "ClientTickEvents"), "END_CLIENT_TICK");
             Reflect.type(pkg + "Registration").getMethod("register", Object.class).invoke(event, (Consumer<Object>) TestDriver::tick);
+            if (Boolean.getBoolean("areahint.test.titleFrames")) TitleFrameProbe.install(loader);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("无法注册 " + platform + " 客户端测试 tick", error);
         }
@@ -367,6 +369,10 @@ public final class TestDriver {
                 }
                 return true;
             case "screenshot": return addon("IntegrationChecks", "screenshot", mc, req);
+            case "title-frames": return TitleFrameProbe.sample(req.get("start").getAsBoolean());
+            case "title-sequence": return TitleFrameProbe.sequence();
+            case "title-atlas": return TitleFrameProbe.atlas((Object[]) Reflect.field(
+                    Reflect.type("areahint.render.TitleFontTexture"), "SLOTS"));
             case "integration": return addon("IntegrationChecks", "inspect", mc, req);
             case "ui": return addon("GuiActions", "inspect", mc, req);
             case "approval-view": return addon("ApprovalGuiProbe", "inspect", mc, req);

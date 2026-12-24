@@ -29,6 +29,12 @@ public final class TitleDraft {
     }
 
     public TitleProject project() { return project; }
+
+    // 切页、选择样式和试播不改变工程，不应占用撤销步骤。
+    boolean sameContent(TitleDraft other) {
+        return legacy == other.legacy && titleSize.equals(other.titleSize) && subtitleSize.equals(other.subtitleSize)
+                && project.sameAs(other.project);
+    }
     public void selectStyle(int index) {
         if (index >= 0 && index < project.styles.size()) selected = index;
     }

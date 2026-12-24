@@ -13,12 +13,14 @@ import areahint.titleeditor.TitleTiming;
 import areahint.titleeditor.TitleVisits;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import org.lwjgl.opengl.GL11;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /** 五个客户端共用主版的显示路径、字体度量和动画，平台只负责绘制实际游戏字形。 */
 public final class ClassicHud {
@@ -27,6 +29,17 @@ public final class ClassicHud {
         int fontHeight();
         void text(String text, float x, float y, float scale, int argb);
         void box(float x, float y, float width, float height, int argb);
+
+        // 原版字形和导入字体共用同一套屏幕变换，避免分行和下划线各自旋转。
+        default void begin(float x,float y,float rotation,float stretch) {
+            GL11.glPushMatrix();
+            GL11.glTranslatef(x,y,0);
+            GL11.glRotatef(rotation,0,0,1);
+            GL11.glScalef(1,stretch,1);
+            GL11.glTranslatef(-x,-y,0);
+        }
+
+        default void end() { GL11.glPopMatrix(); }
     }
 
     private static final TitleProject.Layer MAIN = new TitleProject.Layer(TitleProject.Source.TITLE);
@@ -194,6 +207,11 @@ public final class ClassicHud {
     // 编辑器与实播只传入各自时间轴的画面，经典版绘制器负责字形、精确颜色和 CPU 底纹。
     void drawSequence(Painter painter,int width,int height,String titleSize,String subtitleSize,boolean cpu,
                       List<TitleSequence.Frame> frames) {
+        drawSequence(painter,width,height,titleSize,subtitleSize,cpu,frames,null);
+    }
+
+    void drawSequence(Painter painter,int width,int height,String titleSize,String subtitleSize,boolean cpu,
+                      List<TitleSequence.Frame> frames,Consumer<TitleLayout.Bounds> bounds) {
         TitleLayout.draw(frames,width,height,ConfigData.getSizeScale(titleSize),
                 ClassicClientSettings.scale(titleSize,subtitleSize),painter.fontHeight(),new TitleLayout.Painter() {
             @Override public List<String> wrap(String text,int width,float scale) {
@@ -203,13 +221,17 @@ public final class ClassicHud {
                 TitleFont font = ClassicClientSettings.titleFonts.current();
                 return font == null ? painter.width(text) : font.width(text,painter::width);
             }
+            @Override public void begin(float x,float y,float rotation,float stretch) {
+                painter.begin(x,y,rotation,stretch);
+            }
+            @Override public void end() { painter.end(); }
             @Override public void line(List<Part> parts,float x,float y,float scale,float alpha,long millis) {
                 ClassicHud.line(painter,parts,x,y,scale,(int)(alpha*255),cpu,millis);
             }
             @Override public void decoration(float left,float top,float width,float alpha) {
                 painter.box(left,top,width,1,((int)(alpha*255)<<24) | 0xffffff);
             }
-        });
+        },bounds);
     }
 
     private void draw(Painter painter,int width,int height,String titleSize,String subtitleSize,boolean cpu,

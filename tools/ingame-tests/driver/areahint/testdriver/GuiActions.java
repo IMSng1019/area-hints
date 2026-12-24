@@ -498,11 +498,12 @@ public final class GuiActions {
                     throw new IllegalStateException("不在跳字编辑器");
                 double start = request.get("start").getAsDouble(), end = request.get("end").getAsDouble();
                 double row = request.get("y").getAsDouble();
+                double endRow = request.has("endY") ? request.get("endY").getAsDouble() : row;
                 if (!mouse(screen,start,row,true,false)) return false;
                 try {
-                    return dragTitleHead(screen,end,row,end-start);
+                    return dragTitleHead(screen,end,endRow,end-start,endRow-row);
                 } finally {
-                    mouse(screen,end,row,false,false);
+                    mouse(screen,end,endRow,false,false);
                 }
             case "drop-title-font":
                 // 只向配置面板的公开拖放回调投递本轮测试字体，兼容各代混淆名称。
@@ -768,19 +769,19 @@ public final class GuiActions {
         }
     }
 
-    private static boolean dragTitleHead(Object screen,double x,double y,double dx) throws Exception {
+    private static boolean dragTitleHead(Object screen,double x,double y,double dx,double dy) throws Exception {
         // 按事件签名识别本屏幕唯一的拖动覆盖方法，兼容旧坐标参数和 1.21.9 起的鼠标事件记录。
         for (Method method : screen.getClass().getDeclaredMethods()) {
             if (method.getReturnType()!=boolean.class || !java.lang.reflect.Modifier.isPublic(method.getModifiers())) continue;
             Class<?>[] args = method.getParameterTypes();
             if (Arrays.equals(args,new Class<?>[]{double.class,double.class,int.class,double.class,double.class}))
-                return (Boolean)method.invoke(screen,x,y,0,dx,0.0);
+                return (Boolean)method.invoke(screen,x,y,0,dx,dy);
             if (args.length!=3 || args[0].isPrimitive() || args[1]!=double.class || args[2]!=double.class) continue;
             for (Constructor<?> factory : args[0].getConstructors()) {
                 Class<?>[] fields = factory.getParameterTypes();
                 if (fields.length!=3 || fields[0]!=double.class || fields[1]!=double.class) continue;
                 Object button = fields[2].getConstructor(int.class,int.class).newInstance(keyCode(false,"MOUSE_BUTTON_LEFT",0,0),0);
-                return (Boolean)method.invoke(screen,factory.newInstance(x,y,button),dx,0.0);
+                return (Boolean)method.invoke(screen,factory.newInstance(x,y,button),dx,dy);
             }
         }
         throw new NoSuchMethodException("跳字编辑器缺少鼠标拖动事件");

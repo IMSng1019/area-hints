@@ -134,9 +134,10 @@ public final class ClassicMenuLayout {
         if (ui.page!=null) ui.page.offset=Math.max(0,Math.min(Math.max(0,rows.size()-count),ui.page.offset+amount));
     }
     public boolean click(int x,int y) { return click(x,y,0); }
-    public boolean click(int x,int y,int button) {
+    public boolean click(int x,int y,int button) { return click(x,y,button,false); }
+    public boolean click(int x,int y,int button,boolean additive) {
         if (titleEditor()!=null) {
-            ui.page.titleEditor.press(x,y,button);
+            ui.page.titleEditor.press(x,y,button,additive);
             return true;
         }
         if (button!=0) return false;

@@ -37,8 +37,8 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         panel.draw(this,width,height,mx,my,System.nanoTime()/1_000_000L);
     }
 
-    void press(int x,int y,int button) {
-        TitleEditorPanel.Action action = panel.press(x,y,button,System.nanoTime()/1_000_000L);
+    void press(int x,int y,int button,boolean additive) {
+        TitleEditorPanel.Action action = panel.press(x,y,button,System.nanoTime()/1_000_000L,additive);
         if (action == TitleEditorPanel.Action.CANCEL) ui.back();
         if (action != TitleEditorPanel.Action.APPLY) return;
         // 只提交编辑器负责的字段；外层设置未确认的字体、声音等仍由外层控制。
@@ -64,16 +64,19 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         if (w <= 0 || h <= 0 || width <= 0 || height <= 0) return;
         int pixelsX = paint.framebufferWidth(), pixelsY = paint.framebufferHeight();
         if (pixelsX <= 0 || pixelsY <= 0) return;
-        float scale = Math.min((float)w/width,(float)h/height);
         // 裁剪区使用从左下角开始的物理像素，避免长域名和多行副字幕覆盖时间轴。
         GL11.glPushAttrib(GL11.GL_SCISSOR_BIT);
         GL11.glPushMatrix();
         try {
             GL11.glEnable(GL11.GL_SCISSOR_TEST);
             GL11.glScissor(x*pixelsX/width,(height-y-h)*pixelsY/height,w*pixelsX/width,h*pixelsY/height);
-            GL11.glTranslatef(x+(w-width*scale)/2,y+(h-height*scale)/2,0);
-            GL11.glScalef(scale,scale,1);
-            preview.drawSequence(this,width,height,titleSize,subtitleSize,cpu,panel.frames(elapsedMs));
+            GL11.glTranslatef(x,y,0);
+            GL11.glScalef((float)w/width,(float)h/height,1);
+            if (panel.zoom() > 1) {
+                GL11.glScalef(panel.zoom(),panel.zoom(),1);
+                GL11.glTranslatef(-panel.viewX(),-panel.viewY(),0);
+            }
+            preview.drawSequence(this,width,height,titleSize,subtitleSize,cpu,panel.frames(elapsedMs),panel::bounds);
         } finally {
             GL11.glPopMatrix();
             GL11.glPopAttrib();

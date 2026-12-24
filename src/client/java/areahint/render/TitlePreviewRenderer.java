@@ -8,6 +8,7 @@ import areahint.titleeditor.TitleContext.Part;
 import areahint.titleeditor.TitleLayout;
 import areahint.titleeditor.TitleSequence;
 import java.util.List;
+import java.util.function.Consumer;
 import areahint.util.GuiMatrixCompat;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -19,6 +20,13 @@ public final class TitlePreviewRenderer {
     public static void drawSequence(DrawContext context, int width, int height,
                                     List<TitleSequence.Frame> frames, String titleSize, String subtitleSize,
                                     boolean cpu, TitleFont font, boolean preview) {
+        drawSequence(context, width, height, frames, titleSize, subtitleSize, cpu, font, preview, null);
+    }
+
+    // 只有可交互画布收集命中框，普通预览和 HUD 继续走原入口。
+    public static void drawSequence(DrawContext context, int width, int height,
+                                    List<TitleSequence.Frame> frames, String titleSize, String subtitleSize,
+                                    boolean cpu, TitleFont font, boolean preview, Consumer<TitleLayout.Bounds> bounds) {
         var renderer = MinecraftClient.getInstance().textRenderer;
         TitleLayout.draw(frames, width, height, ConfigData.getSizeScale(titleSize),
                 TitleRenderHelper.getSubtitleScale(titleSize, subtitleSize), renderer.fontHeight, new TitleLayout.Painter() {
@@ -29,6 +37,16 @@ public final class TitlePreviewRenderer {
             @Override public float width(String text) {
                 return font == null ? renderer.getWidth(text) : font.width(text, renderer::getWidth);
             }
+
+            @Override public void begin(float x, float y, float rotation, float stretch) {
+                GuiMatrixCompat.push(context);
+                GuiMatrixCompat.translate(context, x, y);
+                GuiMatrixCompat.rotate(context, rotation);
+                GuiMatrixCompat.scale(context, 1, stretch);
+                GuiMatrixCompat.translate(context, -x, -y);
+            }
+
+            @Override public void end() { GuiMatrixCompat.pop(context); }
 
             @Override public void line(List<Part> parts, float x, float y, float scale, float alpha, long millis) {
                 GuiMatrixCompat.push(context);
@@ -44,7 +62,7 @@ public final class TitlePreviewRenderer {
                 int y = Math.round(top);
                 context.fill(Math.round(left), y, Math.round(left + length), y + 1, ((int) (alpha * 255) << 24) | 0xffffff);
             }
-        });
+        }, bounds);
     }
 
     // 画布缩放交给外层矩阵，模拟屏幕内的字号和自动换行宽度不受面板宽度影响。

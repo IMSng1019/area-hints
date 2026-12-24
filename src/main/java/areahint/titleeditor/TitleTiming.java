@@ -24,6 +24,10 @@ public final class TitleTiming {
     public long exitStartMs() { return enter + hold; }
     public long totalMs() { return exitStartMs() + exit; }
 
+    boolean sameAs(TitleTiming other) {
+        return other != null && enter == other.enter && hold == other.hold && exit == other.exit;
+    }
+
     // 区间左闭右开，跳过时长为零的阶段，拖到结尾与自然播完一致。
     public Frame at(long elapsedMs) {
         if (elapsedMs < 0) return new Frame(0, 0, false);

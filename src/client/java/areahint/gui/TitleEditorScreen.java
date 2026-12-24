@@ -9,6 +9,7 @@ import areahint.i18n.I18nManager;
 import areahint.render.TitlePreviewRenderer;
 import areahint.titleeditor.TitleEditorPanel;
 import areahint.titleeditor.TitleTiming;
+import areahint.util.GuiInputCompat;
 import areahint.util.GuiMatrixCompat;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -67,6 +68,10 @@ public final class TitleEditorScreen extends Screen {
                 try {
                     GuiMatrixCompat.translate(context, x, y);
                     GuiMatrixCompat.scale(context, (float) w / width, (float) h / height);
+                    if (panel.zoom() > 1) {
+                        GuiMatrixCompat.scale(context, panel.zoom(), panel.zoom());
+                        GuiMatrixCompat.translate(context, -panel.viewX(), -panel.viewY());
+                    }
                     if (live != null && panel.standardPreview()) {
                         var content = live.standard();
                         TitlePreviewRenderer.draw(context, width, height, content.text(), content.color(),
@@ -74,7 +79,7 @@ public final class TitleEditorScreen extends Screen {
                                 frame, elapsedMs, titleFont);
                     } else {
                         TitlePreviewRenderer.drawSequence(context, width, height, panel.frames(elapsedMs),
-                                titleSize, subtitleSize, cpu, titleFont, true);
+                                titleSize, subtitleSize, cpu, titleFont, true, panel::bounds);
                     }
                 } finally {
                     GuiMatrixCompat.pop(context);
@@ -85,7 +90,8 @@ public final class TitleEditorScreen extends Screen {
     }
 
     private boolean press(double x, double y) {
-        TitleEditorPanel.Action action = panel.press((int) x, (int) y, 0, now());
+        TitleEditorPanel.Action action = panel.press((int) x, (int) y, 0, now(),
+                GuiInputCompat.isControlPressed() || GuiInputCompat.isShiftPressed());
         if (action == TitleEditorPanel.Action.APPLY) {
             if (!ClientConfig.applyTitle(panel.draft())) {
                 panel.failed();
@@ -104,7 +110,7 @@ public final class TitleEditorScreen extends Screen {
     }
 
     @Override public boolean mouseDragged(net.minecraft.client.gui.Click event, double dx, double dy) {
-        panel.drag((int) event.x());
+        panel.drag((int) event.x(), (int) event.y());
         return true;
     }
 
@@ -114,7 +120,8 @@ public final class TitleEditorScreen extends Screen {
     }
 
     @Override public boolean keyPressed(net.minecraft.client.input.KeyInput event) {
-        return panel.key(event.key(), now()) || super.keyPressed(event);
+        return panel.key(event.key(), now(), GuiInputCompat.hasControl(event.key(), event.scancode(), event.modifiers()),
+                GuiInputCompat.hasShift(event.modifiers())) || super.keyPressed(event);
     }
 
     @Override public boolean charTyped(net.minecraft.client.input.CharInput event) {
@@ -126,7 +133,7 @@ public final class TitleEditorScreen extends Screen {
     }
 
     @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
-        panel.drag((int) x);
+        panel.drag((int) x, (int) y);
         return true;
     }
 
@@ -136,7 +143,8 @@ public final class TitleEditorScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
-        return panel.key(key, now()) || super.keyPressed(key, scan, modifiers);
+        return panel.key(key, now(), GuiInputCompat.hasControl(key, scan, modifiers),
+                GuiInputCompat.hasShift(modifiers)) || super.keyPressed(key, scan, modifiers);
     }
 
     @Override public boolean charTyped(char chr, int modifiers) {

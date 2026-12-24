@@ -16,10 +16,10 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 
 /** 各页只保存选择和模拟信息；工程始终来自快捷面板的同一份草稿。 */
 final class TitleStudioPanel {
-    private static final String[] TABS = {"quick", "rules", "layers", "simulate", "crossing"};
-    private static final int QUICK = 0, RULES = 1, LAYERS = 2, SIMULATE = 3, CROSSING = 4;
-    private static final String[] SOURCES = {"legacy", "current", "up", "absolute", "root", "path", "dimension", "sub", "text"};
-    private static final String[] MOTIONS = {"inherit", "fade", "rise", "static"};
+    private static final String[] TABS = {"quick", "rules", "layers", "simulate", "crossing", "create"};
+    private static final int QUICK = 0, RULES = 1, LAYERS = 2, SIMULATE = 3, CROSSING = 4, CREATE = 5;
+    static final String[] SOURCES = {"legacy", "current", "up", "absolute", "root", "path", "dimension", "sub", "text"};
+    static final String[] MOTIONS = {"inherit", "fade", "rise", "static"};
     private static final String[] VISITS = {"any", "first", "repeat"};
     private static final String[] FILTERS = {"any", "yes", "no"};
     private static final String[] SAMPLES = {"example", "short_name", "long_name", "surface", "missing", "no_sub", "multiline"};
@@ -48,6 +48,14 @@ final class TitleStudioPanel {
     private TitleProject project() { return draft().project(); }
     private String t(String name) { return panel.t(name); }
     boolean quick() { return tab == QUICK; }
+    boolean creating() { return tab == CREATE; }
+    int layerIndex() { return layer; }
+    void layerIndex(int index) { layer = Math.max(0, Math.min(index, draft().style().layers.size() - 1)); }
+    void restored(int index) {
+        sequence = null;
+        layerIndex(index);
+        rule = Math.max(0, Math.min(rule, project().rules.size() - 1));
+    }
     boolean legacy() { return project().legacyLayout; }
     boolean simulating() { return sequence != null; }
     private boolean followsRule() { return tab == SIMULATE || tab == CROSSING; }
@@ -61,7 +69,7 @@ final class TitleStudioPanel {
         if (context != null && panel.useLive()) selectMatch();
     }
 
-    private TitleContext context() {
+    TitleContext context() {
         if (panel.useLive() && live != null) return live;
         if (sample == null) sample = TitleSamples.create(translate, sampleLevel, kind, titleStyle);
         return sample;
@@ -86,7 +94,7 @@ final class TitleStudioPanel {
 
     private int match() { return project().match(context(), visit); }
     private int assigned(int index) { return index < 0 ? 0 : project().rules.get(index).style; }
-    private String styleName(int index) { return index == 0 ? t("default") : t("preset") + " " + index; }
+    String styleName(int index) { return index == 0 ? t("default") : t("preset") + " " + index; }
     private String matchLabel() {
         int index = match();
         return t("matched") + " " + (index < 0 ? "" : t("rule") + " " + (index + 1) + " > ") + styleName(assigned(index));
@@ -99,7 +107,7 @@ final class TitleStudioPanel {
         selectStyle(assigned(index));
     }
 
-    private void selectStyle(int index) {
+    void selectStyle(int index) {
         draft().selectStyle(index);
         layer = 0;
         panel.still();
@@ -126,7 +134,10 @@ final class TitleStudioPanel {
         for (int i = 0; i < TABS.length; i++) {
             final int page = i;
             bar.part(i, i + 1, TABS.length).button("tab_" + TABS[i], t(TABS[i]), tab == i, () -> {
+                if (creating()) layerIndex(panel.workspace.index());
+                boolean fromLayers = tab == LAYERS;
                 tab = page;
+                if (creating()) panel.workspace.sync(fromLayers);
                 if (followsRule()) selectMatch();
                 else if (simulating()) stop();
                 if (tab == RULES && !project().rules.isEmpty()) selectRule(rule);
@@ -287,29 +298,49 @@ final class TitleStudioPanel {
         }
         if (layers.isEmpty()) return;
         Layer target = layers.get(layer);
+        if (target.locked) {
+            body.row(2).button("unlock", t("lock") + " ×", () -> target.locked = false);
+            return;
+        }
         body.row(1).left().choose("layer", t("layer") + " " + (layer + 1) + "/" + layers.size(),
                 delta -> layer = wrap(layer + delta, layers.size()));
         body.row(1).part(3, 4, 4).button("delete_layer", t("remove"), () -> {
             layers.remove(layer);
             layer = Math.max(0, Math.min(layer, layers.size() - 1));
         });
-        body.row(2).part(0, 3, 4).named(t("binding")).choose("layer_source", t(SOURCES[target.source.ordinal()]).replace("%s", "N"),
-                delta -> target.source = Source.values()[wrap(target.source.ordinal() + delta, SOURCES.length)]);
+        binding(target, body.row(2).part(0, 3, 4), body.row(3));
         move(body.row(2).part(3, 4, 4), "layer", layers, layer, index -> layer = index);
+        transform(body, target);
+    }
+
+    void field(Canvas c, String id, String label, String original, int x, int y, int w, int h, Consumer<String> update) {
+        new Cell(c, x, y, w, h).field(id, label, original, update);
+    }
+
+    void content(Canvas c, int x, int y, int w, int h, Layer target) {
+        Cell body = new Cell(c, x, y, w, h);
+        binding(target, body.row(0), body.row(1));
+        String value = context().value(target);
+        body.row(2).label(value == null ? t(target.source == Source.SUBTITLE ? "no_sub" : "missing") : value.replace('\n', ' '));
+        color(target, body.row(3));
+        body.row(4).button("decoration", t("underline"), target.decoration, () -> target.decoration = !target.decoration);
+        body.row(5).named(t("motion")).choose("motion", t(MOTIONS[target.motion.ordinal()]),
+                delta -> target.motion = Motion.values()[wrap(target.motion.ordinal() + delta, MOTIONS.length)]);
+        body.row(6).button("floating", t(target.floating ? "floating" : "flow"), () -> target.floating = !target.floating);
+    }
+
+    private void binding(Layer target, Cell source, Cell valueRow) {
+        source.named(t("binding")).choose("layer_source", t(SOURCES[target.source.ordinal()]).replace("%s", "N"),
+                delta -> target.source = Source.values()[wrap(target.source.ordinal() + delta, SOURCES.length)]);
         if (target.source == Source.TEXT) {
-            body.row(3).field("fixed", target.text.isEmpty() ? t("text") : target.text, target.text, value -> {
-                // 旧版逐个 char 交付输入，不把尚未到齐的代理对保存为乱码。
-                for (int i = 0; i < value.length();) {
-                    int cp = value.codePointAt(i);
-                    if (cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE) throw new IllegalArgumentException();
-                    i += Character.charCount(cp);
-                }
-                target.text = value;
-            });
+            valueRow.field("fixed", target.text.isEmpty() ? t("text") : target.text, target.text, value -> fixed(target, value));
         } else if (target.source != Source.SUBTITLE && target.source != Source.DIMENSION) {
-            if (usesN(target)) body.row(3).left().number("layer_n", "N " + target.n, target.n, 1, Integer.MAX_VALUE, n -> target.n = n);
-            body.row(3).right().button("real", t(target.real ? "real" : "display"), () -> target.real = !target.real);
+            if (usesN(target)) valueRow.left().number("layer_n", "N " + target.n, target.n, 1, Integer.MAX_VALUE, n -> target.n = n);
+            valueRow.right().button("real", t(target.real ? "real" : "display"), () -> target.real = !target.real);
         }
+    }
+
+    private void transform(Cell body, Layer target) {
         body.row(4).left().number("x", "X " + target.x, target.x, -4096, 4096, n -> target.x = n);
         body.row(4).right().number("y", "Y " + target.y, target.y, -4096, 4096, n -> target.y = n);
         Cell scale = body.row(5).left();
@@ -320,8 +351,14 @@ final class TitleStudioPanel {
                     if (n < 0.1f || n > 10f) throw new IllegalArgumentException();
                     target.scale = n;
                 });
+        color(target, body.row(5).right());
+        body.row(6).part(0, 2, 3).named(t("motion")).choose("motion", t(MOTIONS[target.motion.ordinal()]),
+                delta -> target.motion = Motion.values()[wrap(target.motion.ordinal() + delta, MOTIONS.length)]);
+        body.row(6).part(2, 3, 3).button("decoration", t("underline"), target.decoration, () -> target.decoration = !target.decoration);
+    }
+
+    private void color(Layer target, Cell colorField) {
         String color = target.color == null ? "" : target.color;
-        Cell colorField = body.row(5).right();
         if (!color.isEmpty()) {
             colorField.part(4, 5, 5).button("clear_color", "×", () -> target.color = null);
             colorField = colorField.part(0, 4, 5);
@@ -330,9 +367,6 @@ final class TitleStudioPanel {
             if (!value.isEmpty() && !value.matches("#?[a-fA-F0-9]{6}")) throw new IllegalArgumentException();
             target.color = value.isEmpty() ? null : ("#" + value.replace("#", "")).toUpperCase(Locale.ROOT);
         });
-        body.row(6).part(0, 2, 3).named(t("motion")).choose("motion", t(MOTIONS[target.motion.ordinal()]),
-                delta -> target.motion = Motion.values()[wrap(target.motion.ordinal() + delta, MOTIONS.length)]);
-        body.row(6).part(2, 3, 3).button("decoration", t("underline"), target.decoration, () -> target.decoration = !target.decoration);
     }
 
     private void simulate(Cell body) {
@@ -450,6 +484,17 @@ final class TitleStudioPanel {
     }
 
     boolean editing() { return input != null; }
+    void editFixed(Layer target) { input = new Input("fixed", target.text, value -> fixed(target, value)); }
+
+    private static void fixed(Layer target, String value) {
+        // 旧版逐个 char 交付输入，不把尚未到齐的代理对保存为乱码。
+        for (int i = 0; i < value.length();) {
+            int cp = value.codePointAt(i);
+            if (cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE) throw new IllegalArgumentException();
+            i += Character.charCount(cp);
+        }
+        target.text = value;
+    }
     boolean focused(String id) { return input != null && input.id.equals(id); }
     boolean invalid() { return editing() && input.invalid; }
     void endEdit() { input = null; }
@@ -475,7 +520,7 @@ final class TitleStudioPanel {
         if (Character.isISOControl(cp) || !Character.isValidCodePoint(cp)) return false;
         String prior = input.typed == null ? "" : input.typed;
         String next = prior + new String(Character.toChars(cp));
-        if (next.codePointCount(0, next.length()) <= ("fixed".equals(input.id) ? 128 : 16)) input.set(next);
+        if (next.codePointCount(0, next.length()) <= (input.id.endsWith("fixed") ? 128 : 16)) input.set(next);
         return true;
     }
 }

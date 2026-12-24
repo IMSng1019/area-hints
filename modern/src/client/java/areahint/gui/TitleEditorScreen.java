@@ -9,6 +9,7 @@ import areahint.i18n.I18nManager;
 import areahint.render.TitlePreviewRenderer;
 import areahint.titleeditor.TitleEditorPanel;
 import areahint.titleeditor.TitleTiming;
+import areahint.util.GuiInputCompat;
 import areahint.util.GuiMatrixCompat;
 import areahint.util.ClientScreenCompat;
 import areahint.util.PlatformInputCompat;
@@ -73,6 +74,10 @@ public final class TitleEditorScreen extends Screen {
                 try {
                     GuiMatrixCompat.translate(context, x, y);
                     GuiMatrixCompat.scale(context, (float) w / width, (float) h / height);
+                    if (panel.zoom() > 1) {
+                        GuiMatrixCompat.scale(context, panel.zoom(), panel.zoom());
+                        GuiMatrixCompat.translate(context, -panel.viewX(), -panel.viewY());
+                    }
                     if (live != null && panel.standardPreview()) {
                         var content = live.standard();
                         TitlePreviewRenderer.draw(context, width, height, content.text(), content.color(),
@@ -80,7 +85,7 @@ public final class TitleEditorScreen extends Screen {
                                 frame, elapsedMs, titleFont);
                     } else {
                         TitlePreviewRenderer.drawSequence(context, width, height, panel.frames(elapsedMs),
-                                titleSize, subtitleSize, cpu, titleFont, true);
+                                titleSize, subtitleSize, cpu, titleFont, true, panel::bounds);
                     }
                 } finally {
                     GuiMatrixCompat.pop(context);
@@ -91,7 +96,8 @@ public final class TitleEditorScreen extends Screen {
     }
 
     private boolean press(double x, double y) {
-        TitleEditorPanel.Action action = panel.press((int) x, (int) y, 0, now());
+        TitleEditorPanel.Action action = panel.press((int) x, (int) y, 0, now(),
+                GuiInputCompat.isControlPressed() || GuiInputCompat.isShiftPressed());
         if (action == TitleEditorPanel.Action.APPLY) {
             if (!ClientConfig.applyTitle(panel.draft())) {
                 panel.failed();
@@ -109,7 +115,7 @@ public final class TitleEditorScreen extends Screen {
     }
 
     @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-        panel.drag((int) event.x());
+        panel.drag((int) event.x(), (int) event.y());
         return true;
     }
 
@@ -119,7 +125,14 @@ public final class TitleEditorScreen extends Screen {
     }
 
     @Override public boolean keyPressed(KeyEvent event) {
-        return panel.key(PlatformInputCompat.toStoredCode(event.key()), now()) || super.keyPressed(event);
+        int secondary = PlatformInputCompat.secondaryCode(event);
+        boolean control = GuiInputCompat.hasControl(event.key(), secondary, event.modifiers());
+        int key = PlatformInputCompat.toStoredCode(event.key());
+        // SDL 区分物理位置和键盘布局，组合键优先用当前布局的逻辑字母。
+        //? if >=26.3 {
+        /*if (control && secondary >= 'a' && secondary <= 'z') key = Character.toUpperCase(secondary);*/
+        //?}
+        return panel.key(key, now(), control, GuiInputCompat.hasShift(event.modifiers())) || super.keyPressed(event);
     }
 
     @Override public boolean charTyped(CharacterEvent event) {

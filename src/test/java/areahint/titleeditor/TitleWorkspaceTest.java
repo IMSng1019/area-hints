@@ -1,0 +1,280 @@
+package areahint.titleeditor;
+
+import areahint.data.ConfigData;
+import areahint.titleeditor.TitleAnimation.Property;
+import areahint.titleeditor.TitleProject.Layer;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 使用真实排版得到命中框，再按缩放后的界面坐标点击，不给画布注入预期选择。 */
+class TitleWorkspaceTest implements TitleEditorPanel.Canvas {
+    private final ConfigData config = new ConfigData();
+    private final Map<String, int[]> labels = new HashMap<>();
+    private TitleEditorPanel panel = open();
+    private int width = 840, height = 480, left, top, w, h;
+    private long time;
+    private final Map<Layer, TitleLayout.Bounds> bounds = new HashMap<>();
+
+    private TitleEditorPanel open() {
+        return new TitleEditorPanel(config, "Minecraft", false, key -> key.substring(key.lastIndexOf('.') + 1));
+    }
+
+    @Override public void box(int l, int t, int r, int b, int color) {
+        assertTrue(l >= 0 && t >= 0 && r <= width && b <= height && r > l && b > t);
+    }
+    @Override public void text(String text, int x, int y, int color) {
+        assertTrue(x >= 0 && y >= 0 && x + width(text) <= width && y + 8 <= height, text);
+        labels.put(text, new int[]{x, y});
+    }
+    @Override public int width(String text) { return 3 * text.length(); }
+    @Override public void preview(int x, int y, int w, int h, String main, String sub, TitleTiming.Frame frame, long ms) {
+        left = x;
+        top = y;
+        this.w = w;
+        this.h = h;
+        assertTrue(w > 0 && h > 0);
+        TitleLayout.draw(panel.frames(ms), width, height, 2, 1.5f, 10, new TitleLayout.Painter() {
+            @Override public float width(String text) { return 9 * text.length(); }
+            @Override public List<String> wrap(String text, int room, float scale) { return List.of(text.split("\n")); }
+            @Override public void line(List<TitleContext.Part> p, float x, float y, float scale, float a, long ms) {}
+            @Override public void decoration(float x, float y, float length, float alpha) {}
+        }, b -> {
+            bounds.put(b.layer, b);
+            panel.bounds(b);
+        });
+    }
+
+    private void draw() {
+        labels.clear();
+        bounds.clear();
+        panel.draw(this, width, height, 0, 0, ++time);
+    }
+
+    private void click(String text) {
+        draw();
+        int[] pos = labels.get(text);
+        assertNotNull(pos, () -> text + " / " + labels.keySet());
+        panel.press(pos[0], pos[1], 0, time);
+        panel.release();
+    }
+
+    private void enter(String label, String text) {
+        click(label);
+        text.codePoints().forEach(cp -> assertTrue(panel.type(cp)));
+        assertTrue(panel.key(257, time));
+    }
+
+    private int x(float x) { return left + Math.round(w * x / width); }
+    private int y(float y) { return top + Math.round(h * y / height); }
+
+    private void drag(int x, int y, int dx, int dy) {
+        panel.press(x, y, 0, time);
+        panel.drag(x + dx / 2, y + dy / 2);
+        draw();
+        panel.drag(x + dx, y + dy);
+        panel.release();
+    }
+
+    private Layer layer(int i) { return panel.draft().style().layers.get(i); }
+
+    private void move(int i, int dx, int dy) {
+        draw();
+        TitleLayout.Bounds b = bounds.get(layer(i));
+        drag(x((b.left + b.right) / 2), y((b.top + b.bottom) / 2), dx, dy);
+    }
+
+    @Test void canvasAppliesInverseScaleAndCoalescesTwoDimensionalDragsAcrossTabs() {
+        click("create");
+        move(1, 30, 19);
+        int dx = Math.round(30f * width / w), dy = Math.round(19f * height / h);
+        assertEquals(dx, layer(1).x);
+        assertEquals(dy, layer(1).y);
+        assertEquals(0, layer(0).x);
+        assertSame(layer(1), panel.workspace.layer());
+        click("quick");
+        click("create");
+        assertSame(layer(1), panel.workspace.layer());
+        click("undo");
+        assertEquals(0, layer(1).x);
+        assertEquals(0, layer(1).y);
+        panel.key(90, time, true, true);
+        assertEquals(dx, layer(1).x);
+        assertSame(layer(1), panel.workspace.layer());
+        enter("X  " + dx, "102");
+        assertEquals(102, layer(1).x);
+        panel.key(90, time, true, false);
+        assertEquals(dx, layer(1).x);
+        enter("Y  " + dy, "10");
+        assertFalse(panel.canRedo());
+        assertNull(config.getTitleProject());
+    }
+
+    @Test void alignmentGuidesSnapTheBottomEdgeToTheCenterOnlyInsideTheTolerance() {
+        width = 427;
+        height = 240;
+        click("create");
+        draw();
+        int centered = height / 2 - height / 4 - 20;
+        int dy = Math.round(centered * (float) h / height) - 2;
+        move(0, 0, dy);
+        assertEquals(centered, layer(0).y);
+        click("undo");
+        panel.workspace.canvas.guides = false;
+        move(0, 0, dy);
+        assertEquals(Math.round(dy * (float) height / h), layer(0).y);
+        assertNotEquals(centered, layer(0).y);
+    }
+
+    @Test void marqueeGroupDuplicateAndUndoKeepIndependentEditableMembers() {
+        click("create");
+        draw();
+        drag(left + 2, top + 2, w - 5, h - 5);
+        assertEquals(2, panel.workspace.selected.size());
+        click("group");
+        int group = layer(0).group;
+        assertTrue(group > 0);
+        assertEquals(group, layer(1).group);
+        move(0, 22, 12);
+        assertTrue(layer(0).x > 0 && layer(0).y > 0);
+        assertEquals(layer(0).x, layer(1).x);
+        assertEquals(layer(0).y, layer(1).y);
+        panel.key(68, time, true, false);
+        assertEquals(4, panel.draft().style().layers.size());
+        assertNotEquals(group, layer(2).group);
+        assertEquals(layer(2).group, layer(3).group);
+        click("ungroup");
+        assertEquals(0, layer(3).group);
+        click("undo");
+        assertTrue(layer(3).group > 0);
+        assertEquals(2, panel.workspace.selected.size());
+        click("undo");
+        assertEquals(2, panel.draft().style().layers.size());
+        click("redo");
+        assertEquals(4, panel.draft().style().layers.size());
+        panel.key(261, time);
+        assertEquals(2, panel.draft().style().layers.size());
+    }
+
+    @Test void resizeAndRotateHandlesUpdatePropertiesWithoutChangingLegacySizes() {
+        click("create");
+        draw();
+        TitleLayout.Bounds b = bounds.get(layer(0));
+        drag(x(b.right) + 2, y(b.bottom) + 2, 13, 4);
+        assertTrue(layer(0).scale > 1);
+        assertNotEquals(1, layer(0).stretch);
+        draw();
+        b = bounds.get(layer(0));
+        drag((x(b.left) + x(b.right)) / 2, y(b.top) - 11, 14, 12);
+        assertTrue(layer(0).rotation > 15);
+        click("undo");
+        assertEquals(0, layer(0).rotation);
+        assertEquals("medium", panel.draft().titleSize());
+        layer(0).locked = true;
+        int old = layer(0).x;
+        move(0, 33, 12);
+        assertEquals(old, layer(0).x);
+    }
+
+    @Test void componentsAndMotionLibrarySaveBindingsAndKeysWithoutSampleText() {
+        click("create");
+        click("effects");
+        click("+ effects");
+        click("slide");
+        click("+ effects");
+        click("↑");
+        TitleAnimation active = panel.workspace.clip().animation;
+        assertEquals(TitleAnimation.Kind.ZOOM, active.effects.get(0).kind);
+        enter("amount  1", "1.5");
+        click("+ zoom");
+        assertFalse(active.effects.get(0).enabled);
+        click("transform");
+        panel.workspace.keyframe(Property.X);
+        enter("= 0", "27");
+        click("component");
+        click("+ save · motion");
+        panel.key(65, time, true, false);
+        click("+ save · component");
+        click("insert");
+        assertEquals(4, panel.draft().style().layers.size());
+        TitleAnimation copy = layer(2).clips.get(0).animation;
+        assertEquals(27, copy.value(Property.X, 500));
+        assertNotSame(active, copy);
+        copy.effects.clear();
+        assertEquals(2, active.effects.size());
+        click("apply");
+        assertEquals(2, layer(2).clips.get(0).animation.effects.size());
+        panel.mergeInto(config);
+        assertFalse(config.titleProjectJson().contains("sample_"));
+        config.setTitleSize("large");
+        config.useLegacyTitleStyle(true);
+        assertEquals(2, config.getTitleProject().effectiveStyle(0).layers.size());
+        config.useLegacyTitleStyle(false);
+        panel = open();
+        click("create");
+        click("component");
+        click("insert");
+        assertEquals(6, panel.draft().style().layers.size());
+        assertEquals("large", panel.draft().titleSize());
+        assertEquals(27, layer(4).clips.get(0).animation.value(Property.X, 500));
+        assertEquals(TitleProject.Source.SUBTITLE, layer(5).source);
+    }
+
+    @Test void panAndZoomAreLocalAndCanvasDragUsesTheZoomedCoordinateSystem() {
+        click("create");
+        click("view");
+        draw();
+        panel.workspace.canvas.zoom(2);
+        assertEquals(2, panel.zoom());
+        click("pan");
+        draw();
+        float originalX = panel.viewX();
+        drag(left + w / 2, top + h / 2, 9, 0);
+        assertTrue(panel.viewX() < originalX);
+        click("pan");
+        assertFalse(panel.canUndo());
+        draw();
+        TitleLayout.Bounds b = bounds.get(layer(0));
+        int sx = x(((b.left + b.right) / 2 - panel.viewX()) * panel.zoom());
+        int sy = y(((b.top + b.bottom) / 2 - panel.viewY()) * panel.zoom());
+        drag(sx, sy, 30, 0);
+        assertEquals(Math.round(15f * width / w), layer(0).x);
+        click("quick");
+        assertEquals(1, panel.zoom());
+        click("create");
+        assertEquals(2, panel.zoom());
+        click("undo");
+        assertEquals(0, layer(0).x);
+        assertEquals(1, panel.draft().project().toJson().get("version").getAsInt());
+    }
+
+    @Test void smallViewportAndDoubleClickEditOnlyFixedText() {
+        click("create");
+        Layer layer = layer(0);
+        layer.source = TitleProject.Source.TEXT;
+        layer.text = "Entrance";
+        draw();
+        int mx = x(width / 2f), my = y(height / 4f + 10);
+        for (int i = 0; i < 2; i++) {
+            panel.press(mx, my, 0, ++time);
+            panel.release();
+        }
+        "发现新域名".codePoints().forEach(cp -> assertTrue(panel.type(cp)));
+        panel.key(257, time);
+        assertEquals("发现新域名", layer.text);
+        for (int[] viewport : new int[][]{{320, 180}, {427, 240}, {640, 360}, {1920, 1080}}) {
+            width = viewport[0];
+            height = viewport[1];
+            for (int page = 0; page < 7; page++) {
+                panel.workspace.showProperties(page);
+                draw();
+            }
+        }
+        panel.key(90, time, true, false);
+        assertEquals("Entrance", layer(0).text);
+    }
+}

@@ -1,0 +1,398 @@
+package areahint.titleeditor;
+
+import areahint.titleeditor.TitleAnimation.Property;
+import areahint.titleeditor.TitleEditorPanel.Canvas;
+import areahint.titleeditor.TitleProject.Layer;
+import areahint.titleeditor.TitleProject.Source;
+import areahint.titleeditor.TitleProject.Style;
+import areahint.titleeditor.TitleTimeline.Clip;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+
+import static areahint.titleeditor.TitleEditorPanel.*;
+
+/** 创作页只持有工具状态。画布、属性、时间轴通过同一组图层引用同步选择。 */
+final class TitleWorkspace {
+    final TitleEditorPanel panel;
+    final TitleStudioPanel studio;
+    final PreviewTransport transport;
+    final TitleTracksPanel tracks;
+    final TitleCanvas canvas;
+    final TitleInspector inspector;
+    final LinkedHashSet<Layer> selected = new LinkedHashSet<>();
+    Property property = Property.X;
+    int mouseX, mouseY;
+    boolean multi;
+    long now;
+    private boolean latch, collapsed, hideTracks;
+    private double trackFraction = .34;
+    private int inspectorWidth;
+    private Layer primary;
+    private Style owner;
+    private Clip current;
+    private BiConsumer<Integer, Integer> gesture;
+
+    TitleWorkspace(TitleEditorPanel panel, TitleStudioPanel studio, PreviewTransport transport) {
+        this.panel = panel;
+        this.studio = studio;
+        this.transport = transport;
+        tracks = new TitleTracksPanel(this);
+        canvas = new TitleCanvas(this);
+        inspector = new TitleInspector(this);
+    }
+
+    String t(String key) { return panel.t(key); }
+    TitleProject project() { return panel.draft().project(); }
+    Style style() { return panel.draft().style(); }
+    Layer layer() { return primary; }
+    int index() { return style().layers.indexOf(primary); }
+    Clip clip() {
+        if (primary == null || primary.clips.isEmpty()) return null;
+        if (!primary.clips.contains(current)) current = primary.clips.get(0);
+        return current;
+    }
+
+    void sync(boolean fromLayers) {
+        if (owner != style() || fromLayers && studio.layerIndex() != index()
+                || primary != null && !style().layers.contains(primary)) {
+            owner = style();
+            studio.layerIndex(studio.layerIndex());
+            select(owner.layers.isEmpty() ? null : owner.layers.get(studio.layerIndex()), false);
+        }
+        selected.retainAll(style().layers);
+    }
+
+    void select(Layer layer, boolean additive) {
+        if (!additive) selected.clear();
+        if (layer != null) {
+            boolean remove = additive && selected.contains(layer);
+            for (Layer peer : style().layers) {
+                if (peer != layer && (layer.group == 0 || peer.group != layer.group)) continue;
+                if (remove) selected.remove(peer);
+                else selected.add(peer);
+            }
+        }
+        focus(layer != null && selected.contains(layer) ? layer : selected.isEmpty() ? null : selected.iterator().next());
+    }
+
+    void focus(Layer layer) {
+        primary = layer;
+        current = null;
+        if (layer == null) return;
+        for (Clip item : layer.clips) {
+            long head = transport.position();
+            if (item.start(style()) <= head && head < item.end(style())) current = item;
+        }
+        studio.layerIndex(index());
+    }
+
+    void selectClip(Clip clip) {
+        for (Layer layer : style().layers) {
+            if (!layer.clips.contains(clip)) continue;
+            if (!selected.contains(layer)) select(layer, false);
+            else focus(layer);
+            current = clip;
+            return;
+        }
+    }
+
+    // 草稿撤销会替换所有对象，历史仅记录快照内的索引，不能继续引用旧层。
+    int[] selection() {
+        if (owner != style()) return new int[0];
+        int[] ids = new int[selected.size() + 2];
+        ids[0] = index();
+        ids[1] = primary == null ? -1 : primary.clips.indexOf(current);
+        int i = 2;
+        for (Layer layer : selected) ids[i++] = style().layers.indexOf(layer);
+        return ids;
+    }
+
+    void restore(int[] ids) {
+        owner = null;
+        sync(false);
+        if (ids.length < 2) return;
+        selected.clear();
+        for (int i = 2; i < ids.length; i++) if (ids[i] >= 0) selected.add(owner.layers.get(ids[i]));
+        focus(ids[0] < 0 ? null : owner.layers.get(ids[0]));
+        if (primary != null && ids[1] >= 0) current = primary.clips.get(ids[1]);
+    }
+
+    private int nextGroup() {
+        // 优先复用最小的空闲组号，不对导入的任意大编号做递增。
+        boolean[] used = new boolean[TitleProject.MAX_LAYERS + 1];
+        for (Layer item : style().layers) if (item.group < used.length) used[item.group] = true;
+        int id = 1;
+        while (id < used.length && used[id]) id++;
+        return id;
+    }
+
+    private boolean editable() {
+        if (selected.isEmpty() || studio.legacy()) return false;
+        for (Layer item : selected) if (item.locked) return false;
+        return true;
+    }
+
+    private void group(boolean separate) {
+        if (!editable() || !separate && selected.size() < 2) return;
+        int id = separate ? 0 : nextGroup();
+        for (Layer layer : selected) layer.group = id;
+        if (separate) select(primary, false);
+    }
+
+    private void remove() {
+        if (!editable()) return;
+        int i = index();
+        style().layers.removeAll(selected);
+        select(style().layers.isEmpty() ? null : style().layers.get(Math.min(i, style().layers.size() - 1)), false);
+    }
+
+    private void add() {
+        if (style().layers.size() >= TitleProject.MAX_LAYERS) return;
+        Layer layer = new Layer(Source.CURRENT);
+        style().layers.add(layer);
+        select(layer, false);
+        showProperties(TitleInspector.CONTENT);
+    }
+
+    void showProperties(int page) {
+        inspector.page = page;
+        collapsed = false;
+        if (compact) hideTracks = true;
+    }
+
+    void keyframe(Property channel) {
+        hideTracks = false;
+        tracks.keys(channel);
+    }
+
+    List<Layer> copies() {
+        List<Layer> result = new ArrayList<>();
+        for (Layer item : style().layers) if (selected.contains(item)) result.add(item.copy());
+        return result;
+    }
+
+    // 组件实例保留动态来源、相对排版和关键帧。副本分配新组号，避免与原组联动。
+    void insert(List<Layer> source, boolean component) {
+        if (source.isEmpty() || style().layers.size() + source.size() > TitleProject.MAX_LAYERS) return;
+        int id = nextGroup();
+        selected.clear();
+        java.util.Map<Integer, Integer> groups = new java.util.HashMap<>();
+        for (Layer template : source) {
+            Layer item = template.copy();
+            item.locked = false;
+            if (component) item.group = source.size() > 1 ? id : 0;
+            else {
+                if (item.group != 0) item.group = groups.computeIfAbsent(item.group, k -> nextGroup());
+                if (item.floating) {
+                    item.x = TitleCanvas.limit(item.x + 8);
+                    item.y = TitleCanvas.limit(item.y + 8);
+                }
+            }
+            style().layers.add(item);
+            selected.add(item);
+        }
+        focus(selected.iterator().next());
+    }
+
+    void shortcut(int key, boolean shift) {
+        if (studio.legacy() || !hideTracks && tracks.shortcut(key)) return;
+        switch (key) {
+            case 65:
+                selected.clear();
+                for (Layer layer : style().layers) if (!layer.locked) selected.add(layer);
+                focus(selected.isEmpty() ? null : selected.iterator().next());
+                break;
+            case 68: if (editable()) insert(copies(), false); break;
+            case 71: group(shift); break;
+            case 261: remove(); break;
+        }
+    }
+
+    void pointer(int x, int y, boolean additive, long now) {
+        mouseX = x;
+        mouseY = y;
+        this.now = now;
+        multi = additive || latch;
+    }
+
+    void drag(BiConsumer<Integer, Integer> action) { gesture = action; }
+    boolean dragging() { return gesture != null; }
+    void move(int x, int y) {
+        mouseX = x;
+        mouseY = y;
+        if (gesture != null) gesture.accept(x, y);
+    }
+    void release() {
+        gesture = null;
+        canvas.release();
+    }
+    void hint(String text) { panel.hint(text); }
+    void region(String id, int x, int y, int w, int h, Runnable action) {
+        panel.region(id, x, y, w, h, action);
+    }
+    void button(Canvas c, String id, String text, int x, int y, int w, int h, boolean active, Runnable action) {
+        panel.option(c, id, text, x, y, w, h, active, action);
+    }
+    void field(Canvas c, String id, String label, String original, int x, int y, int w, int h, Consumer<String> update) {
+        studio.field(c, id, label, original, x, y, w, h, update);
+    }
+
+    private boolean compact;
+
+    void draw(Canvas c, int width, int height, int mx, int my, long time, boolean hasLive, boolean failed) {
+        sync(false);
+        pointer(mx, my, false, time);
+        compact = height < 236;
+        int w = width - 6, actions = Math.min(224, w * 2 / 5);
+        c.box(0, 0, width, height, 0xfa0d1521);
+        studio.tabs(c, 3, 2, w - actions - 3);
+        int left = width - actions - 3;
+        String[] commands = {"undo", "redo", "cancel", "apply"};
+        for (int i = 0; i < commands.length; i++) {
+            String id = commands[i];
+            int x = left + actions * i / 4, next = left + actions * (i + 1) / 4;
+            boolean available = i == 0 ? panel.canUndo() : i != 1 || panel.canRedo();
+            if (available) button(c, id, t(id), x, 2, next - x - 1, 16, false, null);
+            else panel.label(c, t(id), x + 2, 6, next - x - 5, 0xff71849b);
+        }
+        if (studio.legacy()) {
+            panel.label(c, t("disabled"), 10, 36, w - 18, MUTED);
+            studio.restore(c, 10, 54, w - 18, 19);
+            return;
+        }
+
+        int top = 56;
+        int h = hideTracks ? 0 : Math.max(78, Math.min(height - top - (compact ? 40 : 116),
+                (int) Math.round(height * trackFraction)));
+        int divider = height - h - 3;
+        boolean side = !collapsed && (!compact || hideTracks);
+        int preferred = inspectorWidth > 0 ? inspectorWidth : Math.min(242, w * 28 / 100);
+        int sidebar = side ? Math.min(w / 2, Math.max(132, preferred)) : 0;
+        int bottom = divider - 4;
+        ribbon(c, width, hasLive, side);
+        timing(c, w, failed);
+        int rail = width >= 540 && bottom - top >= 124 ? Math.min(108, width / 8) : 0;
+        if (rail > 0) inspector.rail(c, 3, top, rail - 3, bottom - top);
+        int monitor = w - sidebar - (side ? 3 : 0) - rail;
+        canvas.draw(c, 3 + rail, top, monitor, bottom - top, width, height);
+        if (side) {
+            int split = width - sidebar - 3;
+            c.box(split - 3, (top + bottom) / 2 - 10, split - 1, (top + bottom) / 2 + 10, MUTED);
+            region("inspector_width", split - 3, top, 3, bottom - top,
+                    () -> drag((a, b) -> inspectorWidth = Math.max(132, Math.min(w / 2, width - a - 3))));
+            inspector.draw(c, split, top, sidebar, bottom - top);
+        }
+        if (!hideTracks) {
+            c.box(3, divider - 3, width - 3, divider - 1, 0xff36485d);
+            c.box(width / 2 - 14, divider - 4, width / 2 + 14, divider - 1, MUTED);
+            region("divider", 3, divider - 4, w, 4, () -> drag((a, b) ->
+                    trackFraction = Math.max(.2, Math.min(.7, (height - b - 3.0) / height))));
+            tracks.draw(c, 3, divider, w, h);
+        }
+    }
+
+    private void ribbon(Canvas c, int width, boolean hasLive, boolean side) {
+        String group = primary != null && primary.group != 0 ? "ungroup" : "group";
+        String[] ids = {"add_layer", "multi", group, "duplicate", "remove", "properties", "tracks",
+                "back", transport.playing() ? "pause" : "play", "next", "loop", "speed", "expand", "source"};
+        int count = ids.length - (hasLive ? 0 : 1);
+        int space = width - 6;
+        boolean compactTools = space < 735;
+        int small = Math.min(24, space / count);
+        int x = 3;
+        for (int i = 0, n = 0; i < count; i++) {
+            String id = ids[i], text = t(id);
+            boolean on = false;
+            Runnable action = null;
+            boolean narrow = i == 7 || i == 9;
+            int right = narrow ? x + small : 3 + (++n) * (space - small * 2) / (count - 2)
+                    + (i > 9 ? 2 : i > 7 ? 1 : 0) * small;
+            switch (i) {
+                case 0: text = "+ " + text; action = this::add; break;
+                case 1: on = latch; action = () -> latch = !latch; break;
+                case 2: action = () -> group("ungroup".equals(group)); break;
+                case 3: action = () -> { if (editable()) insert(copies(), false); }; break;
+                case 4: action = this::remove; break;
+                case 5: on = side; action = () -> { if (side) collapsed = true; else showProperties(inspector.page); }; break;
+                case 6: on = !hideTracks; action = () -> hideTracks = !hideTracks; break;
+                case 7: text = "<"; break;
+                case 8: id = "play"; on = transport.playing(); break;
+                case 9: text = ">"; break;
+                case 10: on = transport.loop; action = () -> transport.loop = !transport.loop; break;
+                case 11: text = (transport.speed == 1 ? "1" : transport.speed == .5f ? ".5" : ".25") + "×";
+                    action = () -> transport.speed = transport.speed == 1 ? .25f : transport.speed * 2; break;
+                case 13: text = t(panel.useLive() ? "live" : "example"); break;
+            }
+            int slot = right - x - 1;
+            boolean icon = (compactTools || c.width(text) > slot - 4) && !narrow && i != 11;
+            button(c, id, icon ? "" : text, x, 20, slot, 16, on, action);
+            if (icon) {
+                String tool = i == 8 && on ? "pause" : id;
+                icon(c, tool, x + slot / 2 - 4, 23, on ? ACCENT : WHITE);
+                if (mouseX >= x && mouseX < right && mouseY >= 20 && mouseY < 36) hint(text);
+            }
+            x = right;
+        }
+    }
+
+    // 小窗按逻辑像素绘制九宫格工具图标，避免依赖特定字体的符号覆盖。
+    private static void icon(Canvas c, String tool, int x, int y, int color) {
+        int[] rows;
+        switch (tool) {
+            case "add_layer": rows = new int[]{511,257,273,273,381,273,273,257,511}; break;
+            case "multi": rows = new int[]{63,33,33,505,297,63,264,264,504}; break;
+            case "group": rows = new int[]{455,325,455,16,124,16,455,325,455}; break;
+            case "ungroup": rows = new int[]{455,325,455,0,124,0,455,325,455}; break;
+            case "duplicate": rows = new int[]{127,65,509,261,261,261,263,260,508}; break;
+            case "remove": rows = new int[]{56,511,0,130,170,170,170,130,254}; break;
+            case "properties": rows = new int[]{4,511,4,64,511,64,8,511,8}; break;
+            case "tracks": rows = new int[]{16,16,511,16,255,16,496,16,16}; break;
+            case "play": rows = new int[]{2,14,62,126,510,126,62,14,2}; break;
+            case "pause": rows = new int[]{0,198,198,198,198,198,198,198,0}; break;
+            case "loop": rows = new int[]{64,128,510,257,257,257,255,2,4}; break;
+            case "expand": rows = new int[]{455,257,257,0,0,0,257,257,455}; break;
+            default: rows = new int[]{511,257,273,297,325,297,273,257,511};
+        }
+        for (int i = 0; i < rows.length; i++) {
+            for (int j = 0; j < 9; j++) if ((rows[i] & 1 << j) != 0)
+                c.box(x + j, y + i, x + j + 1, y + i + 1, color);
+        }
+    }
+
+    private void timing(Canvas c, int w, boolean failed) {
+        TitleDraft draft = panel.draft();
+        TitleTiming timing = draft.timing();
+        int size = project().styles.size();
+        button(c, "style", studio.styleName(draft.styleIndex()), 3, 38, w / 6 - 2, 16, false,
+                () -> { if (size > 1) studio.selectStyle((draft.styleIndex() + 1) % size); });
+        long[] values = {style().startMs, timing.enterMs(), timing.holdMs(), timing.exitMs()};
+        String[] names = {"start", "enter", "hold", "exit"};
+        for (int i = 0; i < 4; i++) {
+            int x = 3 + w * (i + 1) / 6;
+            final int part = i;
+            String raw = tracks.format(values[i]);
+            String label = t(names[i]) + " " + raw;
+            if (c.width(label) > w / 6 - 6) label = raw;
+            field(c, "style_" + names[i], label, raw, x, 38, w / 6 - 2, 16, text -> {
+                long ms = tracks.parse(text);
+                if (ms < 0 || ms > (part == 0 ? TitleTimeline.MAX_MS : TitleTiming.MAX_PHASE_MS))
+                    throw new IllegalArgumentException();
+                if (part == 0) style().startMs = ms;
+                else draft.timing(new TitleTiming(part == 1 ? ms : timing.enterMs(),
+                        part == 2 ? ms : timing.holdMs(), part == 3 ? ms : timing.exitMs()));
+            });
+            if (mouseX >= x && mouseX < x + w / 6 && mouseY >= 38 && mouseY < 54)
+                hint(t(names[i]) + " " + raw + " " + tracks.unit());
+        }
+        String total = tracks.format(style().totalMs()) + " " + tracks.unit();
+        String caption = t("total") + " " + total;
+        if (c.width(caption) <= w / 6 - 3) total = caption;
+        boolean error = failed || studio.invalid();
+        if (error) total = t(failed ? "failed" : "invalid");
+        panel.label(c, total, 5 + w * 5 / 6, 42, w / 6 - 3, error ? 0xffff897e : ACCENT);
+    }
+}

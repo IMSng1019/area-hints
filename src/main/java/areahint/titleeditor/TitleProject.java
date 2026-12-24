@@ -8,7 +8,7 @@ import java.util.Objects;
 
 /** 工程只含创作数据。规则引用样式表，多个条件可共用同一套图层与时间轴。 */
 public final class TitleProject {
-    public static final int MAX_STYLES = 128, MAX_RULES = 512, MAX_LAYERS = 128;
+    public static final int MAX_STYLES = 128, MAX_RULES = 512, MAX_LAYERS = 128, MAX_LIBRARY = 64;
     public enum Mode { REPLACE, CROSSFADE, QUEUE, TEXT, PARALLEL }
     public enum Source { TITLE, CURRENT, UP, LEVEL, TOP, PATH, DIMENSION, SUBTITLE, TEXT }
     public enum Motion { INHERIT, FADE, RISE, STATIC }
@@ -25,8 +25,15 @@ public final class TitleProject {
         public float scale = 1;
         public String color, text = "";
         public Motion motion = Motion.INHERIT;
+        public int group;
+        public boolean locked, hidden, solo, floating;
+        public float rotation, opacity = 1, stretch = 1;
+        public final List<TitleTimeline.Clip> clips = new ArrayList<>();
 
-        public Layer(Source source) { this.source = Objects.requireNonNull(source); }
+        public Layer(Source source) {
+            this.source = Objects.requireNonNull(source);
+            clips.add(new TitleTimeline.Clip());
+        }
 
         public Layer copy() {
             Layer copy = new Layer(source);
@@ -39,19 +46,47 @@ public final class TitleProject {
             copy.color = color;
             copy.text = text;
             copy.motion = motion;
+            copy.group = group;
+            copy.locked = locked;
+            copy.hidden = hidden;
+            copy.solo = solo;
+            copy.floating = floating;
+            copy.rotation = rotation;
+            copy.opacity = opacity;
+            copy.stretch = stretch;
+            copy.clips.clear();
+            for (TitleTimeline.Clip clip : clips) copy.clips.add(clip.copy());
             return copy;
         }
 
-        boolean sameAs(Layer other) {
+        boolean usesTimeline() {
+            return group != 0 || locked || hidden || solo || floating || rotation != 0 || opacity != 1
+                    || stretch != 1 || clips.size() != 1 || !clips.get(0).inherited();
+        }
+
+        // 锁定和组合不改变画面，不应让旧指令误报“自定义”或重启连续播放。
+        private boolean sameAppearance(Layer other) {
+            if (clips.size() != other.clips.size()) return false;
+            for (int i = 0; i < clips.size(); i++) {
+                if (!clips.get(i).sameAs(other.clips.get(i))) return false;
+            }
             return source == other.source && n == other.n && x == other.x && y == other.y
                     && real == other.real && decoration == other.decoration && scale == other.scale
+                    && hidden == other.hidden && solo == other.solo && floating == other.floating
+                    && rotation == other.rotation && opacity == other.opacity && stretch == other.stretch
                     && Objects.equals(color, other.color) && text.equals(other.text) && motion == other.motion;
+        }
+
+        boolean sameAs(Layer other) {
+            return group == other.group && locked == other.locked && sameAppearance(other);
         }
     }
 
     public static final class Style {
         public TitleTiming timing = TitleTiming.DEFAULT;
         public final List<Layer> layers = new ArrayList<>();
+        public final List<Long> markers = new ArrayList<>();
+        public long startMs;
 
         public Style() {
             layers.add(new Layer(Source.TITLE));
@@ -61,6 +96,8 @@ public final class TitleProject {
         public Style copy() {
             Style copy = new Style();
             copy.timing = timing;
+            copy.startMs = startMs;
+            copy.markers.addAll(markers);
             copy.layers.clear();
             for (Layer layer : layers) copy.layers.add(layer.copy());
             return copy;
@@ -69,9 +106,29 @@ public final class TitleProject {
         boolean sameLayout(Style other) {
             if (layers.size() != other.layers.size()) return false;
             for (int i = 0; i < layers.size(); i++) {
-                if (!layers.get(i).sameAs(other.layers.get(i))) return false;
+                if (!layers.get(i).sameAppearance(other.layers.get(i))) return false;
             }
             return true;
+        }
+
+        boolean soloing() {
+            for (Layer layer : layers) if (layer.solo && !layer.hidden) return true;
+            return false;
+        }
+
+        public boolean visible(Layer layer) { return !layer.hidden && (layer.solo || !soloing()); }
+
+        // 整体三段时长定义绑定基准，延迟或独立定时的片段可在退场后继续播放。
+        public long totalMs() {
+            long end = startMs + timing.totalMs();
+            boolean solo = soloing();
+            for (Layer layer : layers) {
+                if (layer.hidden || solo && !layer.solo) continue;
+                for (TitleTimeline.Clip clip : layer.clips) {
+                    if (clip.length(this) > 0) end = Math.max(end, clip.end(this));
+                }
+            }
+            return end;
         }
     }
 
@@ -88,6 +145,8 @@ public final class TitleProject {
 
     public final List<Style> styles = new ArrayList<>();
     public final List<Rule> rules = new ArrayList<>();
+    public final List<List<Layer>> components = new ArrayList<>();
+    public final List<TitleAnimation> animations = new ArrayList<>();
     public Mode mode = Mode.REPLACE;
     public int overlapMs = 300, limit = 4, gap = 8;
     public boolean columns, legacyLayout;
@@ -120,7 +179,44 @@ public final class TitleProject {
         next.overlapMs = overlapMs;
         next.columns = columns;
         next.legacyLayout = legacyLayout;
+        for (List<Layer> component : components) {
+            List<Layer> copy = new ArrayList<>();
+            for (Layer layer : component) copy.add(layer.copy());
+            next.components.add(copy);
+        }
+        for (TitleAnimation animation : animations) next.animations.add(animation.copy());
         return next;
+    }
+
+    private static boolean sameLayers(List<Layer> first, List<Layer> second) {
+        if (first.size() != second.size()) return false;
+        for (int i = 0; i < first.size(); i++) if (!first.get(i).sameAs(second.get(i))) return false;
+        return true;
+    }
+
+    // 历史记录比较创作数据，不含画布选择、时间轴缩放和播放头位置。
+    boolean sameAs(TitleProject other) {
+        if (mode != other.mode || gap != other.gap || limit != other.limit || overlapMs != other.overlapMs
+                || columns != other.columns || legacyLayout != other.legacyLayout
+                || styles.size() != other.styles.size() || rules.size() != other.rules.size()
+                || components.size() != other.components.size() || animations.size() != other.animations.size()) return false;
+        for (int i = 0; i < styles.size(); i++) {
+            Style a = styles.get(i), b = other.styles.get(i);
+            if (a.startMs != b.startMs || !a.timing.sameAs(b.timing) || !a.markers.equals(b.markers)
+                    || !sameLayers(a.layers, b.layers)) return false;
+        }
+        for (int i = 0; i < rules.size(); i++) {
+            Rule a = rules.get(i), b = other.rules.get(i);
+            if (a.style != b.style || a.level != b.level || a.visit != b.visit
+                    || a.subtitle != b.subtitle || a.surface != b.surface) return false;
+        }
+        for (int i = 0; i < components.size(); i++) {
+            if (!sameLayers(components.get(i), other.components.get(i))) return false;
+        }
+        for (int i = 0; i < animations.size(); i++) {
+            if (!animations.get(i).sameAs(other.animations.get(i))) return false;
+        }
+        return true;
     }
 
     public int match(TitleContext context, Visit visit) {
@@ -147,7 +243,16 @@ public final class TitleProject {
 
     public boolean advanced() {
         return styles.size() > 1 || !rules.isEmpty() || mode != Mode.REPLACE || overlapMs != 300
-                || limit != 4 || gap != 8 || columns || hasCustomLayout();
+                || limit != 4 || gap != 8 || columns || usesTimeline() || hasCustomLayout();
+    }
+
+    boolean usesTimeline() {
+        if (!components.isEmpty() || !animations.isEmpty()) return true;
+        for (Style style : styles) {
+            if (style.startMs != 0 || !style.markers.isEmpty()) return true;
+            for (Layer layer : style.layers) if (layer.usesTimeline()) return true;
+        }
+        return false;
     }
 
     // 旧样式指令只临时切回标准主副行，等级条件和每套样式自己的时间不变。
@@ -156,6 +261,7 @@ public final class TitleProject {
         if (!legacyLayout) return style;
         Style standard = new Style();
         standard.timing = style.timing;
+        standard.startMs = style.startMs;
         return standard;
     }
 

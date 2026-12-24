@@ -1,0 +1,202 @@
+package areahint.titleeditor;
+
+import areahint.titleeditor.TitleAnimation.Effect;
+import areahint.titleeditor.TitleAnimation.Kind;
+import areahint.titleeditor.TitleAnimation.Property;
+import areahint.titleeditor.TitleEditorPanel.Canvas;
+import areahint.titleeditor.TitleProject.Layer;
+import areahint.titleeditor.TitleTimeline.Clip;
+
+import java.math.BigDecimal;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+
+import static areahint.titleeditor.TitleEditorPanel.*;
+
+/** 属性抽屉和宽屏工具栏共用页面。控件绑定当前草稿，不把预览文字写入组件。 */
+final class TitleInspector {
+    private static final String[] PAGES = {"transform", "content", "clip", "effects", "component", "arrange", "view"};
+    private static final String[] ALIGN = {"left", "center", "right", "distribute_x", "top", "middle", "bottom", "distribute_y"};
+    static final int CONTENT = 1;
+    private final TitleWorkspace work;
+    int page;
+    private int effect, kind, component, motion;
+    private int x, y, width, row;
+    private Canvas c;
+
+    TitleInspector(TitleWorkspace work) { this.work = work; }
+    private String t(String key) { return work.t(key); }
+
+    void rail(Canvas canvas, int left, int top, int w, int h) {
+        int step = Math.min(28, h / PAGES.length);
+        for (int i = 0; i < PAGES.length; i++) {
+            final int next = i;
+            work.button(canvas, "show_" + PAGES[i], t(PAGES[i]), left, top + i * step, w, step - 2,
+                    page == i, () -> work.showProperties(next));
+        }
+    }
+
+    void draw(Canvas canvas, int left, int top, int w, int h) {
+        c = canvas;
+        c.box(left, top, left + w, top + h, 0xff182638);
+        x = left + 2;
+        width = w - 4;
+        int title = Math.min(20, h / 7);
+        work.button(c, "prop_prev", "<", x, top, 16, title, false,
+                () -> page = Math.floorMod(page - 1, PAGES.length));
+        work.button(c, "prop_next", ">", x + width - 16, top, 16, title, false,
+                () -> page = (page + 1) % PAGES.length);
+        Layer layer = work.layer();
+        String label = t(PAGES[page]) + (layer == null ? "" : " · " + (work.index() + 1));
+        work.button(c, "prop_page", label, x + 17, top, width - 34, title, true,
+                () -> page = (page + 1) % PAGES.length);
+        y = top + title + 2;
+        int space = Math.min(182, h - title - 2);
+        row = space / 7;
+        if (page == 6) view();
+        else if (page == 4) library();
+        else if (layer == null) work.panel.label(c, t("select") + " · " + t("layer"), x + 4, y + 4, width - 8, MUTED);
+        else if (layer.locked) button(0, "unlock", t("lock") + " ×", true, () -> layer.locked = false);
+        else switch (page) {
+            case 0: transform(layer); break;
+            case CONTENT: work.studio.content(c, x, y, width, space, layer); break;
+            case 2: work.tracks.clipProperties(c, x, y, width, space); break;
+            case 3: effects(); break;
+            case 5: arrange(); break;
+        }
+        c = null;
+    }
+
+    private void button(int i, String id, String label, boolean active, Runnable action) {
+        work.button(c, id, label, x, y + row * i, width, row - 1, active, action);
+    }
+
+    private void part(int i, int column, int count, String id, String label, Runnable action) {
+        work.button(c, id, label, x + width * column / count, y + row * i, width / count - 1, row - 1, false, action);
+    }
+
+    private void transform(Layer layer) {
+        property(0, "x", "X", layer.x, -4096, 4096, Property.X, v -> layer.x = Math.round(v));
+        property(1, "y", "Y", layer.y, -4096, 4096, Property.Y, v -> layer.y = Math.round(v));
+        property(2, "scale", t("scale"), layer.scale, .1f, 10, Property.SCALE, v -> layer.scale = v);
+        property(3, "stretch", t("stretch"), layer.stretch, .1f, 10, null, v -> layer.stretch = v);
+        property(4, "rotation", t("rotation") + " °", layer.rotation, -36000, 36000, Property.ROTATION, v -> layer.rotation = v);
+        property(5, "opacity", t("opacity") + " %", layer.opacity * 100, 0, 100, Property.OPACITY, v -> layer.opacity = v / 100);
+        button(6, "reset_transform", t("clear") + " · " + t("transform"), false, () -> {
+            layer.x = layer.y = 0;
+            layer.scale = layer.stretch = layer.opacity = 1;
+            layer.rotation = 0;
+        });
+    }
+
+    private void property(int i, String id, String name, float value, float min, float max,
+                          Property channel, Consumer<Float> set) {
+        int top = y + i * row, field = width;
+        String raw = new BigDecimal(Float.toString(value)).stripTrailingZeros().toPlainString();
+        if (channel != null && work.clip() != null) {
+            field -= 19;
+            boolean keyed = work.tracks.keyed(channel);
+            work.button(c, "key_" + id, keyed ? "◆" : "◇", x + field + 1, top, 18, row - 1, keyed,
+                    () -> work.keyframe(channel));
+        }
+        work.field(c, "prop_" + id, name + "  " + raw, raw, x, top, field, row - 1, text -> {
+            float number = new BigDecimal(text).floatValue();
+            if (!(number >= min && number <= max)) throw new IllegalArgumentException();
+            set.accept(number);
+        });
+    }
+
+    private String kindName(Kind kind) { return t(kind.name().toLowerCase(Locale.ROOT)); }
+
+    private void effects() {
+        Clip clip = work.clip();
+        if (clip == null) return;
+        List<Effect> list = clip.animation.effects;
+        Kind option = Kind.values()[kind];
+        part(0, 0, 2, "kind", kindName(option), () -> kind = (kind + 1) % Kind.values().length);
+        if (list.size() < TitleAnimation.MAX_EFFECTS) part(0, 1, 2, "add_effect", "+ " + t("effects"), () -> {
+            effect = list.size();
+            list.add(new Effect(option));
+        });
+        if (list.isEmpty()) return;
+        effect = Math.min(effect, list.size() - 1);
+        Effect active = list.get(effect);
+        button(1, "effect", (effect + 1) + "/" + list.size() + "  " + kindName(active.kind), true,
+                () -> effect = (effect + 1) % list.size());
+        property(2, "amount", t("amount"), active.amount, -10, 10, null, n -> active.amount = n);
+        button(3, "enable_effect", (active.enabled ? "+ " : "− ") + kindName(active.kind), active.enabled,
+                () -> active.enabled = !active.enabled);
+        if (effect > 0) part(4, 0, 3, "effect_up", "↑", () -> Collections.swap(list, effect, --effect));
+        if (effect + 1 < list.size()) part(4, 1, 3, "effect_down", "↓", () -> Collections.swap(list, effect, ++effect));
+        part(4, 2, 3, "delete_effect", t("remove"), () -> list.remove(active));
+        for (int i = 0; i < 2 && i < list.size(); i++) {
+            int index = (effect + i + 1) % list.size();
+            if (index == effect) break;
+            Effect item = list.get(index);
+            button(5 + i, "effect_" + index, (index + 1) + "  " + kindName(item.kind), item.enabled, () -> effect = index);
+        }
+    }
+
+    // 库中保存不可联动的深拷贝。应用动效替换当前片段的曲线和效果，不改变定时或内容。
+    private void library() {
+        TitleProject project = work.project();
+        List<List<Layer>> components = project.components;
+        List<TitleAnimation> motions = project.animations;
+        component = Math.max(0, Math.min(component, components.size() - 1));
+        motion = Math.max(0, Math.min(motion, motions.size() - 1));
+        if (!work.selected.isEmpty() && components.size() < TitleProject.MAX_LIBRARY)
+            button(0, "save_component", "+ " + t("save") + " · " + t("component"), false, () -> {
+                component = components.size();
+                components.add(work.copies());
+            });
+        if (!components.isEmpty()) {
+            List<Layer> template = components.get(component);
+            button(1, "component", t("component") + " " + (component + 1) + "/" + components.size()
+                    + " · " + template.size(), true, () -> component = (component + 1) % components.size());
+            if (template.size() + work.style().layers.size() <= TitleProject.MAX_LAYERS)
+                part(2, 0, 3, "insert_component", t("insert"), () -> work.insert(template, true));
+            if (!work.selected.isEmpty())
+                part(2, 1, 3, "update_component", t("update"), () -> components.set(component, work.copies()));
+            part(2, 2, 3, "remove_component", t("remove"), () -> components.remove(component));
+        }
+        c.box(x + 3, y + row * 3 + row / 2, x + width - 3, y + row * 3 + row / 2 + 1, 0xff486076);
+        Clip clip = work.clip();
+        if (clip != null && !clip.animation.empty() && motions.size() < TitleProject.MAX_LIBRARY)
+            button(4, "save_motion", "+ " + t("save") + " · " + t("motion"), false, () -> {
+                motion = motions.size();
+                motions.add(clip.animation.copy());
+            });
+        if (!motions.isEmpty()) {
+            button(5, "saved_motion", t("motion") + " " + (motion + 1) + "/" + motions.size(), true,
+                    () -> motion = (motion + 1) % motions.size());
+            if (clip != null && !work.layer().locked)
+                part(6, 0, 2, "use_motion", t("apply"), () -> clip.animation = motions.get(motion).copy());
+            part(6, 1, 2, "remove_motion", t("remove"), () -> motions.remove(motion));
+        }
+    }
+
+    private void arrange() {
+        for (int i = 0; i < ALIGN.length; i++) {
+            final int action = i;
+            part(i % 4, i / 4, 2, "align_" + ALIGN[i], t(ALIGN[i]), () -> work.canvas.align(action >= 4, action % 4));
+        }
+        button(5, "select_all", t("select_all") + "  Ctrl+A", false, () -> work.shortcut(65, false));
+        button(6, "group_toggle", work.layer().group == 0 ? t("group") : t("ungroup"), false,
+                () -> work.shortcut(71, work.layer().group != 0));
+    }
+
+    private void view() {
+        TitleCanvas view = work.canvas;
+        button(0, "guides", t("guides"), view.guides, () -> view.guides = !view.guides);
+        button(1, "safe", t("safe"), view.safe, () -> view.safe = !view.safe);
+        button(2, "background", t("background") + " " + (view.background + 1) + "/4", false,
+                () -> view.background = (view.background + 1) % 4);
+        part(3, 0, 3, "canvas_less", "−", () -> view.zoom(view.zoom / 2));
+        part(3, 1, 3, "canvas_fit", (int) view.zoom + "×", () -> view.zoom(1));
+        part(3, 2, 3, "canvas_more", "+", () -> view.zoom(view.zoom * 2));
+        if (view.zoom > 1) button(4, "pan", work.panel.panLabel(), view.pan, () -> view.pan = !view.pan);
+        button(6, "restart", t("restart"), false, null);
+    }
+}

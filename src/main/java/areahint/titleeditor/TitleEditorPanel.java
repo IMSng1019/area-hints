@@ -1,6 +1,7 @@
 package areahint.titleeditor;
 
 import areahint.data.ConfigData;
+import areahint.vizedit.geometry.DraftHistory;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -28,6 +29,10 @@ public final class TitleEditorPanel {
     private TitleDraft draft, beforeInput;
     private final PreviewTransport transport;
     private final TitleStudioPanel studio;
+    final TitleWorkspace workspace;
+    // 快照在开始手势时已深拷贝，栈中只转移所有权，避免再次复制整个工程。
+    private final DraftHistory<State> history = new DraftHistory<>(48, state -> state);
+    private State pending;
     private final Function<String, String> translate;
     private final boolean hasLive;
     private final String fontInfo, titleStyle, sound, levels;
@@ -46,6 +51,8 @@ public final class TitleEditorPanel {
         draft = new TitleDraft(active);
         transport = new PreviewTransport(draft.timing());
         studio = new TitleStudioPanel(this, translate, active.getTitleStyle());
+        workspace = new TitleWorkspace(this, studio, transport);
+        still();
         fontInfo = t("font") + " " + fontName;
         titleStyle = translate.apply("screen.areahint.config.value.style." + active.getTitleStyle());
         sound = t("sound") + " " + (ConfigData.SOUND_EVENT_NONE.equals(active.getSoundEvent())
@@ -55,14 +62,23 @@ public final class TitleEditorPanel {
     }
 
     String t(String name) { return translate.apply("areahint.title_editor." + name); }
+    String panLabel() { return translate.apply("vizedit.tool.pan"); }
+    // 视口变换仅用于创作画布，切到全屏时按 HUD 原始坐标绘制。
+    public float zoom() { return studio.creating() && !expanded ? workspace.canvas.zoom : 1; }
+    public float viewX() { return zoom() == 1 ? 0 : workspace.canvas.viewX; }
+    public float viewY() { return zoom() == 1 ? 0 : workspace.canvas.viewY; }
     public TitleDraft draft() { return draft; }
     public boolean useLive() { return live; }
-    public boolean standardPreview() { return live && !studio.simulating() && !draft.project().advanced(); }
+    public boolean standardPreview() { return live && !studio.creating() && !studio.simulating() && !draft.project().advanced(); }
+    public void bounds(TitleLayout.Bounds box) { if (studio.creating() && !expanded) workspace.canvas.bounds(box); }
     public void liveContext(TitleContext context) { studio.liveContext(context); }
     public void openLayers() { if (draft.canEditTiming()) studio.openLayers(); }
     public List<TitleSequence.Frame> frames(long elapsedMs) { return studio.frames(elapsedMs); }
     void sampleSource() { live = false; }
-    void still() { transport.showStill(draft.timing()); }
+    void still() { transport.showStill(draft.style()); }
+    void hint(String value) { tooltip = value; }
+    boolean canUndo() { return history.canUndo() || pending != null; }
+    boolean canRedo() { return history.canRedo(); }
     public void failed() { failed = true; }
     public void mergeInto(ConfigData target) { draft.mergeInto(target); }
 
@@ -72,7 +88,12 @@ public final class TitleEditorPanel {
         tooltip = null;
         hits.clear();
         studio.now(nowMs);
-        transport.advance(nowMs, draft.timing());
+        transport.advance(nowMs, draft.style());
+        if (studio.creating() && !expanded) {
+            workspace.draw(c, width, height, mouseX, mouseY, nowMs, hasLive, failed);
+            showTooltip(c, width);
+            return;
+        }
         int w = Math.min(width - 12, 780), h = Math.min(height - 10, 480);
         int x = (width - w) / 2, y = (height - h) / 2, right = x + w, bottom = y + h;
         boolean quick = studio.quick();
@@ -204,25 +225,27 @@ public final class TitleEditorPanel {
         button(c, "restart", t("restart"), x + bw + 3, y, bw, 18);
         button(c, "back", "<", x + bw * 2 + 7, y, 17, 18);
         button(c, "next", ">", x + bw * 2 + 25, y, 17, 18);
-        String clock = ticks(transport.position()) + " / " + ticks(timing.totalMs()) + " " + t("ticks");
+        long total = draft.style().totalMs(), startMs = draft.style().startMs;
+        String clock = ticks(transport.position()) + " / " + ticks(total) + " " + t("ticks");
         int start = Math.max(x + bw * 2 + 45, x + w - c.width(clock) - 5);
         label(c, clock, start, y + 5, x + w - start, WHITE);
 
         Hit track = hit("track", x + 3, y + 21, w - 6, 19);
         if (track.contains(mouseX, mouseY) && dragging == null) tooltip = t("timeline_hint");
         int end = track.x + track.w - 1;
-        int a = track.pixel(timing.enterMs(), timing), b = track.pixel(timing.exitStartMs(), timing);
+        int first = track.pixel(startMs, total), last = track.pixel(startMs + timing.totalMs(), total);
+        int a = track.pixel(startMs + timing.enterMs(), total), b = track.pixel(startMs + timing.exitStartMs(), total);
         int line = y + 27;
         c.box(track.x, line, end + 1, line + 7, 0xff374658);
-        if (a > track.x) c.box(track.x, line, a, line + 7, PHASE_COLORS[0]);
+        if (a > first) c.box(first, line, a, line + 7, PHASE_COLORS[0]);
         if (b > a) c.box(a, line, b, line + 7, PHASE_COLORS[1]);
-        if (end > b) c.box(b, line, end + 1, line + 7, PHASE_COLORS[2]);
-        long count = timing.totalMs() / TitleTiming.TICK_MS;
+        if (last > b) c.box(b, line, last + 1, line + 7, PHASE_COLORS[2]);
+        long count = total / TitleTiming.TICK_MS;
         for (long tick = 0, stride = count / Math.max(1, w / 10) + 1; tick <= count; tick += stride) {
-            int mark = track.pixel(tick * TitleTiming.TICK_MS, timing);
+            int mark = track.pixel(tick * TitleTiming.TICK_MS, total);
             c.box(mark, line - 3, mark + 1, line, 0xff63768e);
         }
-        int head = track.pixel(transport.position(), timing);
+        int head = track.pixel(transport.position(), total);
         c.box(head - 2, line - 5, head + 3, line - 2, WHITE);
         c.box(head, line - 2, head + 1, line + 11, WHITE);
     }
@@ -275,6 +298,10 @@ public final class TitleEditorPanel {
         return text.substring(start);
     }
 
+    void region(String id, int x, int y, int w, int h, Runnable action) {
+        hit(id, x, y, w, h).action = action;
+    }
+
     private Hit hit(String id, int x, int y, int w, int h) {
         Hit hit = new Hit(id, x, y, w, h);
         hits.add(hit);
@@ -294,13 +321,18 @@ public final class TitleEditorPanel {
             this.h = h;
         }
         boolean contains(int mx, int my) { return mx >= x && mx < x + w && my >= y && my < y + h; }
-        int pixel(long ms, TitleTiming t) {
-            return x + (int) Math.round(ms * (w - 1.0) / Math.max(1, t.totalMs()));
+        int pixel(long ms, long total) {
+            return x + (int) Math.round(ms * (w - 1.0) / Math.max(1, total));
         }
     }
 
     public Action press(int x, int y, int button, long nowMs) {
-        dragging = null;
+        return press(x, y, button, nowMs, false);
+    }
+
+    public Action press(int x, int y, int button, long nowMs, boolean additive) {
+        release();
+        workspace.pointer(x, y, additive, nowMs);
         if (button != 0) return Action.NONE;
         for (Hit hit : hits) {
             if (!hit.contains(x, y)) continue;
@@ -309,9 +341,15 @@ public final class TitleEditorPanel {
             if ("apply".equals(id) && (invalid || studio.invalid())) return Action.NONE;
             endEdit();
             studio.now(nowMs);
+            if ("undo".equals(id) || "redo".equals(id)) {
+                restore("redo".equals(id));
+                return Action.NONE;
+            }
+            pending = new State();
             if (hit.action != null) {
                 hit.action.run();
-                if (transport.position() >= draft.timing().totalMs()) still();
+                if (!studio.creating() && transport.position() > draft.style().totalMs()) still();
+                finishStep();
                 return Action.NONE;
             }
             if (studio.simulating() && !"expand".equals(id) && !"collapse".equals(id) && !"source".equals(id)) studio.stop();
@@ -320,12 +358,12 @@ public final class TitleEditorPanel {
                 case "expand": expanded = true; break;
                 case "collapse": expanded = false; break;
                 case "source": live = !live; studio.sourceChanged(); break;
-                case "reset": draft.resetTiming(); transport.showStill(draft.timing()); break;
+                case "reset": draft.resetTiming(); still(); break;
                 case "track": dragging = hit; drag(x); break;
-                case "play": transport.toggle(nowMs, draft.timing()); break;
+                case "play": transport.toggle(nowMs, draft.style()); break;
                 case "restart":
-                    transport.seek(0, draft.timing());
-                    transport.toggle(nowMs, draft.timing());
+                    transport.seek(0, draft.style());
+                    transport.toggle(nowMs, draft.style());
                     break;
                 case "back": step(-1); break;
                 case "next": step(1); break;
@@ -333,12 +371,13 @@ public final class TitleEditorPanel {
                     for (int i = 0; i < FIELDS.length; i++) {
                         if (id.equals(FIELDS[i])) {
                             editing = i;
-                            beforeInput = new TitleDraft(draft);
+                            beforeInput = pending.data;
                         }
                         if (id.equals(FIELDS[i] + "-")) adjust(i, -1);
                         if (id.equals(FIELDS[i] + "+")) adjust(i, 1);
                     }
             }
+            finishStep();
             return Action.NONE;
         }
         endEdit();
@@ -347,32 +386,62 @@ public final class TitleEditorPanel {
 
     public void drag(int x) {
         if (dragging == null) return;
-        TitleTiming timing = draft.timing();
+        long total = draft.style().totalMs();
         double fraction = (x - dragging.x) / (dragging.w - 1.0);
-        long ms = Math.round(fraction * timing.totalMs() / TitleTiming.TICK_MS) * TitleTiming.TICK_MS;
-        transport.seek(fraction >= 1 ? timing.totalMs() : ms, timing);
+        long ms = Math.round(fraction * total / TitleTiming.TICK_MS) * TitleTiming.TICK_MS;
+        transport.seek(fraction >= 1 ? total : ms, draft.style());
     }
 
-    public void release() { dragging = null; }
+    public void drag(int x, int y) {
+        if (workspace.dragging()) workspace.move(x, y);
+        else drag(x);
+    }
+
+    public void release() {
+        dragging = null;
+        workspace.release();
+        finishStep();
+    }
 
     private void step(int direction) {
-        transport.seek(transport.position() + direction * TitleTiming.TICK_MS, draft.timing());
+        transport.seek(transport.position() + direction * TitleTiming.TICK_MS, draft.style());
     }
 
     // 共用历史 GLFW 键码，SDL 和早期 LWJGL 的转换由宿主负责。
     public boolean key(int key, long nowMs) {
-        if (studio.editing()) return studio.key(key);
+        return key(key, nowMs, false, false);
+    }
+
+    public boolean key(int key, long nowMs, boolean ctrl, boolean shift) {
+        if (ctrl && (key == 90 || key == 89)) {
+            release();
+            endEdit();
+            restore(key == 89 || shift);
+            return true;
+        }
+        if (studio.editing()) {
+            boolean handled = studio.key(key);
+            finishStep();
+            return handled;
+        }
+        if (studio.creating() && !expanded && (key == 261 || ctrl && (key == 65 || key == 68 || key == 71))) {
+            release();
+            pending = new State();
+            workspace.shortcut(key, shift);
+            finishStep();
+            return true;
+        }
         if (studio.simulating() && (key == 32 || key == 263 || key == 262 || key == 268 || key == 269)) studio.stop();
         switch (key) {
             case 256:
                 if (!expanded) return false;
                 expanded = false;
                 break;
-            case 32: transport.toggle(nowMs, draft.timing()); break;
+            case 32: transport.toggle(nowMs, draft.style()); break;
             case 263: step(-1); break;
             case 262: step(1); break;
-            case 268: transport.seek(0, draft.timing()); break;
-            case 269: transport.seek(draft.timing().totalMs(), draft.timing()); break;
+            case 268: transport.seek(0, draft.style()); break;
+            case 269: transport.seek(draft.style().totalMs(), draft.style()); break;
             case 257: case 335:
                 if (!invalid) endEdit();
                 break;
@@ -402,12 +471,38 @@ public final class TitleEditorPanel {
         studio.endEdit();
         if (invalid) {
             draft = beforeInput;
-            transport.showStill(draft.timing());
+            workspace.sync(false);
+            still();
         }
         beforeInput = null;
         editing = -1;
         input = null;
         invalid = false;
+        finishStep();
+    }
+
+    // 仅在松开鼠标或结束输入时比较一次，避免逐帧序列化或让播放头移动产生历史。
+    private void finishStep() {
+        if (pending == null || editing >= 0 || studio.editing() || workspace.dragging()) return;
+        if (!pending.data.sameContent(draft)) history.push(pending);
+        pending = null;
+    }
+
+    private final class State {
+        final TitleDraft data = new TitleDraft(draft);
+        final int layer = studio.layerIndex();
+        final int[] selection = workspace.selection();
+        final long position = transport.position();
+    }
+
+    private void restore(boolean redo) {
+        if (redo ? !history.canRedo() : !history.canUndo()) return;
+        State saved = redo ? history.redo(new State()) : history.undo(new State());
+        draft = saved.data;
+        studio.restored(saved.layer);
+        workspace.restore(saved.selection);
+        transport.seek(saved.position, draft.style());
+        hits.clear();
     }
 
     private static String ticks(long ms) {
@@ -455,7 +550,7 @@ public final class TitleEditorPanel {
             }
         } else if (delta > 0) option = 1;
         draft.size(index == 1, SIZES[option]);
-        transport.showStill(draft.timing());
+        still();
     }
 
     // 输入过程只预览合法值，倍率沿用旧配置的两位小数，时长精确到一毫秒。
@@ -467,7 +562,7 @@ public final class TitleEditorPanel {
         if (editing < 2) {
             if (value.floatValue() < ConfigData.CUSTOM_SIZE_MIN || value.floatValue() > ConfigData.CUSTOM_SIZE_MAX) return;
             draft.size(editing == 1, ConfigData.formatCustomSize(value.floatValue()));
-            transport.showStill(draft.timing());
+            still();
         } else {
             long ms = Math.round(value.doubleValue() * TitleTiming.TICK_MS);
             if (ms > TitleTiming.MAX_PHASE_MS) return;
@@ -480,6 +575,6 @@ public final class TitleEditorPanel {
         TitleTiming timing = draft.timing();
         draft.timing(new TitleTiming(index == 2 ? ms : timing.enterMs(),
                 index == 3 ? ms : timing.holdMs(), index == 4 ? ms : timing.exitMs()));
-        transport.showStill(draft.timing());
+        still();
     }
 }

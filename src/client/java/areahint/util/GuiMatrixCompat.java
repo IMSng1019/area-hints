@@ -34,6 +34,15 @@ public final class GuiMatrixCompat {
         //?}
     }
 
+    // 屏幕坐标的正角顺时针，工程始终存角度，二维栈在此处转换成弧度。
+    public static void rotate(DrawContext context, float degrees) {
+        //? if >=1.21.6 {
+        /*context.getMatrices().rotate((float) Math.toRadians(degrees));*/
+        //?} else {
+        context.getMatrices().multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotationDegrees(degrees));
+        //?}
+    }
+
     // 二维缩放与旧栈 Z 倍率为一的变换等价，不改变标题和副字幕的尺寸计算。
     public static void scale(DrawContext context, float x, float y) {
         //? if >=1.21.6 {

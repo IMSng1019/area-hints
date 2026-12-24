@@ -63,11 +63,11 @@ class LegacyMenuScreen extends GuiScreen implements ClassicMenuFlow.Host, Classi
         if (ui.page!=null && ui.page.key!=null) {
             ui.page.key.accept(LegacyClientEvents.toConfigKey(-100+button)); return;
         }
-        if (layout.click(x,y,button)) return;
+        if (layout.click(x,y,button,isCtrlKeyDown() || isShiftKeyDown())) return;
         if (input!=null) input.mouseClicked(x,y,button);
     }
     @Override protected void mouseClickMove(int x,int y,int button,long elapsed) {
-        if (layout.titleEditor()!=null) layout.titleEditor().drag(x);
+        if (layout.titleEditor()!=null) layout.titleEditor().drag(x,y);
         else super.mouseClickMove(x,y,button,elapsed);
     }
     @Override protected void mouseReleased(int x,int y,int button) {
@@ -80,7 +80,8 @@ class LegacyMenuScreen extends GuiScreen implements ClassicMenuFlow.Host, Classi
             return;
         }
         if (layout.titleEditor()!=null) {
-            if (!layout.titleEditor().key(LegacyClientEvents.toConfigKey(key),System.nanoTime()/1_000_000L))
+            if (!layout.titleEditor().key(LegacyClientEvents.toConfigKey(key),System.nanoTime()/1_000_000L,
+                    isCtrlKeyDown(),isShiftKeyDown()) && !isCtrlKeyDown())
                 layout.titleEditor().type(c);
             return;
         }

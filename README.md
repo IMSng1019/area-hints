@@ -728,6 +728,19 @@ For a level 4 style, change the original title to the current area, keep its sub
 
 Custom layouts appear as **Custom** in title style settings. Choosing an original `titlestyle` temporarily uses the standard title and subtitle. Choose **Enable custom layout** to restore the layers. Existing size, font and sound controls still apply.
 
+#### Create with the canvas and timeline
+
+**Create**, **Quick** and **Layers** share a draft. Use the left toolbar or the arrows above the inspector to switch tools. Hover over compact icons for labels. Drag the dividers or hide either panel to make more space.
+
+1. Click a title or track and drag it into position. Drag a white handle to resize or the orange handle to rotate. Drag on empty space for a marquee, or use Ctrl, Shift or **Multi-select**. **Arrange** aligns and distributes objects. **View** controls zoom, panning, guides, backgrounds and safe areas for editing only.
+2. Double-click to open **Content**. Edit fixed text or change a dynamic binding. Auto layout collapses missing rows. Free positioning uses the horizontal center and one quarter of the screen height as its origin. Use **Transform** for numeric offsets, scale, vertical stretch, rotation and opacity.
+3. Each layer has a visual track. Drag track names to reorder them, with the foreground at the top. Lock, hide or solo tracks. Drag clips to move them and their edges to trim. Cycle the trim tool to ripple later clips, roll an adjacent cut or stretch playback speed. Split at the playhead, duplicate or delete clips. Select several layers to move them together.
+4. Drag the ruler to seek or its colored boundaries to retime the style. Cycle ticks, seconds and milliseconds. Disable snapping for millisecond precision. Use `−` and `+` to zoom, `<` and `>` to pan and `=` to fit. Toggle a marker at the playhead. In **Clip**, override or inherit timing. Bind a 0/0/6-tick clip to the start of the fade out. Increasing the style hold from 60 to 100 ticks moves that clip from tick 70 to tick 110 and it ends at tick 116.
+5. Click ◇ beside a property, move the playhead and add a second keyframe. Enter its value beside `=`. Positions and angles are offsets. Scale and opacity are multipliers. Drag diamonds to move keys. The left key controls the curve to the next key. Drag Bézier handles or enter their coordinates. **Effects** lets you stack, adjust, toggle and reorder motions.
+6. **Component** saves selected layers or a clip's animation. Insert independent copies, ungroup them and update the stored template when ready. Applying a motion replaces the clip's effects and keyframes. Press Ctrl+A to select all, Ctrl+G to group and Ctrl+Shift+G to ungroup. Ctrl+D and Delete act on keys in the keyframe and curve views and on layers in the track view. Undo with Ctrl+Z and redo with Ctrl+Y or Ctrl+Shift+Z.
+
+New editing features use local project format 3. Projects using only the earlier features retain format 1 or 2. The timeline currently edits visual tracks. Sounds still use the existing settings and real area entry events.
+
 #### Switching areas
 
 | Mode | What happens on arrival |

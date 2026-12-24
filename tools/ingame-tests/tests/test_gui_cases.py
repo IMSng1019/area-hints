@@ -30,7 +30,10 @@ class GuiContractTest(unittest.TestCase):
             self.assertTrue(scenario.visual)
             self.assertEqual(scenario.player_states, ("title.rule-preview", "title.rule-gate", "title.rule-bridge",
                                                       "title.rule-union"))
+            workspace = by_id(loader, mc)["gui.title-workspace"]
+            self.assertEqual(workspace.player_states, ("title.canvas", "title.curve", "title.transformed"))
         self.assertNotIn("gui.title-editor-rules", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-workspace", by_id("forge", "1.7.10"))
 
     def test_title_rule_images_detect_missing_wrong_or_overlapping_layers(self):
         import base64

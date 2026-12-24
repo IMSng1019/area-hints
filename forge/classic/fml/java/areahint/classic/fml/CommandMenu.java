@@ -57,12 +57,12 @@ public final class CommandMenu extends NativeMenuScreen implements ClassicMenuFl
     }
     @Override public boolean mouseClicked(double x,double y,int btn) {
         if (ui.page!=null && ui.page.key!=null) { ui.page.key.accept(-100+btn); return true; }
-        if (layout.click((int)x,(int)y,btn)) return true;
+        if (layout.click((int)x,(int)y,btn,hasControlDown() || hasShiftDown())) return true;
         return super.mouseClicked(x,y,btn);
     }
     @Override public boolean mouseDragged(double x,double y,int btn,double dx,double dy) {
         if (layout.titleEditor()==null) return super.mouseDragged(x,y,btn,dx,dy);
-        layout.titleEditor().drag((int)x);
+        layout.titleEditor().drag((int)x,(int)y);
         return true;
     }
     @Override public boolean mouseReleased(double x,double y,int btn) {
@@ -78,7 +78,8 @@ public final class CommandMenu extends NativeMenuScreen implements ClassicMenuFl
             if (layout.titleEditor()==null || !layout.titleEditor().key(256,System.nanoTime()/1_000_000L)) ui.back();
             return true;
         }
-        if (layout.titleEditor()!=null) return layout.titleEditor().key(key,System.nanoTime()/1_000_000L);
+        if (layout.titleEditor()!=null)
+            return layout.titleEditor().key(key,System.nanoTime()/1_000_000L,hasControlDown(),hasShiftDown());
         if (ui.page!=null && ui.page.key!=null) { ui.page.key.accept(key); return true; }
         if (layout.multiline()) return layout.editor.key(key,hasControlDown(),hasShiftDown(),
                 minecraft.keyboardListener::getClipboardString,minecraft.keyboardListener::setClipboardString);

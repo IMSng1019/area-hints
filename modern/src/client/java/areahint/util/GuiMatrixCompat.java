@@ -28,6 +28,11 @@ public final class GuiMatrixCompat {
         */
     }
 
+    // 与旧版共用角度和顺时针方向，二维栈只接收弧度。
+    public static void rotate(GuiGraphicsExtractor context, float degrees) {
+        context.pose().rotate((float) Math.toRadians(degrees));
+    }
+
     // 二维缩放与旧栈 Z 倍率为一的变换等价，不改变标题和副字幕的尺寸计算。
     public static void scale(GuiGraphicsExtractor context, float x, float y) {
         context.pose().scale(x, y);

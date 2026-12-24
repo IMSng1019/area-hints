@@ -68,6 +68,10 @@ def apply(root: Path, version: str):
     for path in java.rglob("*.java"):
         source = path.read_text(encoding="utf-8")
         updated = adapt_widgets(adapt_drawing(source), numbers)
+        if path.name == "GuiMatrixCompat.java" and numbers < (1, 19, 3):
+            # 1.19.3 起 MatrixStack 才使用 JOML 和 RotationAxis。
+            updated = updated.replace("net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotationDegrees(",
+                                      "net.minecraft.util.math.Vec3f.POSITIVE_Z.getDegreesQuaternion(")
         if path.name == "TitleFontTexture.java":
             updated = updated.replace("LegacyGui.texture(", "LegacyGui.tintedTexture(")
             if numbers == (1, 16, 5):

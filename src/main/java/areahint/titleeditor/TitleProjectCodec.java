@@ -1,10 +1,17 @@
 package areahint.titleeditor;
 
 import areahint.titleeditor.TitleProject.*;
+import areahint.titleeditor.TitleAnimation.*;
+import areahint.titleeditor.TitleTimeline.*;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import java.util.ArrayList;
+import java.util.List;
+
+import static areahint.titleeditor.TitleTimeline.MAX_END_MS;
+import static areahint.titleeditor.TitleTimeline.MAX_MS;
 
 /** 显式读写工程字段，旧版 Gson 也能解析。不把试播状态或任何世界数据放入配置。 */
 final class TitleProjectCodec {
@@ -26,7 +33,9 @@ final class TitleProjectCodec {
             out.add("timing", timing(p.timing()));
             return out;
         }
-        out.addProperty("version", 2);
+        // 仅使用等级规则、绑定或基础图层时保留第二版格式。
+        boolean timeline = p.usesTimeline();
+        out.addProperty("version", timeline ? 3 : 2);
         out.addProperty("legacyLayout", p.legacyLayout);
         out.addProperty("mode", p.mode.name());
         out.addProperty("overlapMs", p.overlapMs);
@@ -37,25 +46,24 @@ final class TitleProjectCodec {
         for (Style style : p.styles) {
             JsonObject item = new JsonObject();
             item.add("timing", timing(style.timing));
-            JsonArray layers = new JsonArray();
-            for (Layer layer : style.layers) {
-                JsonObject row = new JsonObject();
-                row.addProperty("source", layer.source.name());
-                row.addProperty("n", layer.n);
-                row.addProperty("x", layer.x);
-                row.addProperty("y", layer.y);
-                row.addProperty("real", layer.real);
-                row.addProperty("decoration", layer.decoration);
-                row.addProperty("scale", layer.scale);
-                if (layer.color != null) row.addProperty("color", layer.color);
-                row.addProperty("text", layer.text);
-                row.addProperty("motion", layer.motion.name());
-                layers.add(row);
+            if (timeline) {
+                item.addProperty("startMs", style.startMs);
+                JsonArray markers = new JsonArray();
+                for (Long marker : style.markers) markers.add(new JsonPrimitive(marker));
+                item.add("markers", markers);
             }
-            item.add("layers", layers);
+            item.add("layers", layers(style.layers, timeline));
             styles.add(item);
         }
         out.add("styles", styles);
+        if (timeline) {
+            JsonArray components = new JsonArray();
+            for (List<Layer> component : p.components) components.add(layers(component, true));
+            out.add("components", components);
+            JsonArray animations = new JsonArray();
+            for (TitleAnimation animation : p.animations) animations.add(animation(animation));
+            out.add("animations", animations);
+        }
         JsonArray rules = new JsonArray();
         for (Rule rule : p.rules) {
             JsonObject row = new JsonObject();
@@ -70,11 +78,84 @@ final class TitleProjectCodec {
         return out;
     }
 
+    private static JsonArray layers(List<Layer> items, boolean timeline) {
+        JsonArray layers = new JsonArray();
+        for (Layer layer : items) {
+            JsonObject row = new JsonObject();
+            row.addProperty("source", layer.source.name());
+            row.addProperty("n", layer.n);
+            row.addProperty("x", layer.x);
+            row.addProperty("y", layer.y);
+            row.addProperty("real", layer.real);
+            row.addProperty("decoration", layer.decoration);
+            row.addProperty("scale", layer.scale);
+            if (layer.color != null) row.addProperty("color", layer.color);
+            row.addProperty("text", layer.text);
+            row.addProperty("motion", layer.motion.name());
+            if (timeline) {
+                row.addProperty("group", layer.group);
+                row.addProperty("locked", layer.locked);
+                row.addProperty("hidden", layer.hidden);
+                row.addProperty("solo", layer.solo);
+                row.addProperty("floating", layer.floating);
+                row.addProperty("rotation", layer.rotation);
+                row.addProperty("stretch", layer.stretch);
+                row.addProperty("opacity", layer.opacity);
+                JsonArray clips = new JsonArray();
+                for (Clip clip : layer.clips) {
+                    JsonObject item = new JsonObject();
+                    item.addProperty("anchor", clip.anchor.name());
+                    item.addProperty("offsetMs", clip.offsetMs);
+                    item.addProperty("ratio", clip.ratio);
+                    if (clip.timing != null) item.add("timing", timing(clip.timing));
+                    item.addProperty("durationMs", clip.durationMs);
+                    item.addProperty("headMs", clip.headMs);
+                    item.addProperty("tailMs", clip.tailMs);
+                    item.add("animation", animation(clip.animation));
+                    clips.add(item);
+                }
+                row.add("clips", clips);
+            }
+            layers.add(row);
+        }
+        return layers;
+    }
+
+    private static JsonObject animation(TitleAnimation animation) {
+        JsonObject data = new JsonObject();
+        for (Property property : Property.values()) {
+            JsonArray keys = new JsonArray();
+            for (Key key : animation.channel(property)) {
+                JsonObject item = new JsonObject();
+                item.addProperty("ms", key.ms);
+                item.addProperty("value", key.value);
+                item.addProperty("curve", key.curve.name());
+                item.addProperty("x1", key.x1);
+                item.addProperty("y1", key.y1);
+                item.addProperty("x2", key.x2);
+                item.addProperty("y2", key.y2);
+                keys.add(item);
+            }
+            if (keys.size() != 0) data.add(property.name(), keys);
+        }
+        JsonArray effects = new JsonArray();
+        for (Effect effect : animation.effects) {
+            JsonObject item = new JsonObject();
+            item.addProperty("kind", effect.kind.name());
+            item.addProperty("amount", effect.amount);
+            item.addProperty("enabled", effect.enabled);
+            effects.add(item);
+        }
+        data.add("effects", effects);
+        return data;
+    }
+
     static TitleProject read(JsonElement raw) {
         if (raw == null || !raw.isJsonObject()) return null;
         JsonObject data = raw.getAsJsonObject();
         try {
-            if (integer(data, "version", 1, 2) == 1) return new TitleProject(readTiming(data));
+            int version = integer(data, "version", 1, 3);
+            if (version == 1) return new TitleProject(readTiming(data));
             TitleProject p = new TitleProject(TitleTiming.DEFAULT);
             p.legacyLayout = flag(data, "legacyLayout");
             p.mode = Mode.valueOf(string(data, "mode"));
@@ -87,13 +168,34 @@ final class TitleProjectCodec {
                 JsonObject item = value.getAsJsonObject();
                 Style style = new Style();
                 style.timing = readTiming(item);
+                if (version == 3) {
+                    style.startMs = integer(item, "startMs", 0, MAX_MS);
+                    for (JsonElement marker : array(item, "markers", TitleTimeline.MAX_MARKERS)) {
+                        if (!marker.isJsonPrimitive() || !marker.getAsJsonPrimitive().isNumber()) return null;
+                        long ms = Long.parseLong(marker.getAsString());
+                        if (ms < 0 || ms > MAX_END_MS || style.markers.contains(ms)) return null;
+                        style.markers.add(ms);
+                    }
+                }
                 style.layers.clear();
                 for (JsonElement row : array(item, "layers", TitleProject.MAX_LAYERS)) {
-                    style.layers.add(readLayer(row.getAsJsonObject()));
+                    style.layers.add(readLayer(row.getAsJsonObject(), version == 3));
                 }
                 p.styles.add(style);
             }
             if (p.styles.isEmpty()) return null;
+            if (version == 3) {
+                for (JsonElement item : array(data, "components", TitleProject.MAX_LIBRARY)) {
+                    JsonArray rows = item.getAsJsonArray();
+                    if (rows.size() == 0 || rows.size() > TitleProject.MAX_LAYERS) return null;
+                    List<Layer> layers = new ArrayList<>();
+                    for (JsonElement row : rows) layers.add(readLayer(row.getAsJsonObject(), true));
+                    p.components.add(layers);
+                }
+                for (JsonElement item : array(data, "animations", TitleProject.MAX_LIBRARY)) {
+                    p.animations.add(readAnimation(item.getAsJsonObject()));
+                }
+            }
             for (JsonElement value : array(data, "rules", TitleProject.MAX_RULES)) {
                 JsonObject row = value.getAsJsonObject();
                 Rule rule = new Rule();
@@ -111,7 +213,7 @@ final class TitleProjectCodec {
         }
     }
 
-    private static Layer readLayer(JsonObject row) {
+    private static Layer readLayer(JsonObject row, boolean timeline) {
         Layer layer = new Layer(Source.valueOf(string(row, "source")));
         layer.n = integer(row, "n", 1, Integer.MAX_VALUE);
         layer.x = integer(row, "x", -4096, 4096);
@@ -127,7 +229,80 @@ final class TitleProjectCodec {
         layer.text = string(row, "text");
         if (layer.text.codePointCount(0, layer.text.length()) > 128) throw new IllegalArgumentException("text");
         layer.motion = Motion.valueOf(string(row, "motion"));
+        if (timeline) {
+            layer.group = integer(row, "group", 0, Integer.MAX_VALUE);
+            layer.locked = flag(row, "locked");
+            layer.hidden = flag(row, "hidden");
+            layer.solo = flag(row, "solo");
+            layer.floating = flag(row, "floating");
+            layer.rotation = decimal(row, "rotation", -36000, 36000);
+            layer.stretch = decimal(row, "stretch", .1f, 10);
+            layer.opacity = decimal(row, "opacity", 0, 1);
+            layer.clips.clear();
+            for (JsonElement item : array(row, "clips", TitleTimeline.MAX_CLIPS)) {
+                layer.clips.add(readClip(item.getAsJsonObject()));
+            }
+        }
         return layer;
+    }
+
+    private static Clip readClip(JsonObject item) {
+        Clip clip = new Clip();
+        clip.anchor = Anchor.valueOf(string(item, "anchor"));
+        clip.offsetMs = integer(item, "offsetMs", -MAX_END_MS, MAX_END_MS);
+        clip.ratio = number(item, "ratio").getAsDouble();
+        if (!(clip.ratio >= 0 && clip.ratio <= 1)) throw new IllegalArgumentException("ratio");
+        if (item.has("timing")) clip.timing = readTiming(item);
+        clip.durationMs = integer(item, "durationMs", 0, MAX_MS);
+        clip.headMs = number(item, "headMs").getAsDouble();
+        clip.tailMs = number(item, "tailMs").getAsDouble();
+        // 裁切与变速必须有明确的源时长，且不能越过源素材的头尾。
+        if (!(clip.headMs >= 0 && clip.tailMs >= 0 && clip.durationMs + clip.headMs + clip.tailMs <= MAX_MS + 1e-6)) {
+            throw new IllegalArgumentException("trim");
+        }
+        if (clip.durationMs == 0) {
+            if (clip.headMs != 0 || clip.tailMs != 0) throw new IllegalArgumentException("durationMs");
+        } else if (clip.timing == null || clip.timing.totalMs() == 0) {
+            throw new IllegalArgumentException("timing");
+        }
+        if (!item.has("animation")) throw new IllegalArgumentException("animation");
+        clip.animation = readAnimation(item.get("animation").getAsJsonObject());
+        return clip;
+    }
+
+    private static TitleAnimation readAnimation(JsonObject data) {
+        TitleAnimation animation = new TitleAnimation();
+        for (Property property : Property.values()) {
+            if (!data.has(property.name())) continue;
+            long last = -1;
+            for (JsonElement item : array(data, property.name(), TitleAnimation.MAX_KEYS)) {
+                JsonObject row = item.getAsJsonObject();
+                long ms = integer(row, "ms", 0, MAX_MS);
+                if (ms <= last) throw new IllegalArgumentException("ms");
+                last = ms;
+                Key key = new Key(ms, decimal(row, "value", property.min, property.max));
+                key.curve = Curve.valueOf(string(row, "curve"));
+                key.x1 = decimal(row, "x1", 0, 1);
+                key.y1 = decimal(row, "y1", -2, 3);
+                key.x2 = decimal(row, "x2", 0, 1);
+                key.y2 = decimal(row, "y2", -2, 3);
+                animation.keys(property).add(key);
+            }
+        }
+        for (JsonElement item : array(data, "effects", TitleAnimation.MAX_EFFECTS)) {
+            JsonObject row = item.getAsJsonObject();
+            Effect effect = new Effect(Kind.valueOf(string(row, "kind")));
+            effect.enabled = flag(row, "enabled");
+            effect.amount = decimal(row, "amount", -10, 10);
+            animation.effects.add(effect);
+        }
+        return animation;
+    }
+
+    private static float decimal(JsonObject data, String key, float min, float max) {
+        float value = number(data, key).getAsFloat();
+        if (!(value >= min && value <= max)) throw new IllegalArgumentException(key);
+        return value;
     }
 
     private static TitleTiming readTiming(JsonObject data) {

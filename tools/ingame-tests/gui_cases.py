@@ -977,6 +977,103 @@ def title_editor_rules(ctx):
                 _set_option(game, command, key, old)
 
 
+def title_workspace(ctx):
+    import time
+    from hud_cases import TITLE, _capture
+
+    with session(ctx) as ui:
+        game = ui.game
+        assert not game.config().get("titleProject"), "创作测试需使用无工程的隔离实例"
+
+        def click(*names):
+            for name in names:
+                ui.click(_title_control(ui, name))
+
+        def enter(name, text):
+            click(name)
+            ui.call("text", text=text)
+            ui.call("enter")
+
+        def apply():
+            click("apply")
+            ui.screen("AreasHintConfigScreen")
+            ui.leave()
+
+        try:
+            game.place(288.5, 16.5)
+            game.call("look", yaw=0.0, pitch=85.0)
+            game.add(rectangle("QaStudio", 292, 12, 8, surfacename=TITLE, color="#55FFFF"))
+            game.place(295.5, 16.5)
+            game.wait(lambda: game.state().get("area") == "QaStudio", "命中创作测试域名")
+            _open_title_editor(ui)
+            click("tab_rules", "add_rule", "tab_create")
+            enter("style_hold", "100")
+            view = ui.snapshot()
+            ui.validate(view)
+            assert view["holdMs"] == 5000
+            canvas = _title_control(ui, "canvas")
+            w, h = canvas["width"], canvas["height"]
+            # 从默认主标题的中心拖到画面偏左、偏下的位置，按实际缩放反算逻辑像素。
+            sx, sy = canvas["x"] + w / 2, canvas["y"] + h * (.25 + 6 / view["height"])
+            # 让下边缘远离中线的三像素吸附区，这一步只验证缩放与拖移映射。
+            dx, dy = -round(w / 8), round(h / 10)
+            assert ui.call("drag-title-head", start=sx, y=sy, end=sx + dx, endY=sy + dy)
+            click("undo", "redo")
+            lane = _title_control(ui, "lane_0")
+            assert ui.call("drag-title-head", start=lane["clickX"], end=lane["clickX"] + 18, y=lane["clickY"])
+            click("undo")
+            ctx.record_player_state("title.canvas", ui.capture("canvas", ui.snapshot()))
+            click("key_x")
+            enter("key_value", "-8")
+            click("key_curve", "key_curve", "key_curve")
+            enter("seek", "40")
+            click("key_add")
+            enter("key_value", "8")
+            click("view_curve")
+            _title_control(ui, "handle_0")
+            ui.validate(ui.snapshot())
+            ctx.record_player_state("title.curve", ui.capture("curve", ui.snapshot()))
+            assert not game.config().get("titleProject")
+            apply()
+            project = game.config()["titleProject"]
+            assert project["version"] == 3
+            layer = project["styles"][1]["layers"][0]
+            clip = layer["clips"][0]
+            assert abs(layer["x"] - dx * view["width"] / w) <= 1, (layer["x"], dx, view["width"], w)
+            assert abs(layer["y"] - dy * view["height"] / h) <= 1, (layer["y"], dy, view["height"], h)
+            assert clip["offsetMs"] == 0, clip
+            keys = clip["animation"]["X"]
+            assert [(key["ms"], key["value"]) for key in keys] == [(500, -8), (2000, 8)], keys
+            assert keys[0]["curve"] == "BEZIER"
+            ui.evidence["checks"].append("实际画布拖移、撤销重做、片段拖动撤销、两点贝塞尔及 S3 工程保存")
+            game.place(288.5, 16.5)
+            game.wait(lambda: game.state().get("area") is None, "离开测试域名")
+            game.place(295.5, 16.5)
+            game.wait(lambda: game.state().get("area") == "QaStudio", "重新进入测试域名")
+            game.call("hud", action="clear-chat")
+            start = time.monotonic()
+            game.wait(lambda: time.monotonic() - start >= 2.2, "等待末关键帧生效")
+            frames = [_capture(ctx, "studio-moved"), _capture(ctx, "studio-hold")]
+            game.wait(lambda: time.monotonic() - start >= 6, "等待 116 刻结束")
+            frames.extend([_capture(ctx, "studio-last"), _capture(ctx, "studio-ended")])
+            measured = ctx.call("hud", action="measure", frames=frames)
+            ui.evidence["studio"] = measured
+            assert len(measured["title"]) == 1, measured
+            l, top, r, bottom = measured["title"][0]["bounds"]
+            scale = view["guiScale"]
+            assert abs((l+r) / (2*scale) - (view["width"] // 2 + layer["x"] + 8)) <= 2, measured
+            assert abs(top / scale - (view["height"] // 4 + layer["y"])) <= 3, measured
+            ctx.record_player_state("title.transformed", frames[0] + ".png")
+            ui.evidence["checks"].append("真实 HUD 字形位置包含画布位移和末关键帧偏移")
+        finally:
+            ui.leave()
+            if game.config().get("titleProject"):
+                _open_title_editor(ui)
+                click("tab_rules", "delete_rule", "tab_layers", "style+", "delete_style", "tab_quick", "reset")
+                apply()
+                assert not game.config().get("titleProject")
+
+
 def panel_navigation(ctx):
     with session(ctx) as ui:
         view = ui.menu() if ui.classic else ui.panel()
@@ -1032,4 +1129,7 @@ def scenarios(target):
                               title_editor_rules, visual=True,
                               player_states=("title.rule-preview", "title.rule-gate", "title.rule-bridge",
                                              "title.rule-union")))
+        cases.append(Scenario("gui.title-workspace", "创作画布拖移、编排、关键帧曲线及 HUD 位移",
+                              title_workspace, visual=True,
+                              player_states=("title.canvas", "title.curve", "title.transformed")))
     return cases

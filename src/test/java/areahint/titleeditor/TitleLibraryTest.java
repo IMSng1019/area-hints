@@ -8,6 +8,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -221,10 +223,10 @@ class TitleLibraryTest implements TitleEditorPanel.Canvas {
         assertNull(active.getTitleProject());
     }
 
-    private Path image() {
-        Path png = Path.of("src/main/resources/assets/areas-hint/icon.png");
-        if (!Files.isRegularFile(png)) png = Path.of("../../src/main/resources/assets/areas-hint/icon.png");
-        assertTrue(Files.isRegularFile(png));
+    private Path image() throws IOException {
+        // 各加载器的测试工作目录不同，在临时目录中生成同名源图，保持它与素材库分离。
+        Path png = dir.resolve("icon.png");
+        assertTrue(ImageIO.write(new BufferedImage(2, 3, BufferedImage.TYPE_INT_ARGB), "png", png.toFile()));
         return png;
     }
 

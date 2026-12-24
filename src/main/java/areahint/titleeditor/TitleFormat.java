@@ -8,7 +8,7 @@ import java.util.List;
 /** 文字图层的静态排版约束。尺寸以游戏 GUI 像素为单位，字距与行距随字号缩放。 */
 public final class TitleFormat {
     public enum Align { LEFT, CENTER, RIGHT }
-    public enum Fit { AUTO, SHRINK, WRAP, MANUAL }
+    public enum Fit { AUTO, SHRINK, WRAP, MANUAL, MATCH_WIDTH }
     public enum Anchor { FLOW, SCREEN, GROUP, LAYER }
 
     public String font = "", ink = "#101820", gradient = "";

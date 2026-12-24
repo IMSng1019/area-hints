@@ -38,9 +38,9 @@ public final class TitleMedia {
     private final Map<String, TitleSamplesPcm.Waveform> waves = new LinkedHashMap<>(32, .75f, true);
     private int bytes;
     private final Map<String, BufferedImage> images = new LinkedHashMap<>(32, .75f, true);
-    private final Map<TitleArtwork, BufferedImage[]> composites = new LinkedHashMap<>(16, .75f, true);
+    private final Map<TitleArtwork, FrameSlot[]> slots = new java.util.WeakHashMap<>();
+    private final Map<FrameSlot, BufferedImage> composites = new LinkedHashMap<>(16, .75f, true);
     private long imagePixels, framePixels;
-    private final Map<TitleArtwork, Boolean[]> unavailable = new java.util.WeakHashMap<>();
 
     public TitleMedia(Path configDir, Function<String, byte[]> gameOgg) {
         config = configDir;
@@ -175,34 +175,49 @@ public final class TitleMedia {
 
     private boolean missingImage(String id) { return !id.isEmpty() && image(id) == null; }
 
+    // 缓存键不反向持有原稿和历史。只有常驻层的帧共享合成结果，有单帧图层时再独立缓存。
+    private static final class FrameSlot {
+        Boolean missing;
+    }
+
+    private static FrameSlot[] slots(TitleArtwork art) {
+        FrameSlot[] result = new FrameSlot[art.frames];
+        Arrays.fill(result, new FrameSlot());
+        for (TitleArtwork.Plane plane : art.layers) {
+            if (!plane.hidden && plane.frame >= 0) result[plane.frame] = new FrameSlot();
+        }
+        return result;
+    }
+
     boolean missing(TitleArtwork art, int index) {
-        Boolean[] missing = unavailable.computeIfAbsent(art, a -> new Boolean[a.frames]);
-        if (missing[index] == null) {
-            missing[index] = false;
+        FrameSlot slot = slots.computeIfAbsent(art, TitleMedia::slots)[index];
+        if (slot.missing == null) {
+            slot.missing = false;
             for (TitleArtwork.Plane p : art.layers) {
                 if (p.hidden || p.frame >= 0 && p.frame != index) continue;
                 if (missingImage(p.source) || missingImage(p.ink) || missingImage(p.mask)) {
-                    missing[index] = true;
+                    slot.missing = true;
                     break;
                 }
             }
         }
-        return missing[index];
+        return slot.missing;
     }
 
     BufferedImage frame(TitleArtwork art, int index) {
-        BufferedImage[] frames = composites.computeIfAbsent(art, a -> new BufferedImage[a.frames]);
-        if (frames[index] == null) {
-            BufferedImage image = TitlePaintPanel.composite(art, this, index);
-            frames[index] = image;
-            framePixels += pixels(image);
-            Iterator<BufferedImage[]> iter = composites.values().iterator();
-            while (composites.size() > 256 || framePixels > CACHE_LIMIT / 4) {
-                for (BufferedImage old : iter.next()) framePixels -= pixels(old);
-                iter.remove();
-            }
+        FrameSlot slot = slots.computeIfAbsent(art, TitleMedia::slots)[index];
+        BufferedImage image = composites.get(slot);
+        if (image != null) return image;
+        image = TitlePaintPanel.composite(art, this, index);
+        composites.put(slot, image);
+        framePixels += pixels(image);
+        // 只淘汰最久未用的帧，保持原有 64 MiB 像素上限和最多 256 份满帧原稿的条目预算。
+        Iterator<BufferedImage> iter = composites.values().iterator();
+        while (composites.size() > 256 * TitleArtwork.MAX_FRAMES || framePixels > CACHE_LIMIT / 4) {
+            framePixels -= pixels(iter.next());
+            iter.remove();
         }
-        return frames[index];
+        return image;
     }
 
     public String add(Path file) throws IOException {
@@ -355,7 +370,7 @@ public final class TitleMedia {
 
     public void clear() {
         images.clear();
-        unavailable.clear();
+        slots.clear();
         composites.clear();
         imagePixels = framePixels = 0;
         loaded.clear();

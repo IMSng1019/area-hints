@@ -26,6 +26,7 @@ class TitleArtworkLayoutTest implements TitleLayout.Painter {
     private final Layer main = style.layers.get(0);
     private final List<TitleLayout.Bounds> boxes = new ArrayList<>();
     private final List<Draw> calls = new ArrayList<>();
+    private final java.util.Map<TitleFont.Page, Integer> submissions = new java.util.IdentityHashMap<>();
     private final TitleMedia media;
     private final TitleSprites sprites;
     private record Draw(int argb, int width, float x, float y, float scale, float alpha) {}
@@ -42,6 +43,8 @@ class TitleArtworkLayoutTest implements TitleLayout.Painter {
     @Override public TitleMedia media() { return media; }
     @Override public TitleSprites sprites() { return sprites; }
     @Override public void sprite(TitleFont.Glyph glyph, float x, float y, float scale, float alpha, boolean shadow) {
+        assertEquals(submissions.computeIfAbsent(glyph.page, page -> page.revision()), glyph.page.revision(),
+                "同一次绘制不能边提交边改图集");
         int argb = glyph.page.pixels()[glyph.v * TitleFont.SIDE + glyph.u];
         calls.add(new Draw(argb, glyph.width, x, y, scale, alpha));
     }
@@ -54,6 +57,7 @@ class TitleArtworkLayoutTest implements TitleLayout.Painter {
 
     private List<Draw> render(List<TitleSequence.Frame> frames) {
         calls.clear();
+        submissions.clear();
         boxes.clear();
         TitleLayout.draw(frames, 640, 360, 1, 1, 9, this, boxes::add);
         return List.copyOf(calls);
@@ -152,6 +156,54 @@ class TitleArtworkLayoutTest implements TitleLayout.Painter {
         assertEquals(0xffffce57, render(TitleSequence.preview(style, name("H"), 600)).get(0).argb);
         assertEquals(0, render(TitleSequence.preview(style, name("H"), 700)).get(0).width);
         assertEquals(0xffffce57, render(TitleSequence.preview(style, name("H"), 800)).get(0).argb);
+    }
+
+    @Test void screenFittedArtworkUsesItsFinalWidthForLeftAndRightAnchors() throws IOException {
+        main.source = Source.IMAGE;
+        main.art = art();
+        main.format.fit = TitleFormat.Fit.MATCH_WIDTH;
+        main.format.anchor = TitleFormat.Anchor.SCREEN;
+        main.format.padding = 12;
+        for (int x : new int[]{0, 100}) {
+            main.format.pivotX = x;
+            render(TitleSequence.preview(style, name("H"), 500));
+            assertEquals(12, boxes.get(0).left);
+            assertEquals(628, boxes.get(0).right);
+        }
+    }
+
+    @Test void twoCrossfadingTitlesFinishTheirAtlasBeforeDrawing() throws IOException {
+        main.art = art();
+        main.textureSpeed = 10;
+        project.mode = TitleProject.Mode.CROSSFADE;
+        TitleSequence hud = new TitleSequence();
+        hud.trigger(project, name("H"), TitleProject.Visit.FIRST, 0);
+        hud.trigger(project, name("HH"), TitleProject.Visit.FIRST, 700);
+        assertEquals(3, render(hud.frames(800)).size());
+    }
+
+    @Test void fittedArtworkTracksAFollowingLayerAndClipsAroundItsCentre() throws IOException {
+        Layer rule = new Layer(Source.IMAGE);
+        rule.art = art();
+        rule.art.width = 8;
+        rule.format.anchor = TitleFormat.Anchor.LAYER;
+        rule.format.relative = main;
+        rule.format.padding = 20;
+        rule.format.minWidth = 64;
+        rule.format.maxWidth = 100;
+        style.layers.add(0, rule);
+        rule.format.fit = TitleFormat.Fit.valueOf("MATCH_WIDTH");
+        rule.clips.get(0).animation.put(TitleAnimation.Property.valueOf("APERTURE"), new TitleAnimation.Key(0, 50));
+        for (int n : new int[]{1, 6, 20}) {
+            Draw line = render(TitleSequence.preview(style, name("H".repeat(n)), 500)).get(0);
+            float width = Math.max(64, Math.min(100, n * 6 + 40));
+            assertEquals(width, boxes.get(0).right - boxes.get(0).left);
+            assertEquals(1, boxes.get(0).bottom - boxes.get(0).top);
+            assertEquals(320 - width / 4, line.x);
+            assertEquals(width / 2, line.width * line.scale / TitleFont.SCALE);
+        }
+        assertEquals(7, project.toJson().get("version").getAsInt());
+        assertTrue(project.sameAs(TitleProject.read(project.toJson())));
     }
 
     @Test void manyLargeImagesCannotEvictTheTitleOrEachOther() throws IOException {

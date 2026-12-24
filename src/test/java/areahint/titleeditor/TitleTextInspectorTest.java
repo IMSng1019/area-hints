@@ -195,6 +195,32 @@ class TitleTextInspectorTest implements TitleEditorPanel.Canvas {
         assertSame(layer(2), layer(3).format.relative);
     }
 
+    @Test void imageInspectorFitsToItsReferenceAndPreservesTheSettingOnApply() {
+        Layer image = layer(0);
+        image.source = TitleProject.Source.IMAGE;
+        image.art = new TitleArtwork(96, 3);
+        image.art.layers.add(new TitleArtwork.Plane());
+        click("create");
+        click("typography");
+        click("fit_auto");
+        click("shrink");
+        click("wrap");
+        click("manual");
+        enter("padding  6", "20");
+        assertEquals(TitleFormat.Fit.MATCH_WIDTH, image.format.fit);
+        click("relative");
+        click("relative · flow");
+        click("relative · screen");
+        assertSame(layer(1), image.format.relative);
+        assertEquals(TitleEditorPanel.Action.APPLY, click("apply"));
+        panel.mergeInto(config);
+        config.setTitleSize("large");
+        panel = open();
+        assertEquals(20, layer(0).format.padding);
+        assertEquals(TitleFormat.Fit.MATCH_WIDTH, layer(0).format.fit);
+        assertSame(layer(1), layer(0).format.relative);
+    }
+
     @Test void effectsUseRealKeyframesAndAllDrawersFitSmallWindows() {
         click("create");
         click("visual");
@@ -204,6 +230,9 @@ class TitleTextInspectorTest implements TitleEditorPanel.Canvas {
         click("◇ particles  0");
         enter("= 0", "8");
         assertEquals(8, panel.workspace.clip().animation.value(Property.PARTICLES, 500));
+        click("◇ aperture  100 %");
+        enter("= 100", "42");
+        assertEquals(42, panel.workspace.clip().animation.value(Property.valueOf("APERTURE"), 500));
         click("units");
         click("off");
         click("curve");

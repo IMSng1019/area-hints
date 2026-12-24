@@ -99,4 +99,60 @@ class TitleSpritesTest {
         assertNotNull(shared);
         assertSame(shared, sprites.image(gold, 1));
     }
+
+    @Test void parallelClipsShareMatchingGlyphsWithoutUsingAnotherPage() {
+        TitleFont face = new TitleFont(new Font(Font.DIALOG, Font.PLAIN, 1));
+        TitleSprites sprites = new TitleSprites(path -> null);
+        sprites.begin(6);
+        Glyph first = sprites.clip(gold, face, "H", 0, 0);
+        assertNotNull(first);
+        for (int i = 0; i < 9000; i++)
+            assertSame(first, sprites.clip(gold, face, "H", i * 2, i));
+        assertEquals(1, first.page.revision());
+        assertNotSame(first, sprites.clip(gold, face, "H", 1, 0));
+        assertNotSame(first, sprites.clip(gold, face, "I", 0, 0));
+    }
+
+    @Test void repeatedPartialRevealsShareTheirCrop() {
+        TitleSprites sprites = new TitleSprites(path -> null);
+        sprites.begin(8);
+        Glyph first = sprites.image(gold, .5f);
+        assertSame(first, sprites.image(gold, .5f));
+        assertNotSame(first, sprites.image(gold, 1));
+    }
+
+    @Test void cropOriginChangesBothThePixelsAndTheCacheKey() {
+        TitleSprites sprites = new TitleSprites(path -> null);
+        sprites.begin(2);
+        Glyph left = sprites.image(gold, 0, 1);
+        Glyph right = sprites.image(gold, 1, 1);
+        assertEquals(0x80ffce57, pixel(left, 0, 0));
+        assertEquals(0xff8b4819, pixel(right, 0, 0));
+        assertSame(left, sprites.image(gold, .5f));
+        assertNull(sprites.image(gold, -1, 1));
+        assertNull(sprites.image(gold, 1, 2));
+        sprites.begin(2);
+        assertEquals(0xff8b4819, pixel(sprites.image(gold, 1, 1), 0, 0));
+    }
+
+    @Test void sixLargeImagesLeaveTwoWholePagesForDistinctMasks() {
+        TitleFont face = new TitleFont(new Font(Font.DIALOG, Font.PLAIN, 1));
+        TitleSprites sprites = new TitleSprites(path -> null);
+        BufferedImage full = new BufferedImage(512, 512, BufferedImage.TYPE_INT_ARGB);
+        sprites.begin(6);
+        int count = 0;
+        Glyph next, first = sprites.clip(full, face, "H", 0, 0);
+        assertNotNull(first);
+        while ((next = sprites.clip(full, face, "H", ++count % 512, count / 512)) != null) {
+            assertTrue(next.page.slot >= TitleFont.SLOTS - 2 && next.page.slot < TitleFont.SLOTS);
+            assertTrue(count < 8192);
+        }
+        assertTrue(count > 400);
+        assertSame(first, sprites.clip(full, face, "H", 0, 0));
+        for (int i = 0; i < 6; i++) {
+            Glyph image = sprites.image(new BufferedImage(512, 512, BufferedImage.TYPE_INT_ARGB), 1);
+            assertNotNull(image);
+            assertEquals(512, image.width);
+        }
+    }
 }

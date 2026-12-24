@@ -16,7 +16,7 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 final class TitleKeyPanel {
     static final String[] CURVES = {"linear", "step", "ease", "bezier", "elastic"};
     private static final String[] PROPERTIES = {"X", "Y", "scale", "rotation", "opacity",
-            "spacing", "outline", "glow", "background", "reveal", "wave", "blur", "particles"};
+            "spacing", "outline", "glow", "background", "reveal", "wave", "blur", "particles", "aperture"};
     private final TitleWorkspace work;
     private final TitleTracksPanel tracks;
     private final TitleAudioPanel audio;
@@ -43,7 +43,7 @@ final class TitleKeyPanel {
     private String name(Property p) {
         String id = PROPERTIES[p.ordinal()];
         if (p == Property.X || p == Property.Y) return id;
-        return work.t(id) + (p == Property.BACKGROUND || p == Property.REVEAL ? " %" : "");
+        return work.t(id) + (p == Property.BACKGROUND || p == Property.REVEAL || p == Property.APERTURE ? " %" : "");
     }
 
     private static String number(float value) {
@@ -205,7 +205,7 @@ final class TitleKeyPanel {
         if (work.mouseX >= x + cell * 6 && work.mouseX < x + w && work.mouseY >= y && work.mouseY < y + 15) {
             String operator = property == Property.SCALE || property == Property.OPACITY ? " × " : " + ";
             if (property == Property.REVEAL || property == Property.WAVE || property == Property.BLUR
-                    || property == Property.PARTICLES) operator = " = ";
+                    || property == Property.PARTICLES || property == Property.APERTURE) operator = " = ";
             if (audio == null) work.hint(name(property) + operator + value + "  [" + number(property.min) + ", " + number(property.max) + "]");
             else work.hint(work.t("volume") + " × " + value + "%  [0, 100]");
         }

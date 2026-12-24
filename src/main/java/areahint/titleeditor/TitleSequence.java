@@ -45,7 +45,7 @@ public final class TitleSequence {
         final int index;
         final boolean legacyFont;
         final List<Row> rows = new ArrayList<>();
-        long start, fadeAt, fadeMs, duration;
+        long start, fadeAt, fadeMs, duration, visualEnd, textEnd;
 
         Entry(Style style, TitleContext context, int index, long start, boolean legacyFont) {
             this.style = style;
@@ -64,34 +64,56 @@ public final class TitleSequence {
                 boolean image = layer.source == Source.IMAGE;
                 List<TitleContext.Part> parts = image ? Collections.emptyList() : context.parts(layer);
                 boolean visible = layer.bind(style, parts, typography);
-                if (!(image ? layer.art != null : visible) || layer.clips.stream().noneMatch(c -> c.length(style) > 0)) continue;
-                rows.add(new Row(i, layer, parts));
+                if (image ? layer.art == null : !visible) continue;
+                for (TitleTimeline.Clip clip : layer.clips) {
+                    if (clip.length(style) <= 0) continue;
+                    rows.add(new Row(i, layer, parts));
+                    break;
+                }
             }
-            // 缺失参照时连同从属层一起收起，环形引用不会参与绘制或拖长队列。
-            boolean[] present = new boolean[style.layers.size()];
-            for (Row row : rows) present[row.index] = true;
-            rows.removeIf(row -> !available(row.layer, present));
+            // 每层只检查一次父链。0 表示缺失或正在检查，1 表示待查，2 表示整条链均可用。
+            byte[] status = new byte[style.layers.size()];
+            for (Row row : rows) status[row.index] = 1;
+            rows.removeIf(row -> !available(row.index, status));
             retime();
         }
 
-        private boolean available(Layer layer, boolean[] present) {
-            for (int i = 0; i < present.length; i++) {
-                Layer parent = TitleFormat.parent(style.layers, layer);
-                if (parent == null) return layer.format.anchor != TitleFormat.Anchor.LAYER;
-                int index = style.layers.indexOf(parent);
-                if (index < 0 || !present[index]) return false;
-                layer = parent;
-            }
-            return false;
+        private boolean available(int index, byte[] status) {
+            if (index < 0 || status[index] == 0) return false;
+            if (status[index] == 2) return true;
+            // 沿父引用递归最多经过 128 层。先暂标为不可用，遇到环时整条依赖链一起收起。
+            status[index] = 0;
+            Layer layer = style.layers.get(index);
+            Layer parent = TitleFormat.parent(style.layers, layer);
+            if (parent == null ? layer.format.anchor == TitleFormat.Anchor.LAYER
+                    : !available(style.layers.indexOf(parent), status)) return false;
+            status[index] = 2;
+            return true;
         }
 
         void retime() {
-            duration = Math.max(TitleAudio.end(style, false), rows.isEmpty() ? 0 : style.startMs + style.timing.totalMs());
+            visualEnd = textEnd = 0;
+            long subtitleEnd = 0;
             for (Row row : rows) {
+                Source source = row.layer.source;
                 for (TitleTimeline.Clip item : row.layer.clips) {
-                    if (item.length(style) > 0) duration = Math.max(duration, item.end(style));
+                    if (item.length(style) <= 0) continue;
+                    long end = item.end(style);
+                    visualEnd = Math.max(visualEnd, end);
+                    if (source == Source.SUBTITLE) subtitleEnd = Math.max(subtitleEnd, end);
+                    else if (source != Source.IMAGE && source != Source.TEXT) textEnd = Math.max(textEnd, end);
                 }
             }
+            // 纯副字幕样式也能延续换字，但副字幕比地名更长时不能让新地名跳过入场。
+            if (textEnd == 0) textEnd = subtitleEnd;
+            // 排队保留整段时长及可听尾声，换字和并行布局只沿用仍有效的画面。
+            duration = Math.max(TitleAudio.end(style, false), rows.isEmpty() ? 0 : style.startMs + style.timing.totalMs());
+            duration = Math.max(duration, visualEnd);
+        }
+
+        long reusableUntil() {
+            if (textEnd > 0) return textEnd;
+            return visualEnd > 0 ? visualEnd : duration;
         }
 
         // 刚打开工程就定位到自动换行产生的尾段时，须先让绘制端实测，不能按未分行的长度截断。
@@ -133,15 +155,19 @@ public final class TitleSequence {
         final int gap;
         final boolean columns;
 
-        private Frame(Entry clip, long now, int gap, boolean columns) {
+        private Frame(Entry clip, long now, int gap, boolean columns, boolean preview) {
             entry = clip;
             style = clip.style;
             legacyFont = clip.legacyFont;
-            rows = new ArrayList<>(clip.rows.size());
+            // 定位预览的播放项只使用一次，可就地采样。连续播放保留各帧互不影响的姿态快照。
+            rows = preview ? clip.rows : new ArrayList<>(clip.rows.size());
             elapsed = now - clip.start;
             phase = clip.style.timing.at(elapsed - clip.style.startMs);
             opacity = clip.fadeMs == 0 ? 1 : Math.max(0, 1 - (float) (now - clip.fadeAt) / clip.fadeMs);
-            for (Row row : clip.rows) rows.add(row.sample(clip.style, elapsed, opacity));
+            for (Row row : clip.rows) {
+                if (preview) row.resample(style, elapsed, opacity);
+                else rows.add(row.sample(style, elapsed, opacity));
+            }
             this.gap = gap;
             this.columns = columns;
         }
@@ -169,7 +195,7 @@ public final class TitleSequence {
     public static List<Frame> preview(Style style, TitleContext context, long elapsedMs, boolean legacyFont) {
         Entry clip = new Entry(style, context, 0, 0, legacyFont);
         if (elapsedMs < 0 || elapsedMs >= style.totalMs() && !clip.needsMeasurement(elapsedMs)) return Collections.emptyList();
-        return Collections.singletonList(new Frame(clip, elapsedMs, -1, false));
+        return Collections.singletonList(new Frame(clip, elapsedMs, -1, false, true));
     }
 
     public void trigger(TitleProject project, TitleContext context, Visit visit, long now) {
@@ -189,8 +215,8 @@ public final class TitleSequence {
                 case REPLACE: clear(); break;
                 case TEXT:
                     // 同一可复用样式延续背景、饰线与闪烁时钟，重新绑定全部内容；不兼容则从零入场。
-                    // 若旧段只剩新内容没有的副字幕尾声，则重新入场，不能继承已过期的位置。
-                    if (last.compatible(next) && now - last.start < next.duration) {
+                    // 仅剩音频、装饰或新域名缺失的副字幕时重新入场，防止整段新标题被跳过。
+                    if (now - last.start < Math.min(last.reusableUntil(), next.reusableUntil()) && last.compatible(next)) {
                         next.start = last.start;
                         // 复用同一播放实例，换字时不重启正在响的片段。
                         next.style.audio.clear();
@@ -242,7 +268,9 @@ public final class TitleSequence {
     // 独立采样声音，无需创建画面、测字或重新匹配规则。
     void audio(long now, AudioConsumer consumer) {
         advance(now);
-        for (Entry item : clips) {
+        // 新地点先分配音轨额度，避免交叠或并行时旧地点的尾声挤掉本次提示音。
+        for (int i = clips.size() - 1; i >= 0; i--) {
+            Entry item = clips.get(i);
             if (now < item.start || item.style.audio.isEmpty()) continue;
             float opacity = item.fadeMs == 0 ? 1 : Math.max(0, 1 - (float) (now - item.fadeAt) / item.fadeMs);
             consumer.sample(item.style, now - item.start, opacity);
@@ -253,7 +281,10 @@ public final class TitleSequence {
         advance(now);
         List<Frame> frames = new ArrayList<>(clips.size());
         for (Entry clip : clips) {
-            if (now >= clip.start) frames.add(new Frame(clip, now, gap, columns));
+            if (now < clip.start) continue;
+            // 音轨继续按原时钟播放，但画面结束后不再挤占其它域名的堆叠或分栏空间。
+            if (mode == Mode.PARALLEL && now - clip.start >= clip.visualEnd && !clip.needsMeasurement(now - clip.start)) continue;
+            frames.add(new Frame(clip, now, gap, columns, false));
         }
         return frames;
     }

@@ -91,7 +91,7 @@ public final class ClassicMenuLayout {
                 if (origin>left+12+paint.width(labels.get(index))) {
                     page.fontPreview.walk(sample,paint::width,(glyph,missing,x,rgb,n) -> {
                         if (glyph==null) paint.text(missing,Math.round(origin+x),y+6,0xffffffff);
-                        else ClassicFontTexture.draw(glyph,origin+x,y+6,1,0xffffffff);
+                        else ClassicFontTexture.draw(glyph,origin+x,y+6,1,0xffffffff,true,true);
                     });
                 }
             }

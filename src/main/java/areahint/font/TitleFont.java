@@ -49,6 +49,35 @@ public final class TitleFont {
         return font.getFontName();
     }
 
+    // 只丢弃公共字体已栅格化的页，仍可继续使用原有字体和编辑器草稿。
+    void releasePages() {
+        glyphs.clear();
+        atlas.page = null;
+    }
+
+    /** 同一批延迟提交的标题不能覆盖已测量或绘制的纹理；下一批允许继续轮换。 */
+    public static final class Batch implements AutoCloseable {
+        private static final ThreadLocal<Batch> ACTIVE = new ThreadLocal<>();
+        private final Batch outer = ACTIVE.get();
+        private int pinned = outer == null ? 0 : outer.pinned;
+
+        public Batch() { ACTIVE.set(this); }
+
+        private static Glyph pin(Glyph glyph) {
+            Batch active = ACTIVE.get();
+            if (active != null) active.pinned |= 1 << glyph.page.slot;
+            return glyph;
+        }
+
+        @Override public void close() {
+            if (outer == null) ACTIVE.remove();
+            else {
+                outer.pinned |= pinned;
+                ACTIVE.set(outer);
+            }
+        }
+    }
+
     public interface Visitor {
         // 缺字时 glyph 为空，由当前游戏字体绘制 text；rgb 为 -1 时使用域名自身的颜色。
         void draw(Glyph glyph, String text, float x, int rgb, int index);
@@ -115,7 +144,7 @@ public final class TitleFont {
 
     private Glyph glyph(int cp) {
         Glyph cached = glyphs.get(cp);
-        if (cached != null) return cached;
+        if (cached != null) return Batch.pin(cached);
         if (!font.canDisplay(cp)) return null;
         return rasterize(cp, font.createGlyphVector(METRICS, Character.toChars(cp)));
     }
@@ -126,7 +155,7 @@ public final class TitleFont {
         int cp = text.codePointAt(0);
         if (Character.charCount(cp) == text.length()) return glyph(cp);
         Glyph cached = glyphs.get(text);
-        if (cached != null) return cached;
+        if (cached != null) return Batch.pin(cached);
         if (font.canDisplayUpTo(text) != -1) return null;
         char[] chars = text.toCharArray();
         return rasterize(text, font.layoutGlyphVector(METRICS, chars, 0, chars.length, Font.LAYOUT_LEFT_TO_RIGHT));
@@ -137,10 +166,11 @@ public final class TitleFont {
         float advance = (float) vector.getLogicalBounds().getWidth() / SCALE;
         if (bounds.width > SIDE || bounds.height > SIDE || !Float.isFinite(advance)) return null;
         Page page = atlas.reserve(bounds);
+        if (page == null) return null;
         Glyph result = new Glyph(page, bounds, baseline, advance);
         page.add(vector, bounds);
         glyphs.put(key, result);
-        return result;
+        return Batch.pin(result);
     }
 
     // 多个字体合用图集，每个字体保留自己的索引，换页只淘汰被替换槽位中的字形。
@@ -153,7 +183,17 @@ public final class TitleFont {
 
         Page reserve(Rectangle bounds) {
             if (page == null || !page.fits(bounds)) {
-                page = new Page(first + (page == null ? 0 : (page.slot + 1) % PAGES));
+                int slot = page == null ? first : first + (page.slot + 1) % PAGES;
+                Batch batch = Batch.ACTIVE.get();
+                if (batch != null) {
+                    // 缓存命中也占用槽位。全部占用时让游戏字体接手，不能挤掉本帧前半段的字。
+                    int start = slot;
+                    while ((batch.pinned & (1 << slot)) != 0) {
+                        slot = first + (slot + 1) % PAGES;
+                        if (slot == start) return null;
+                    }
+                }
+                page = new Page(slot);
                 for (Map<Object, Glyph> map : members) map.values().removeIf(old -> old.page.slot == page.slot);
             }
             return page;

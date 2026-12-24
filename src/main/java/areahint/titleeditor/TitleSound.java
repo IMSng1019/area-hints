@@ -222,13 +222,12 @@ public final class TitleSound {
     }
 
     public void closePreview() {
-        stop();
-        previewSprites = null;
+        // 关闭草稿时释放缩略图、合成帧、波形与解码缓存，HUD 已提交的声音实例独立持有采样。
+        refreshPreview();
+        game.clear();
         panel = null;
         chooser = null;
-        assets = null;
         catalog.clear();
-        editor.fired.clear();
     }
 
     public void reload() {
@@ -248,11 +247,15 @@ public final class TitleSound {
 
     // 无法解码的事件只在越过片段起点时触发一次，停止回调只针对自己创建的实例。
     private static final class Native {
+        final String id;
         Runnable stop;
         boolean used;
+
+        Native(String id) { this.id = id; }
     }
 
     private final class Bus {
+        static final int MAX_VOICES = 64;
         final TitlePcm pcm = new TitlePcm(media);
         // 暂停后仍记住原生事件是否已响过，队列快照销毁时弱引用随之失效。
         final Map<Clip, Boolean> fired = new java.util.WeakHashMap<>();
@@ -273,10 +276,12 @@ public final class TitleSound {
         }
 
         void style(Style style, long ms, float gain, float speed) {
+            if (voices >= MAX_VOICES || gain <= 0 || outputLevel <= 0) return;
             boolean solo = TitleAudio.soloing(style);
             for (Track track : style.audio) {
-                if (track.muted || solo && !track.solo) continue;
+                if (track.muted || track.volume <= 0 || solo && !track.solo) continue;
                 for (Clip clip : track.clips) {
+                    if (voices >= MAX_VOICES) return;
                     // 提前一刻排入解码片段。混音线程按采样位置入声，不受绘制帧率影响。
                     if (!clip.muted && ms + 50 * speed >= clip.time.start(style) && ms < clip.time.end(style))
                         play(style, clip, ms, gain * track.volume, speed);
@@ -285,14 +290,14 @@ public final class TitleSound {
         }
 
         void play(Style style, Clip clip, long ms, float gain, float speed) {
-            if (voices >= 64 || gain <= 0 || outputLevel <= 0 || clip.volume <= 0) return;
+            if (voices >= MAX_VOICES || gain <= 0 || outputLevel <= 0 || clip.volume <= 0) return;
             voices++;
-            if (pcm.play(clip, style, clip, ms, gain * outputLevel, speed)
-                    || ms < clip.time.start(style) || !validEvent(clip.id)) return;
+            if (pcm.play(clip, style, clip, ms, gain * outputLevel, speed) || ms < clip.time.start(style)) return;
             Native sound = nativeSounds.get(clip);
             if (sound == null) {
-                if (fired.put(clip, Boolean.TRUE) != null) return;
-                sound = new Native();
+                // 同一个原生实例只在首次提交时核验事件名，避免每帧为所有声音重新匹配正则。
+                if (!validEvent(clip.id) || fired.put(clip, Boolean.TRUE) != null) return;
+                sound = new Native(clip.id);
                 nativeSounds.put(clip, sound);
                 if (ms - clip.time.start(style) <= 100 && clip.time.headMs == 0) {
                     float pitch = (float) Math.max(.5, Math.min(2, clip.pitch * clip.speed(style) * speed));
@@ -301,7 +306,7 @@ public final class TitleSound {
                     sound.stop = events.play(clip.id, level, pitch);
                 }
             }
-            sound.used = true;
+            sound.used = sound.id.equals(clip.id);
         }
 
         void end() {

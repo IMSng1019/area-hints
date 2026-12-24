@@ -45,8 +45,14 @@ public final class VulkanModCompat {
         }
 
         try {
-            initializerClass = Class.forName(INITIALIZER_CLASS);
-            rendererClass = Class.forName(RENDERER_CLASS);
+            // HUD 通过游戏接口提交，无需提前初始化显卡或依赖特定版本的区块绘制适配器。
+            ClassLoader loader = VulkanModCompat.class.getClassLoader();
+            initializerClass = Class.forName(INITIALIZER_CLASS, false, loader);
+            try {
+                rendererClass = Class.forName("net.vulkanmod.vulkan.Renderer", false, loader);
+            } catch (ClassNotFoundException olderLayout) {
+                rendererClass = Class.forName(RENDERER_CLASS, false, loader);
+            }
             usable = true;
             AreashintClient.LOGGER.info("已检测到 VulkanMod，Vulkan 渲染兼容层已启用。");
         } catch (Throwable t) {

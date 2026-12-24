@@ -25,6 +25,22 @@ final class TitleProjectCodec {
         return phases;
     }
 
+    // 仅使用新排版或动画通道的工程要求第七版，包含暂未实例化的动效和组件。
+    private static boolean needsVersion7(TitleProject p) {
+        for (TitleAnimation animation : p.animations) if (!animation.channel(Property.APERTURE).isEmpty()) return true;
+        for (Style style : p.styles) if (needsVersion7(style.layers)) return true;
+        for (List<Layer> component : p.components) if (needsVersion7(component)) return true;
+        return false;
+    }
+
+    private static boolean needsVersion7(List<Layer> layers) {
+        for (Layer layer : layers) {
+            if (layer.format.fit == TitleFormat.Fit.MATCH_WIDTH) return true;
+            for (Clip clip : layer.clips) if (!clip.animation.channel(Property.APERTURE).isEmpty()) return true;
+        }
+        return false;
+    }
+
     static JsonObject write(TitleProject p) {
         JsonObject out = new JsonObject();
         // 只改三段时长时继续写入 S1 格式。
@@ -39,11 +55,12 @@ final class TitleProjectCodec {
         p.eachLayer(layer -> {
             if (layer.art != null && !art.contains(layer.art)) art.add(layer.art);
         });
-        boolean audio = !art.isEmpty() || p.hasCustomSound();
+        boolean expanded = needsVersion7(p);
+        boolean audio = expanded || !art.isEmpty() || p.hasCustomSound();
         boolean typography = audio || p.usesTypography();
         boolean timeline = typography || p.usesTimeline();
-        out.addProperty("version", !art.isEmpty() ? 6 : audio ? 5 : typography ? 4 : timeline ? 3 : 2);
-        if (!art.isEmpty()) {
+        out.addProperty("version", expanded ? 7 : !art.isEmpty() ? 6 : audio ? 5 : typography ? 4 : timeline ? 3 : 2);
+        if (expanded || !art.isEmpty()) {
             JsonArray originals = new JsonArray();
             for (TitleArtwork artwork : art) originals.add(artwork.json());
             out.add("artworks", originals);
@@ -202,13 +219,13 @@ final class TitleProjectCodec {
         if (raw == null || !raw.isJsonObject()) return null;
         JsonObject data = raw.getAsJsonObject();
         try {
-            int version = integer(data, "version", 1, 6);
+            int version = integer(data, "version", 1, 7);
             if (version == 1) return new TitleProject(readTiming(data));
             List<TitleArtwork> art = new ArrayList<>();
             if (version >= 6) {
                 for (JsonElement item : array(data, "artworks", TitleDocument.MAX_IMAGES))
                     art.add(TitleArtwork.read(item.getAsJsonObject(), true));
-                if (art.isEmpty()) return null;
+                if (version == 6 && art.isEmpty()) return null;
             }
             TitleProject p = new TitleProject(TitleTiming.DEFAULT);
             if (version >= 5) p.legacySound = flag(data, "legacySound");
@@ -265,7 +282,7 @@ final class TitleProjectCodec {
                 p.eachLayer(layer -> art.remove(layer.art));
                 if (!art.isEmpty()) return null;
             }
-            return p;
+            return (version == 7) == needsVersion7(p) ? p : null;
         } catch (IllegalArgumentException | IllegalStateException invalid) {
             // ConfigData 仍持有未识别原文，禁止用半份工程覆盖。
             return null;
@@ -493,6 +510,8 @@ final class TitleProjectCodec {
             if (row.has("format")) readFormat(row.get("format").getAsJsonObject(), layers.get(i).format, layers);
         }
         for (Layer layer : layers) {
+            if (layer.format.fit == TitleFormat.Fit.MATCH_WIDTH && layer.source != Source.IMAGE)
+                throw new IllegalArgumentException("fit");
             if ((layer.format.anchor == TitleFormat.Anchor.LAYER || layer.format.anchor == TitleFormat.Anchor.GROUP)
                     && !TitleFormat.accepts(layers, layer, TitleFormat.parent(layers, layer)))
                 throw new IllegalArgumentException("relative");

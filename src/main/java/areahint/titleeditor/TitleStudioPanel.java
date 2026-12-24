@@ -377,7 +377,11 @@ final class TitleStudioPanel {
     private void binding(Layer target, Cell source, Cell valueRow) {
         int count = target.art == null ? SOURCES.length - 1 : SOURCES.length;
         source.named(t("binding")).choose("layer_source", t(SOURCES[target.source.ordinal()]).replace("%s", "N"),
-                delta -> target.source = Source.values()[wrap(target.source.ordinal() + delta, count)]);
+                delta -> {
+                    target.source = Source.values()[wrap(target.source.ordinal() + delta, count)];
+                    if (target.source != Source.IMAGE && target.format.fit == TitleFormat.Fit.MATCH_WIDTH)
+                        target.format.fit = TitleFormat.Fit.AUTO;
+                });
         if (target.source == Source.IMAGE) {
             valueRow.button("image_edit", t("paint") + " · " + dimensions(target), () -> {
                 // 图层页的选择可独立于画布改变，进入原稿前对齐主图层。

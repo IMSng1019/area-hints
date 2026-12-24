@@ -20,7 +20,7 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 /** 创作属性共用七行抽屉。单元动画跟随当前片段，字体、外观与相对定位跟随当前图层。 */
 final class TitleTextInspector {
     private static final String[] SUBPAGES = {"range", "pace", "transform", "curve"};
-    private static final String[] FIT = {"fit_auto", "shrink", "wrap", "manual"};
+    private static final String[] FIT = {"fit_auto", "shrink", "wrap", "manual", "match_width"};
     private static final String[] ALIGN = {"left", "center", "right"};
     private static final String[] ANCHORS = {"flow", "screen", "group", "layer"};
     private static final String[] ORDER = {"forward", "reverse", "outward", "inward", "random"};
@@ -41,7 +41,7 @@ final class TitleTextInspector {
         row = step;
         switch (page) {
             case TitleInspector.UNITS: units(work.clip()); break;
-            case TitleInspector.TYPOGRAPHY: typography(layer.format); break;
+            case TitleInspector.TYPOGRAPHY: typography(layer, layer.format); break;
             case TitleInspector.APPEARANCE: appearance(layer, layer.format); break;
             case TitleInspector.RELATIVE: relative(layer, layer.format); break;
             case TitleInspector.VISUAL: visual(work.clip()); break;
@@ -183,7 +183,15 @@ final class TitleTextInspector {
         else button(6, "restart", t("restart"), false, null);
     }
 
-    private void typography(TitleFormat f) {
+    private void typography(Layer layer, TitleFormat f) {
+        if (layer.source == TitleProject.Source.IMAGE) {
+            // 图片横向跟随参照宽度，垂直尺寸仍由原稿、倍率与拉伸控制。
+            choose(0, "fit", t(FIT[f.fit.ordinal()]), delta ->
+                    f.fit = TitleFormat.Fit.values()[Math.floorMod(f.fit.ordinal() + delta, FIT.length)]);
+            integer(1, "padding", t("padding"), f.padding, 0, 256, n -> f.padding = n);
+            button(2, "image_relative", t("relative"), false, () -> work.showProperties(TitleInspector.RELATIVE));
+            return;
+        }
         List<String> names = work.panel.fonts;
         int index = f.font.isEmpty() ? 0 : "minecraft".equals(f.font) ? 1 : names.indexOf(f.font) + 2;
         String name = f.font.isEmpty() ? t("inherit") : "minecraft".equals(f.font) ? "Minecraft"
@@ -198,7 +206,8 @@ final class TitleTextInspector {
             button(1, "legacy_font", t(common ? "common_font" : "layer_fonts"), !common, () -> work.project().legacyFont = !common);
         else label(1, t("common_font"), MUTED);
         part(2, 0, 2, "vertical", t(f.vertical ? "vertical" : "horizontal"), f.vertical, () -> f.vertical = !f.vertical);
-        part(2, 1, 2, "fit", t(FIT[f.fit.ordinal()]), false, () -> f.fit = TitleFormat.Fit.values()[(f.fit.ordinal() + 1) % FIT.length]);
+        int count = TitleFormat.Fit.MATCH_WIDTH.ordinal();
+        part(2, 1, 2, "fit", t(FIT[f.fit.ordinal()]), false, () -> f.fit = TitleFormat.Fit.values()[(f.fit.ordinal() + 1) % count]);
         choose(3, "text_align", t(ALIGN[f.align.ordinal()]), delta ->
                 f.align = TitleFormat.Align.values()[Math.floorMod(f.align.ordinal() + delta, ALIGN.length)]);
         integer(4, "spacing", t("spacing"), f.spacing, -8, 128, n -> f.spacing = n, Property.SPACING);
@@ -241,17 +250,18 @@ final class TitleTextInspector {
         long head = Math.max(clip.start(style), Math.min(work.transport.position(), clip.end(style)));
         long ms = clip.source(style, head);
         label(0, t("keys") + " · " + work.tracks.format(head) + " " + work.tracks.unit(), MUTED);
-        Property[] effects = {Property.REVEAL, Property.WAVE, Property.BLUR, Property.PARTICLES};
+        Property[] effects = {Property.REVEAL, Property.WAVE, Property.BLUR, Property.PARTICLES, Property.APERTURE};
         for (int i = 0; i < effects.length; i++) {
             Property channel = effects[i];
             String id = channel.name().toLowerCase(Locale.ROOT);
             String value = Integer.toString(Math.round(clip.animation.value(channel, ms)));
             boolean keyed = work.tracks.keyed(channel);
-            String label = (keyed ? "◆ " : "◇ ") + t(id) + "  " + value + (channel == Property.REVEAL ? " %" : "");
+            String label = (keyed ? "◆ " : "◇ ") + t(id) + "  " + value
+                    + (channel == Property.REVEAL || channel == Property.APERTURE ? " %" : "");
             button(1 + i, "key_" + id, label, keyed, () -> work.keyframe(channel));
         }
-        work.studio.chooseSample(canvas, x, y(5), width, row - 1);
-        button(6, "restart", t("restart"), false, null);
+        work.studio.chooseSample(canvas, x, y(6), width / 2, row - 1);
+        part(6, 1, 2, "restart", t("restart"), false, null);
     }
 
     private void relative(Layer layer, TitleFormat f) {

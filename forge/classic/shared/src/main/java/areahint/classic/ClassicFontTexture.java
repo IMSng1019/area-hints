@@ -12,19 +12,27 @@ import static areahint.font.TitleFont.SIDE;
 
 /** 经典 Forge 使用固定管线绘制相同的字形图集，离开时恢复原版纹理、颜色和混合状态。 */
 final class ClassicFontTexture {
-    private static final ClassicFontTexture[] SLOTS = new ClassicFontTexture[TitleFont.SLOTS];
-    private static final IntBuffer BUFFER = ByteBuffer.allocateDirect(SIDE * SIDE * 4).order(ByteOrder.nativeOrder()).asIntBuffer();
+    private static final ClassicFontTexture[] SLOTS = new ClassicFontTexture[TitleFont.SLOTS * 2];
+    private static IntBuffer buffer;
     private final int id = GL11.glGenTextures();
     private WeakReference<TitleFont.Page> page = new WeakReference<>(null);
     private int revision;
 
-    static void draw(TitleFont.Glyph glyph, float x, float y, float scale, int argb) {
-        draw(glyph,x,y,scale,argb,true);
+    // 在客户端线程回收本机纹理，关编辑器时仍保留 HUD 正在使用的图集。
+    static void release(boolean preview) {
+        int first = preview ? TitleFont.SLOTS : 0;
+        for (int i = first; i < first + TitleFont.SLOTS; i++) {
+            if (SLOTS[i] == null) continue;
+            GL11.glDeleteTextures(SLOTS[i].id);
+            SLOTS[i] = null;
+        }
+        for (ClassicFontTexture slot : SLOTS) if (slot != null) return;
+        buffer = null;
     }
 
-    static void draw(TitleFont.Glyph glyph, float x, float y, float scale, int argb, boolean shade) {
+    static void draw(TitleFont.Glyph glyph, float x, float y, float scale, int argb, boolean shade, boolean preview) {
         if (glyph.width == 0 || glyph.height == 0) return;
-        int slot = glyph.page.slot;
+        int slot = glyph.page.slot + (preview ? TitleFont.SLOTS : 0);
         if (SLOTS[slot] == null) SLOTS[slot] = new ClassicFontTexture();
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT);
         try {
@@ -43,16 +51,17 @@ final class ClassicFontTexture {
     private void bind(TitleFont.Page next) {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
         if (page.get() == next && revision == next.revision()) return;
-        BUFFER.clear();
+        if (buffer == null) buffer = ByteBuffer.allocateDirect(SIDE * SIDE * 4).order(ByteOrder.nativeOrder()).asIntBuffer();
+        buffer.clear();
         // GL_RGBA 按字节读取，缓冲区按本机整数顺序写入。
         for (int argb : next.pixels()) {
             int abgr = TitleFont.Page.abgr(argb);
-            BUFFER.put(ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN ? abgr : Integer.reverseBytes(abgr));
+            buffer.put(ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN ? abgr : Integer.reverseBytes(abgr));
         }
-        BUFFER.flip();
+        buffer.flip();
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, SIDE, SIDE, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BUFFER);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, SIDE, SIDE, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buffer);
         page = new WeakReference<>(next);
         revision = next.revision();
     }

@@ -74,6 +74,9 @@ def apply(root: Path, version: str):
                                       "net.minecraft.util.math.Vec3f.POSITIVE_Z.getDegreesQuaternion(")
         if path.name == "TitleFontTexture.java":
             updated = updated.replace("LegacyGui.texture(", "LegacyGui.tintedTexture(")
+            # 1.19.4 及更早的 destroyTexture 只删显卡 ID，关闭动态纹理才能同时释放本机像素并复位 ID。
+            updated = updated.replace("MinecraftClient.getInstance().getTextureManager().destroyTexture(atlas.id);",
+                                      "atlas.texture.close();")
             if numbers == (1, 16, 5):
                 updated = updated.replace("image.setColor(", "image.setPixelColor(")
                 updated = updated.replace("RenderSystem.setShaderColor(", "RenderSystem.color4f(")

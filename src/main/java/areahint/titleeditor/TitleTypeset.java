@@ -175,7 +175,7 @@ final class TitleTypeset {
     }
 
     // 依据最终排版映射纹理，再执行逐字变换。整层先写图集，避免每绘一个字都重新上传。
-    private TitleFont.Glyph[] clip(Painter painter, BufferedImage image, long ms, float speed) {
+    TitleFont.Glyph[] clip(Painter painter, BufferedImage image, long ms, float speed) {
         TitleSprites sprites = painter.sprites();
         if (sprites == null) return null;
         TitleFont font = painter.typeface();
@@ -191,20 +191,19 @@ final class TitleTypeset {
     }
 
     // 每个单元绕自身包围盒中心变换。对称两字可同批启动，依然有各自的旋转中心。
-    void draw(Painter painter, Pose pose, float x, float y, float factor, long millis,
-              BufferedImage image, float speed) {
-        if (pose.reveal <= 0) return;
-        TitleFont.Glyph[] glyphs = image == null ? null : clip(painter, image, pose.ms, speed);
+    void draw(Painter painter, Pose pose, float x, float y, float factor, long millis, TitleFont.Glyph[] glyphs) {
         float pad = inset * factor, w = width * factor, h = height * factor;
+        float leftEdge = x + (w + 2 * pad) * (pose.inset - .5f);
+        float span = (w + 2 * pad) * (pose.right() - pose.inset);
         float background = clamp((format.background + pose.background) / 100);
         int ink = Integer.parseInt(format.ink.substring(1), 16);
         if (background > 0 || painter.cpu()) {
             int rgb = background == 0 ? 0 : ink;
             float alpha = pose.alpha * (background == 0 ? .5f : background);
-            painter.box(x - w / 2 - pad, y - pad / 2, (w + 2 * pad) * pose.reveal, h + pad,
+            painter.box(leftEdge, y - pad / 2, span, h + pad,
                     (Math.round(alpha * 255) << 24) | rgb);
         }
-        if (decorated) painter.decoration(x - w / 2 - pad, y + h + factor, (w + 2 * pad) * pose.reveal, pose.alpha);
+        if (decorated) painter.decoration(leftEdge, y + h + factor, span, pose.alpha);
         TitleUnits u = pose.units;
         float reveal = pose.reveal * cells.size();
         for (int first = 0; first < cells.size() && first < reveal;) {
@@ -231,12 +230,21 @@ final class TitleTypeset {
                 try {
                     for (int i = first; i < next && i < reveal; i++) {
                         Cell current = cells.get(i);
+                        // 按最终字框与中心区域的交叠比例显现，换行和组合字符不改变擦除方向。
+                        float coverage = Math.min(1, reveal - i);
+                        if (pose.inset > 0) {
+                            float edgeX = width * (.5f - pose.inset);
+                            float cellWidth = Math.max(.1f, current.advance * scale);
+                            float inside = Math.min(current.x + cellWidth, edgeX) - Math.max(current.x, -edgeX);
+                            if (inside <= 0) continue;
+                            coverage *= Math.min(1, inside / cellWidth);
+                        }
                         float wave = pose.wave == 0 ? 0 : pose.wave * (float) Math.sin(i * .8 - pose.ms * .008);
                         float gap = pose.spacing * current.distance * scale;
                         float dx = current.x - cx + (format.vertical ? wave : gap);
                         float dy = current.y - cy + (format.vertical ? gap : wave);
                         drawGlyph(painter, pose, current, i, px + dx * zoom * factor, py + dy * zoom * factor,
-                                scale * zoom * factor, alpha * Math.min(1, reveal - i), millis, factor,
+                                scale * zoom * factor, alpha * coverage, millis, factor,
                                 glyphs == null ? null : glyphs[i]);
                     }
                 } finally {

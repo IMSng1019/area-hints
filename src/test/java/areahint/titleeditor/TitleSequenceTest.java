@@ -153,4 +153,106 @@ class TitleSequenceTest implements TitleLayout.Painter {
         enter(10, "丙", null, "副字幕");
         assertEquals(List.of("副字幕"), paint(sequence.frames(110)));
     }
+
+    private TitleAudio.Clip tail() {
+        TitleAudio.Track track = new TitleAudio.Track();
+        TitleAudio.Clip clip = new TitleAudio.Clip("test:tail", 3000);
+        track.clips.add(clip);
+        project.styles.get(0).audio.add(track);
+        return clip;
+    }
+
+    @Test void textReplacementAfterVisualEndDoesNotInheritAnAudioOnlyTail() {
+        project.mode = Mode.TEXT;
+        tail();
+        enter(0, "旧", null, null);
+        enter(400, "中", null, null);
+        assertEquals(400, sequence.frames(400).get(0).elapsed);
+        enter(1000, "新", null, null);
+        assertEquals(List.of("新"), paint(sequence.frames(1100)));
+        assertEquals(100, draws.get(0).time);
+    }
+
+    @Test void aLongerDecorationCannotSwallowTheNextTitle() {
+        project.mode = Mode.TEXT;
+        Style style = project.styles.get(0);
+        style.layers.get(0).clips.get(0).timing(new TitleTiming(0, 300, 0));
+        Layer label = new Layer(TEXT);
+        label.text = "·";
+        style.layers.add(label);
+        enter(0, "西", null, "上一班");
+        enter(350, "东", null, "下一班");
+        assertEquals(List.of("东", "下一班", "·"), paint(sequence.frames(500)));
+    }
+
+    @Test void reverseOrderReferencesAtLayerLimitHideBrokenBranchesAndKeepPreviousPreviewSamples() {
+        TitleContext context = enter(0, "码头", null, null);
+        Style style = new Style();
+        style.layers.clear();
+        Layer parent = new Layer(CURRENT);
+        style.layers.add(parent);
+        for (int i = 1; i < TitleProject.MAX_LAYERS; i++) {
+            Layer layer = new Layer(CURRENT);
+            layer.format.anchor = TitleFormat.Anchor.LAYER;
+            layer.format.relative = style.layers.get(0);
+            style.layers.add(0, layer);
+        }
+        Frame first = TitleSequence.preview(style, context, 500).get(0);
+        assertEquals(128, first.rows.size());
+        assertEquals(600, TitleSequence.preview(style, context, 600).get(0).rows.get(0).poses.get(0).ms);
+        assertEquals(500, first.rows.get(0).poses.get(0).ms);
+        style.layers.get(7).hidden = true;
+        assertEquals(120, TitleSequence.preview(style, context, 700).get(0).rows.size());
+        parent.format.anchor = TitleFormat.Anchor.LAYER;
+        parent.format.relative = style.layers.get(8);
+        assertTrue(TitleSequence.preview(style, context, 800).get(0).rows.isEmpty());
+    }
+
+    @Test void anAudioOnlyTailKeepsPlayingWithoutReservingParallelLayoutSpace() {
+        project.mode = Mode.PARALLEL;
+        tail();
+        enter(0, "旧", null, null);
+        TitleContext next = enter(800, "新", null, null);
+        assertEquals(List.of("新"), paint(sequence.frames(1100)));
+        Draw actual = draws.get(0);
+        paint(TitleSequence.preview(project.styles.get(0), next, 300));
+        assertEquals(draws.get(0), actual);
+        List<Long> clocks = new ArrayList<>();
+        sequence.audio(1100, (style, ms, gain) -> clocks.add(ms));
+        assertEquals(List.of(300L, 1100L), clocks.stream().sorted().toList());
+        sequence.advance(3800);
+        assertFalse(sequence.active());
+    }
+
+    @Test void zeroGainTracksAndClipsCannotHoldUpTheQueue() {
+        project.mode = Mode.QUEUE;
+        tail().volume = 0;
+        tail();
+        Style style = project.styles.get(0);
+        style.audio.get(1).volume = 0;
+        assertEquals(3000, style.totalMs());
+        enter(0, "西", null, null);
+        enter(200, "东", null, null);
+        assertEquals(List.of("东"), paint(sequence.frames(1100)));
+        sequence.advance(2000);
+        assertFalse(sequence.active());
+    }
+
+    @Test void rapidArrivalsBoundAllFiveModesAndDrainAfterASkippedInterval() {
+        project.limit = 12;
+        for (Mode mode : Mode.values()) {
+            project.mode = mode;
+            for (int i = 0; i < 500; i++) enter(i, "站" + i, null, null);
+            List<Frame> frames = sequence.frames(600);
+            assertEquals(mode == Mode.PARALLEL ? 12 : mode == Mode.CROSSFADE ? 2 : 1, frames.size());
+            assertEquals(mode == Mode.QUEUE ? "站0" : "站499",
+                    frames.get(frames.size() - 1).rows.get(0).parts.get(0).text);
+            if (mode == Mode.QUEUE) {
+                for (int i = 1; i <= 12; i++)
+                    assertEquals(List.of("站" + (487 + i)), paint(sequence.frames(i * 1000L + 100)));
+            }
+            sequence.advance(13000);
+            assertFalse(sequence.active(), mode.name());
+        }
+    }
 }

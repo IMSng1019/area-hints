@@ -3,6 +3,7 @@ package areahint.soundevent;
 import areahint.AreashintClient;
 import areahint.config.ClientConfig;
 import areahint.i18n.I18nManager;
+import areahint.render.TitlePreviewRenderer;
 import areahint.titleeditor.TitleEditorPanel;
 import areahint.titleeditor.TitleSequence;
 import areahint.titleeditor.TitleSound;
@@ -43,12 +44,12 @@ public final class TitleAudioClient {
             });
         }
         if (resources != client.getResourceManager()) {
-            if (resources != null) sound.reload();
+            if (resources != null) reloadResources();
             resources = client.getResourceManager();
             // F3+T 会在同一个资源管理器中替换资源包，按管理器注册一次缓存失效通知。
             if (resources instanceof net.minecraft.resource.ReloadableResourceManagerImpl manager) {
                 manager.registerReloader((net.minecraft.resource.SynchronousResourceReloader) ignored -> {
-                    if (manager == resources && sound != null) sound.reload();
+                    if (manager == resources && sound != null) reloadResources();
                 });
             }
         }
@@ -87,6 +88,13 @@ public final class TitleAudioClient {
 
     public static int generation() { return generation; }
 
+    private static void reloadResources() {
+        sound.reload();
+        ClientConfig.titleFonts().releasePages();
+        TitlePreviewRenderer.releaseTextures(true);
+        TitlePreviewRenderer.releaseTextures(false);
+    }
+
     public static void update(TitleSequence sequence, long now) {
         owner = sequence;
         current().update(sequence, now, ClientConfig.getSoundLevel());
@@ -102,11 +110,14 @@ public final class TitleAudioClient {
     public static void changed() {
         generation++;
         if (sound != null) sound.reload();
+        TitlePreviewRenderer.releaseTextures(false);
         owner = null;
     }
 
     public static void disconnect() {
         if (sound != null) sound.clear();
+        TitlePreviewRenderer.releaseTextures(true);
+        TitlePreviewRenderer.releaseTextures(false);
         owner = null;
         sound = null;
         generation++;

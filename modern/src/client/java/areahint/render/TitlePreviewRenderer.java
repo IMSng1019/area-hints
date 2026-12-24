@@ -22,6 +22,10 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 public final class TitlePreviewRenderer {
     private TitlePreviewRenderer() {}
 
+    public static void releaseTextures(boolean preview) {
+        TitleFontTexture.release(preview);
+    }
+
     public static void drawSequence(GuiGraphicsExtractor context, int width, int height,
                                     List<TitleSequence.Frame> frames, String titleSize, String subtitleSize,
                                     boolean cpu, TitleFont font, boolean preview) {
@@ -33,8 +37,7 @@ public final class TitlePreviewRenderer {
                                     List<TitleSequence.Frame> frames, String titleSize, String subtitleSize,
                                     boolean cpu, TitleFont font, boolean preview, Consumer<TitleLayout.Bounds> bounds) {
         var renderer = Minecraft.getInstance().font;
-        TitleLayout.draw(frames, width, height, ConfigData.getSizeScale(titleSize),
-                TitleRenderHelper.getSubtitleScale(titleSize, subtitleSize), renderer.lineHeight, new TitleLayout.Painter() {
+        TitleLayout.Painter painter = new TitleLayout.Painter() {
             private TitleFont selected = font;
             private TitleSound assets;
 
@@ -113,7 +116,11 @@ public final class TitlePreviewRenderer {
                 int y = Math.round(top);
                 context.fill(Math.round(left), y, Math.round(left + length), y + 1, ((int) (alpha * 255) << 24) | 0xffffff);
             }
-        }, bounds);
+        };
+        try (TitleFont.Batch ignored = new TitleFont.Batch()) {
+            TitleLayout.draw(frames, width, height, ConfigData.getSizeScale(titleSize),
+                    TitleRenderHelper.getSubtitleScale(titleSize, subtitleSize), renderer.lineHeight, painter, bounds);
+        }
     }
 
     // 画布缩放交给外层矩阵，模拟屏幕内的字号和自动换行宽度不受面板宽度影响。
@@ -131,7 +138,7 @@ public final class TitlePreviewRenderer {
                           boolean cpu, float alpha, float offsetY, long colorTimeMs, TitleFont font, boolean preview) {
         var renderer = Minecraft.getInstance().font;
         GuiMatrixCompat.push(context);
-        try {
+        try (TitleFont.Batch ignored = new TitleFont.Batch()) {
             GuiMatrixCompat.translate(context, width / 2, height / 4 + offsetY);
             float titleScale = ConfigData.getSizeScale(titleSize);
             TitleRenderHelper.drawCenteredLine(context, renderer, title, color, alpha, titleScale, 0,

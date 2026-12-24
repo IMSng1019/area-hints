@@ -128,6 +128,42 @@ class TitleSoundTest {
         assertEquals(12, calls.size());
     }
 
+    @Test void saturatedCrossfadeAndParallelSessionsGiveTheNewestArrivalAPromptSlot() {
+        Track track = new Track();
+        style.audio.add(track);
+        for (int i = 0; i < 64; i++) track.clips.add(new Clip("test:old" + i, 1000));
+        for (TitleProject.Mode mode : List.of(TitleProject.Mode.CROSSFADE, TitleProject.Mode.PARALLEL)) {
+            TitleSound sound = session();
+            project.mode = mode;
+            calls.clear();
+            track.clips.get(0).id = "test:old0";
+            play(sound, 0);
+            assertEquals(64, calls.size());
+            track.clips.get(0).id = "test:new";
+            play(sound, 200);
+            assertTrue(calls.contains("test:new 0.8 1.0"), mode.name());
+            sound.update(sequence, 201, .8f);
+            sound.clear();
+            assertEquals(128, calls.stream().filter(s -> s.startsWith("stop ")).count());
+            assertEquals(256, calls.size());
+        }
+    }
+
+    @Test void closingTheEditorReleasesUnusedMediaWithoutStoppingNativeHudEvents() {
+        TitleSound sound = session();
+        add("test:playing", 500);
+        play(sound, 0);
+        sound.attach(new TitleEditorPanel(new ConfigData(), "", false, k -> k));
+        TitleArtwork art = new TitleArtwork(16, 16);
+        var before = art.frame(0, sound.media());
+        sound.closePreview();
+        assertNotSame(before, art.frame(0, sound.media()));
+        sound.update(sequence, 100, .8f);
+        assertEquals(List.of("test:playing 0.8 1.0"), calls);
+        sound.reload();
+        assertEquals(List.of("test:playing 0.8 1.0", "stop test:playing"), calls);
+    }
+
     @Test void soloMuteAndPauseNeverReplayAnUnseekableEventAtTheSamePosition() {
         TitleSound sound = session();
         add("test:silent", 800);

@@ -110,8 +110,11 @@ public final class TitleAudio {
         boolean solo = !includeMuted && soloing(style);
         long end = 0;
         for (Track track : style.audio) {
-            if (!includeMuted && (track.muted || solo && !track.solo)) continue;
-            for (Clip clip : track.clips) if (includeMuted || !clip.muted) end = Math.max(end, clip.time.end(style));
+            if (!includeMuted && (track.muted || track.volume <= 0 || solo && !track.solo)) continue;
+            // 草稿允许继续编辑无声片段，实播队列只等待片段及其所在音轨均有增益的尾声。
+            for (Clip clip : track.clips) {
+                if (includeMuted || !clip.muted && clip.volume > 0) end = Math.max(end, clip.time.end(style));
+            }
         }
         return end;
     }

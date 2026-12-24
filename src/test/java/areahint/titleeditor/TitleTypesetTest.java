@@ -75,6 +75,19 @@ class TitleTypesetTest implements TitleLayout.Painter {
         return paint(TitleSequence.preview(style, area(name, subtitle), ms, project.legacyFont), w);
     }
 
+    @Test void centreWipeUsesMeasuredGlyphPositionsOnEveryLine() {
+        main.format.background = 70;
+        main.format.padding = 0;
+        main.decoration = true;
+        clip.animation.put(Property.valueOf("APERTURE"), new Key(0, 50));
+        List<Draw> frame = preview("東西南北\nABCD", null, 500, 320);
+        assertEquals(List.of("box", "line", "西", "南", "B", "C"), frame.stream().map(Draw::text).toList());
+        assertEquals(152, frame.get(0).x);
+        assertEquals(16, frame.get(1).size);
+        assertEquals(7, project.toJson().get("version").getAsInt());
+        assertTrue(project.sameAs(TitleProject.read(project.toJson())));
+    }
+
     @Test void oneTemplateReflowsForEachInputWithoutChangingItsBytesOrMovingTheFirstGlyph() {
         String raw = project.toJson().toString();
         for (int width : new int[]{320, 427, 720, 1280}) {
@@ -280,6 +293,25 @@ class TitleTypesetTest implements TitleLayout.Painter {
                 .getAsJsonObject("animation").getAsJsonObject("units");
         selector.addProperty("to", 101);
         assertNull(TitleProject.read(raw));
+    }
+
+    @Test void versionSevenCoversSavedMotionsWithoutArtworkAndRejectsInvalidMasks() {
+        TitleAnimation effect = new TitleAnimation();
+        effect.put(Property.APERTURE, new Key(0, 42));
+        project.animations.add(effect);
+        JsonObject data = project.toJson();
+        assertEquals(7, data.get("version").getAsInt());
+        assertTrue(project.sameAs(TitleProject.read(data)));
+        data.addProperty("version", 4);
+        assertNull(TitleProject.read(data));
+        data.addProperty("version", 7);
+        data.getAsJsonArray("animations").get(0).getAsJsonObject()
+                .getAsJsonArray("APERTURE").get(0).getAsJsonObject().addProperty("value", 101);
+        assertNull(TitleProject.read(data));
+        project.animations.clear();
+        assertEquals(4, project.toJson().get("version").getAsInt());
+        main.format.fit = TitleFormat.Fit.MATCH_WIDTH;
+        assertNull(TitleProject.read(project.toJson()));
     }
 
     @Test void removingTheLastFontWhileUsingTheCommonFontLeavesAReadableProject() {

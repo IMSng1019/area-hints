@@ -38,7 +38,8 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
 
     final void showProject(TitleProject project, TitleContext context, TitleProject.Visit visit) {
         super.clearTitle();
-        if (audio && generation != TitleAudioClient.generation()) clearTitle();
+        // 没有音轨的工程也可能启用排队或并行，重新应用后不能将旧快照混入新到达。
+        if (generation != TitleAudioClient.generation()) clearTitle();
         audio = !project.legacySound && project.hasCustomSound();
         generation = TitleAudioClient.generation();
         sequence.trigger(project, context, visit, clock());

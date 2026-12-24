@@ -287,7 +287,7 @@ class TitleLibraryTest implements TitleEditorPanel.Canvas {
             assertThrows(IOException.class, () -> TitleDocument.read(data), field);
         }
         JsonObject data = doc.json();
-        data.getAsJsonObject("project").addProperty("version", 7);
+        data.getAsJsonObject("project").addProperty("version", 8);
         assertThrows(IOException.class, () -> TitleDocument.read(data));
         JsonObject extra = doc.json();
         extra.getAsJsonObject("project").addProperty("unknown", true);

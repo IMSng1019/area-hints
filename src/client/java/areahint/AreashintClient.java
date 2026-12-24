@@ -457,7 +457,7 @@ public class AreashintClient implements ClientModInitializer {
 				areahint.soundevent.DomainSoundTracker.reset();
 				areahint.soundevent.SoundEventManager.resetWarnings();
 				areahint.soundevent.TitleAudioClient.disconnect();
-				ClientConfig.titleFonts().releaseLayers();
+				ClientConfig.titleFonts().releasePages();
 				areahint.description.DescriptionManager.getInstance().reset();
 				asyncAreaDetector.reset();
 				areahint.xaero.AreaOverlayRepository.getInstance().clear();

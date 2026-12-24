@@ -16,7 +16,8 @@ public final class TitleAnimation {
         X(-4096, 4096, 0), Y(-4096, 4096, 0), SCALE(0, 10, 1),
         ROTATION(-3600, 3600, 0), OPACITY(0, 1, 1),
         SPACING(-8, 128, 0), OUTLINE(-8, 8, 0), GLOW(-8, 8, 0), BACKGROUND(-100, 100, 0),
-        REVEAL(0, 100, 100), WAVE(-128, 128, 0), BLUR(0, 8, 0), PARTICLES(0, 128, 0);
+        REVEAL(0, 100, 100), WAVE(-128, 128, 0), BLUR(0, 8, 0), PARTICLES(0, 128, 0),
+        APERTURE(0, 100, 100);
 
         public final float min, max, initial;
 
@@ -107,7 +108,7 @@ public final class TitleAnimation {
         public final TitleUnits units;
         public final TitleTiming timing;
         public final long ms;
-        final float spacing, outline, glow, background, reveal, wave, blur, particles;
+        final float spacing, outline, glow, background, reveal, inset, wave, blur, particles;
         TitleUnits.Plan plan;
 
         private Pose(float x, float y, float scale, float rotation, float alpha,
@@ -125,11 +126,17 @@ public final class TitleAnimation {
             outline = animation.value(Property.OUTLINE, ms);
             glow = animation.value(Property.GLOW, ms);
             background = animation.value(Property.BACKGROUND, ms);
+            // 从左揭示与居中展开取交集，保留以往只设置单侧揭示的效果。
+            inset = (100 - animation.value(Property.APERTURE, ms)) / 200;
             reveal = animation.value(Property.REVEAL, ms) / 100;
             wave = animation.value(Property.WAVE, ms);
             blur = animation.value(Property.BLUR, ms);
             particles = animation.value(Property.PARTICLES, ms);
         }
+
+        float right() { return Math.min(1 - inset, reveal); }
+
+        boolean visible() { return alpha * 255 >= 4 && scale > 0 && right() > inset; }
     }
 
     private final EnumMap<Property, List<Key>> channels = new EnumMap<>(Property.class);

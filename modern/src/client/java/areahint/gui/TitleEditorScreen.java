@@ -86,6 +86,7 @@ public final class TitleEditorScreen extends Screen {
     public void removed() {
         attached = false;
         panel.closeAudio();
+        TitlePreviewRenderer.releaseTextures(true);
         super.removed();
     }
 

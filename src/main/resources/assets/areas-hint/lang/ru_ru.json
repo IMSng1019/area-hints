@@ -993,6 +993,8 @@
   "areahint.title_editor.sample_seven": "Озёрное",
   "areahint.title_editor.visual": "Визуальные эффекты",
   "areahint.title_editor.reveal": "Проявление",
+  "areahint.title_editor.aperture": "Из центра",
+  "areahint.title_editor.match_width": "По ширине",
   "areahint.title_editor.wave": "Волна",
   "areahint.title_editor.blur": "Размытие",
   "areahint.title_editor.particles": "Частицы",

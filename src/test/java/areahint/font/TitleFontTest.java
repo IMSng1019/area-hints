@@ -197,6 +197,46 @@ class TitleFontTest {
         assertEquals("minecraft", copy.getTitleProject().styles.get(0).layers.get(1).format.font);
     }
 
+    @Test void aDeferredFrameMustNotReplacePagesItAlreadySubmitted() {
+        TitleFont font = new TitleFont(new java.awt.Font(java.awt.Font.DIALOG, java.awt.Font.PLAIN, 1));
+        TitleFont.Page[] pages = new TitleFont.Page[TitleFont.PAGES];
+        String overflow = null;
+        TitleFont.Glyph first = font.cluster("seed");
+        try (TitleFont.Batch ignored = new TitleFont.Batch()) {
+            assertSame(first, font.cluster("seed"));
+            for (int i = 0; i < 2000; i++) {
+                String key = "sample-" + i;
+                TitleFont.Glyph glyph = font.cluster(key);
+                if (glyph == null) {
+                    overflow = key;
+                    break;
+                }
+                int slot = glyph.page.slot;
+                if (pages[slot] != null) assertSame(pages[slot], glyph.page, "同帧图集槽 " + slot);
+                pages[slot] = glyph.page;
+            }
+            assertSame(first, font.cluster("seed"));
+            for (TitleFont.Page page : pages) assertNotNull(page);
+            assertNotNull(overflow);
+        }
+        assertNotNull(font.cluster(overflow));
+    }
+
+    @Test void disconnectReleasesPagesAndRebuildsBothAtlasesWithoutLosingPublicFont() throws Exception {
+        var store = new TitleFontStore(dir);
+        var draft = store.edit();
+        assertTrue(draft.drop(List.of(sampleFont())));
+        draft.save();
+        var active = store.current();
+        var before = active.cluster("A");
+        var layer = store.resolve("测试.TTF", null);
+        var original = layer.cluster("A");
+        store.releasePages();
+        assertSame(active, store.current());
+        assertNotSame(before.page, active.cluster("A").page);
+        assertNotSame(original.page, store.resolve("测试.TTF", null).cluster("A").page);
+    }
+
     private Path sampleFont() throws Exception {
         // 使用开发机已有字体，避免把有版权的字体打入项目。
         for (String path : List.of("C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",

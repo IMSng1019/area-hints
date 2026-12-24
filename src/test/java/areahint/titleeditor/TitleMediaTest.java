@@ -140,6 +140,44 @@ class TitleMediaTest {
         assertEquals(2, requests.get());
     }
 
+    @Test void framesWithOnlySharedPlanesReuseOneCompositeUntilReload() {
+        TitleMedia media = new TitleMedia(root, null);
+        TitleArtwork art = new TitleArtwork(16, 16);
+        art.frames = 24;
+        art.layers.add(new TitleArtwork.Plane());
+        var second = new TitleArtwork.Plane();
+        second.frame = 1;
+        second.source = "missing.png";
+        art.layers.add(second);
+        BufferedImage shared = art.frame(0, media);
+        assertNotSame(shared, art.frame(100, media));
+        assertTrue(art.missing(100, media));
+        for (int i = 2; i < 24; i++) {
+            assertSame(shared, art.frame(i * 100L, media));
+            assertFalse(art.missing(i * 100L, media));
+        }
+        media.clear();
+        assertNotSame(shared, art.frame(0, media));
+    }
+
+    @Test void exceedingTheCompositeBudgetEvictsColdFramesOneAtATime() {
+        TitleMedia media = new TitleMedia(root, null);
+        // 512² ARGB 一帧占 1 MiB。第 65 帧只能淘汰最冷的一帧，不能清空整份 24 帧的原稿。
+        TitleArtwork art = new TitleArtwork(512, 512);
+        art.frames = 24;
+        for (int i = 0; i < 24; i++) {
+            var plane = new TitleArtwork.Plane();
+            plane.frame = i;
+            art.layers.add(plane);
+        }
+        BufferedImage oldest = art.frame(0, media);
+        BufferedImage recent = art.frame(100, media);
+        for (int i = 2; i < 24; i++) art.frame(i * 100L, media);
+        for (int i = 0; i < 41; i++) new TitleArtwork(512, 512).frame(0, media);
+        assertSame(recent, art.frame(100, media));
+        assertNotSame(oldest, art.frame(0, media));
+    }
+
     @Test void mixedPcmSharesOneClockPreservesRelativeGainAndSeeksWithoutOutputDevice() throws Exception {
         ByteBuffer bytes = wave(8000, 2, 2);
         bytes.putShort(44 + 2000 * 4, (short) 16000);

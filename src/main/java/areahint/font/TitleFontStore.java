@@ -81,6 +81,12 @@ public final class TitleFontStore {
         atlas = new TitleFont.Atlas(TitleFont.PAGES);
     }
 
+    // 断线和资源重载还需释放常驻公共字体的位图，下次显示时按需重建。
+    public void releasePages() {
+        releaseLayers();
+        if (current != null) current.releasePages();
+    }
+
     // 只在打开编辑器时刷新目录，允许用户在本机直接补齐或替换缺失的素材。
     public List<String> names() {
         releaseLayers();

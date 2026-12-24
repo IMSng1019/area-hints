@@ -172,6 +172,7 @@ public final class ClassicMenuFlow {
         }
         if (editor==null) return;
         editor.panel.closeAudio();
+        ClassicFontTexture.release(true);
         ClassicClientSettings.titleFonts.releaseLayers();
     }
     public void back() {

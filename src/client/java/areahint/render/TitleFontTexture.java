@@ -21,6 +21,17 @@ final class TitleFontTexture {
     private WeakReference<TitleFont.Page> uploaded = new WeakReference<>(null);
     private int revision;
 
+    // 仅在客户端线程释放指定画布持有的纹理，下一次使用时重新注册同一标识。
+    static void release(boolean preview) {
+        int first = preview ? TitleFont.SLOTS : 0;
+        for (int i = first; i < first + TitleFont.SLOTS; i++) {
+            TitleFontTexture atlas = SLOTS[i];
+            if (atlas == null) continue;
+            MinecraftClient.getInstance().getTextureManager().destroyTexture(atlas.id);
+            SLOTS[i] = null;
+        }
+    }
+
     private TitleFontTexture(int slot) {
         id = Identifier.tryParse(Areashint.MOD_ID + ":title_font/" + slot);
         //? if >=1.21.5 {

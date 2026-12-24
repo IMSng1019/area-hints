@@ -18,6 +18,7 @@ import areahint.titleeditor.TitleVisits;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.lwjgl.opengl.GL11;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -57,7 +58,7 @@ public final class ClassicHud {
     private final TitleSequence sequence = new TitleSequence();
     private TitleSound sound;
     private DoubleSupplier output;
-    private ConfigData audioConfig;
+    private ConfigData audioConfig, sequenceConfig;
     private boolean customSound, paused;
     private long pausedAt, pausedNanos;
     private volatile boolean reloadSound;
@@ -72,7 +73,8 @@ public final class ClassicHud {
     private List<String> lines = Collections.emptyList();
     private int wrapWidth = -1;
     private float wrapScale;
-    private Object wrapFont;
+    // 预览画笔会反向持有编辑器、原稿和撤销历史，分行缓存只借用其身份。
+    private WeakReference<Object> wrapFont;
     private String wrapText;
 
     public String title() { return title; }
@@ -101,6 +103,7 @@ public final class ClassicHud {
         if (reloadSound && sound != null) {
             reloadSound = false;
             sound.reload();
+            releaseTextures();
         }
         if (output != null) sound.outputLevel((float)output.getAsDouble());
     }
@@ -119,6 +122,7 @@ public final class ClassicHud {
 
     private void stopSequence() {
         sequence.clear();
+        sequenceConfig = null;
         if (audioConfig != null && sound != null) sound.stopHud();
         audioConfig = null;
         paused = false;
@@ -129,6 +133,7 @@ public final class ClassicHud {
     void projectApplied() {
         stopSequence();
         if (sound != null) sound.reload();
+        ClassicFontTexture.release(false);
         started = 0;
         sequenced = false;
     }
@@ -136,6 +141,7 @@ public final class ClassicHud {
     // 只在宿主替换设置快照时比较工程，调整总音量不重启片段，也不再解析素材。
     private void syncAudio(long now) {
         refreshSound();
+        if (!sequence.active()) sequenceConfig = null;
         if (audioConfig == null) return;
         ConfigData config = ClassicClientSettings.get();
         if (config != audioConfig) {
@@ -153,10 +159,18 @@ public final class ClassicHud {
 
     // 只在真正断开或更换连接时清除本次到访记录。
     public void clear() {
-        if (ClassicClientSettings.titleFonts != null) ClassicClientSettings.titleFonts.releaseLayers();
+        releaseTextures();
         visits.clear();
         clearDisplay();
         if (sound != null) sound.clear();
+    }
+
+    private void releaseTextures() {
+        ClassicFontTexture.release(true);
+        ClassicFontTexture.release(false);
+        if (ClassicClientSettings.titleFonts != null) ClassicClientSettings.titleFonts.releasePages();
+        wrapFont = null;
+        wrapWidth = -1;
     }
 
     // 在新维度快照抵达前就返回原维度，也属于一次回访。
@@ -265,7 +279,12 @@ public final class ClassicHud {
             started = now;
             sequenced = managed && project.advanced();
             if (sequenced) {
-                if (!project.legacySound && project.hasCustomSound()) audioConfig = ClassicClientSettings.get();
+                // 静音工程也会排队和并行，仅在设置快照发生变化且下一次触发时比较创作内容。
+                ConfigData config = ClassicClientSettings.get();
+                if (sequenceConfig != null && sequenceConfig != config
+                        && !Objects.equals(sequenceConfig.titleProjectJson(), config.titleProjectJson())) stopSequence();
+                sequenceConfig = config;
+                if (!project.legacySound && project.hasCustomSound()) audioConfig = config;
                 sequence.trigger(project,context,visit,sequenceMs(now));
                 syncAudio(now);
             } else {
@@ -307,14 +326,14 @@ public final class ClassicHud {
 
     void drawSequence(Painter painter,int width,int height,String titleSize,String subtitleSize,boolean cpu,
                       List<TitleSequence.Frame> frames,Consumer<TitleLayout.Bounds> bounds,TitleFont inherited) {
-        TitleLayout.draw(frames,width,height,ConfigData.getSizeScale(titleSize),
-                ClassicClientSettings.scale(titleSize,subtitleSize),painter.fontHeight(),new TitleLayout.Painter() {
+        boolean preview = bounds != null;
+        TitleLayout.Painter target = new TitleLayout.Painter() {
             private TitleFont font = inherited;
             @Override public TitleFont typeface() { return font; }
             @Override public TitleMedia media() { return sound == null ? null : sound.media(); }
-            @Override public TitleSprites sprites() { return sound == null ? null : sound.sprites(bounds != null); }
+            @Override public TitleSprites sprites() { return sound == null ? null : sound.sprites(preview); }
             @Override public void sprite(TitleFont.Glyph sprite,float x,float y,float scale,float alpha,boolean shadow) {
-                ClassicFontTexture.draw(sprite,x,y,scale,(Math.round(alpha*255)<<24) | 0xffffff,shadow);
+                ClassicFontTexture.draw(sprite,x,y,scale,(Math.round(alpha*255)<<24) | 0xffffff,shadow,preview);
             }
             @Override public void font(String id) {
                 font = ClassicClientSettings.titleFonts.resolve(id,inherited);
@@ -337,7 +356,7 @@ public final class ClassicHud {
                 int color = ((int)(alpha*255)<<24) | ClassicClientSettings.rgb(part.color,millis,index);
                 TitleFont.Glyph glyph = font == null ? null : font.cluster(part.text);
                 if (glyph == null) painter.glyph(part.text,x,y,scale,color,shadow);
-                else ClassicFontTexture.draw(glyph,x,y,scale,color,shadow);
+                else ClassicFontTexture.draw(glyph,x,y,scale,color,shadow,preview);
             }
             @Override public void box(float left,float top,float width,float height,int argb) {
                 painter.box(left,top,width,height,argb);
@@ -347,12 +366,16 @@ public final class ClassicHud {
             }
             @Override public void end() { painter.end(); }
             @Override public void line(List<Part> parts,float x,float y,float scale,float alpha,long millis) {
-                ClassicHud.line(painter,parts,x,y,scale,(int)(alpha*255),cpu,millis,font);
+                ClassicHud.line(painter,parts,x,y,scale,(int)(alpha*255),cpu,millis,font,preview);
             }
             @Override public void decoration(float left,float top,float width,float alpha) {
                 painter.box(left,top,width,1,((int)(alpha*255)<<24) | 0xffffff);
             }
-        },bounds);
+        };
+        try (TitleFont.Batch ignored = new TitleFont.Batch()) {
+            TitleLayout.draw(frames,width,height,ConfigData.getSizeScale(titleSize),
+                    ClassicClientSettings.scale(titleSize,subtitleSize),painter.fontHeight(),target,bounds);
+        }
     }
 
     private void draw(Painter painter,int width,int height,String titleSize,String subtitleSize,boolean cpu,
@@ -363,21 +386,21 @@ public final class ClassicHud {
         float y = height/4 + frame.offsetY;
         float titleScale = ConfigData.getSizeScale(titleSize);
         TitleFont font = ClassicClientSettings.titleFont();
-        line(painter,path,x,y,titleScale,alpha,cpu,millis,font);
+        line(painter,path,x,y,titleScale,alpha,cpu,millis,font,false);
         if (subtitle.isEmpty()) return;
         float scale = ClassicClientSettings.scale(titleSize,subtitleSize);
         y += Math.round(painter.fontHeight()*titleScale)+4;
         for (String text : wrapped(painter,subtitle,width,scale,font)) {
-            line(painter,Collections.singletonList(new Part(text,subtitleColor)),x,y,scale,alpha,cpu,millis,font);
+            line(painter,Collections.singletonList(new Part(text,subtitleColor)),x,y,scale,alpha,cpu,millis,font,false);
             y+=Math.max(1,Math.round((painter.fontHeight()+2)*scale));
         }
     }
 
     private List<String> wrapped(Painter p,String text,int width,float scale,TitleFont custom) {
         Object metrics = custom == null ? p : custom;
-        if (width!=wrapWidth || scale!=wrapScale || wrapFont!=metrics || !text.equals(wrapText)) {
+        if (width!=wrapWidth || scale!=wrapScale || wrapFont==null || wrapFont.get()!=metrics || !text.equals(wrapText)) {
             lines = wrap(p,text,width,scale,custom);
-            wrapWidth=width; wrapScale=scale; wrapFont=metrics; wrapText=text;
+            wrapWidth=width; wrapScale=scale; wrapFont=new WeakReference<>(metrics); wrapText=text;
         }
         return lines;
     }
@@ -409,7 +432,7 @@ public final class ClassicHud {
     }
 
     private static void line(Painter p,List<Part> parts,float center,float y,float scale,int alpha,boolean cpu,long millis,
-                             TitleFont custom) {
+                             TitleFont custom, boolean preview) {
         if (custom!=null) {
             float width=0;
             for (Part part:parts) width+=custom.width(part.text,p::width);
@@ -420,7 +443,7 @@ public final class ClassicHud {
                 start+=scale*custom.walk(part.text,p::width,(glyph,missing,x,rgb,index) -> {
                     int color=alpha<<24 | (rgb==-1 ? ClassicClientSettings.rgb(part.color,millis,index) : rgb);
                     if (glyph==null) p.text(missing,origin+x*scale,y,scale,color);
-                    else ClassicFontTexture.draw(glyph,origin+x*scale,y,scale,color);
+                    else ClassicFontTexture.draw(glyph,origin+x*scale,y,scale,color,true,preview);
                 });
             }
             return;

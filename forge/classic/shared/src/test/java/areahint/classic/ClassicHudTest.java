@@ -301,6 +301,15 @@ final class ClassicHudTest {
                     if ((trace.alpha == 255) != (mode == TitleProject.Mode.TEXT)) throw new AssertionError("替换模式时钟错误");
                 }
                 if (!expected.equals(trace.text)) throw new AssertionError(mode+" "+trace.calls);
+                // 再次应用静音工程后，新到达的域名不应与修改前的队列或并行层混播。
+                if (mode == TitleProject.Mode.PARALLEL) {
+                    layers.remove(0);
+                    next.setTitleProject(project);
+                    ClassicClientSettings.save(next);
+                    enter(hud,editor,leaf,2_200_000_000L,"层5","层6");
+                    hud.due(7_000_000_000L);
+                    if (cached(hud, "sequenceConfig") != null) throw new AssertionError("静音播放结束后仍持有设置快照");
+                }
             }
         } finally {
             ClassicClientSettings.save(original);
@@ -313,6 +322,17 @@ final class ClassicHudTest {
         hud.render(trace,640,360,now+1_000_000_000L,false);
         if (!trace.text.equals(Arrays.asList(expected))) throw new AssertionError("域名图层不符 " + trace.calls);
         return trace;
+    }
+
+    // 直接核验缓存引用，避免依赖垃圾回收时机。
+    private static Object cached(ClassicHud hud, String name) {
+        try {
+            java.lang.reflect.Field field = ClassicHud.class.getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(hud);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private static void titleEditor(ClassicEditor editor) throws IOException {
@@ -346,6 +366,7 @@ final class ClassicHudTest {
                 hud.render(actual,480,240,now+tick*50_000_000L,false);
                 preview.drawSequence(expected,480,240,active.getTitleSize(),active.getSubtitleSize(),
                         false,panel.frames(tick*50L));
+                if (cached(preview, "wrapFont") == expected) throw new AssertionError("分行缓存持有编辑器画笔");
                 if (!actual.calls.equals(expected.calls) || actual.alpha!=expected.alpha)
                     throw new AssertionError("第 "+tick+" 刻预览与实播不同");
                 if (tick==116) {

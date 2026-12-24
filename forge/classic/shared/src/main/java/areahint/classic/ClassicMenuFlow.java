@@ -19,6 +19,7 @@ public final class ClassicMenuFlow {
         Iterable<String> soundIds();
         String keyName(int configKey);
         void previewSound(String id,float pitch);
+        default java.nio.file.Path pickAsset(Runnable pastePath) { pastePath.run(); return null; }
         default boolean supportsFontDrop() { return false; }
         default ClassicHud hud() { return null; }
     }
@@ -163,8 +164,18 @@ public final class ClassicMenuFlow {
         status=""; refresh();
     }
     boolean contains(Page destination) { return destination!=null && (page==destination || history.contains(destination)); }
+    public void closeTitleEditor() {
+        // 原版路径输入框打开时编辑器在历史页，切换世界关闭菜单也要释放它。
+        ClassicTitleEditor editor=page==null ? null : page.titleEditor;
+        if (editor==null) for (Page parent:history) {
+            if (parent.titleEditor!=null) { editor=parent.titleEditor; break; }
+        }
+        if (editor==null) return;
+        editor.panel.closeAudio();
+        ClassicClientSettings.titleFonts.releaseLayers();
+    }
     public void back() {
-        if (page != null && page.titleEditor != null) ClassicClientSettings.titleFonts.releaseLayers();
+        if (page!=null && page.titleEditor!=null) closeTitleEditor();
         ticket=null; awaiting=null; status="";
         if (history.isEmpty()) { host.close(); return; }
         page=history.pop(); refresh();
@@ -258,7 +269,10 @@ public final class ClassicMenuFlow {
     }
 
     public void keyDecision(String decision) { settings.keyDecision(decision); }
-    public void dropFont(List<java.nio.file.Path> paths) { settings.dropFont(paths); }
+    public void dropFont(List<java.nio.file.Path> paths) {
+        if (page != null && page.titleEditor != null) page.titleEditor.panel.importFiles(paths);
+        else settings.dropFont(paths);
+    }
     void game(String cmd) {
         host.close();
         host.command("/areahint "+cmd);

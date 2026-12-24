@@ -98,6 +98,20 @@ public class ConfigData {
         }
     }
 
+    public boolean customTitleSound() {
+        TitleProject project = getTitleProject();
+        return project != null && !project.legacySound && project.hasCustomSound();
+    }
+
+    // 仅切换声音来源，保留原工程的音轨、淡化和音量曲线。
+    public void useLegacySound() {
+        TitleProject project = getTitleProject();
+        if (project != null && project.hasCustomSound()) {
+            project.legacySound = true;
+            setTitleProject(project);
+        }
+    }
+
     public void setTitleProject(TitleProject project) {
         titleProject = project == null ? null : project.toJson();
     }

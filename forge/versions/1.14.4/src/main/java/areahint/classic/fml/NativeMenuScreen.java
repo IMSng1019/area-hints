@@ -9,6 +9,8 @@ import net.minecraft.util.text.TranslationTextComponent;
 abstract class NativeMenuScreen extends Screen implements ClassicMenuLayout.Paint {
     NativeMenuScreen() { super(new TranslationTextComponent("commandui.title")); }
     abstract void drawMenu(int mx,int my);
+    abstract void releaseMenu();
+    @Override public void removed() { releaseMenu(); super.removed(); }
     void focus(TextFieldWidget field) { setFocused(field); }
     TextFieldWidget field(int x,int y,int width,String label) {
         return addButton(new TextFieldWidget(font,x,y,width,18,label));

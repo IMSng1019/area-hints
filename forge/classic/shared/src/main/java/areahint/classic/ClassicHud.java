@@ -5,10 +5,12 @@ import areahint.font.TitleFont;
 import areahint.data.ConfigData;
 import areahint.titleeditor.TitleContext;
 import areahint.titleeditor.TitleContext.Part;
+import areahint.titleeditor.TitleEditorPanel;
 import areahint.titleeditor.TitleLayout;
 import areahint.titleeditor.TitlePlayback;
 import areahint.titleeditor.TitleProject;
 import areahint.titleeditor.TitleSequence;
+import areahint.titleeditor.TitleSound;
 import areahint.titleeditor.TitleTiming;
 import areahint.titleeditor.TitleVisits;
 import com.google.gson.JsonElement;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.DoubleSupplier;
 
 /** 五个客户端共用主版的显示路径、字体度量和动画，平台只负责绘制实际游戏字形。 */
 public final class ClassicHud {
@@ -50,6 +53,12 @@ public final class ClassicHud {
     private final AreaTitleVisibility titleVisibility = new AreaTitleVisibility();
     private final TitleVisits visits = new TitleVisits();
     private final TitleSequence sequence = new TitleSequence();
+    private TitleSound sound;
+    private DoubleSupplier output;
+    private ConfigData audioConfig;
+    private boolean customSound, paused;
+    private long pausedAt, pausedNanos;
+    private volatile boolean reloadSound;
     private TitleContext context;
     private boolean sequenced;
     private List<JsonObject> snapshot;
@@ -68,11 +77,76 @@ public final class ClassicHud {
     public long started() { return started; }
     TitleContext context() { return context; }
 
+    // 仅物理客户端提供真实资源和音频输出，独立预览画布不接管游戏音轨。
+    public void audio(TitleSound sound,DoubleSupplier output) {
+        this.sound = sound;
+        this.output = output;
+    }
+    public boolean customSound() { return customSound; }
+    public void reloadSound() { reloadSound = true; }
+
+    void attach(TitleEditorPanel panel, ClassicMenuFlow.Host host, Runnable pastePath) {
+        if (sound == null) return;
+        refreshSound();
+        ConfigData config = ClassicClientSettings.get();
+        sound.configured(config.getSoundEvent(),config.getSoundPitch());
+        ClassicSounds.catalog(sound,host.soundIds());
+        sound.chooser(() -> host.pickAsset(pastePath));
+        sound.attach(panel);
+    }
+
+    private void refreshSound() {
+        if (reloadSound && sound != null) {
+            reloadSound = false;
+            sound.reload();
+        }
+        if (output != null) sound.outputLevel((float)output.getAsDouble());
+    }
+
+    // 单机游戏菜单会暂停世界，音画一起冻结。纯视觉工程和编辑器仍沿用各自的原时钟。
+    public void pause(boolean value,long now) {
+        if (audioConfig == null || value == paused) return;
+        paused = value;
+        if (paused) {
+            pausedAt = now;
+            if (sound != null) sound.stopHud();
+        } else pausedNanos += now - pausedAt;
+    }
+
+    private long sequenceMs(long now) { return ((paused ? pausedAt : now) - pausedNanos) / 1_000_000L; }
+
+    private void stopSequence() {
+        sequence.clear();
+        if (audioConfig != null && sound != null) sound.stopHud();
+        audioConfig = null;
+        paused = false;
+        pausedNanos = 0;
+    }
+
+    // 只在宿主替换设置快照时比较工程，调整总音量不重启片段，也不再解析素材。
+    private void syncAudio(long now) {
+        refreshSound();
+        if (audioConfig == null) return;
+        ConfigData config = ClassicClientSettings.get();
+        if (config != audioConfig) {
+            if (!Objects.equals(audioConfig.titleProjectJson(),config.titleProjectJson())) {
+                stopSequence();
+                started = 0;
+                sequenced = false;
+                return;
+            }
+            audioConfig = config;
+        }
+        if (!sequence.active()) stopSequence();
+        else if (!paused && sound != null) sound.update(sequence,sequenceMs(now),config.getSoundLevel());
+    }
+
     // 只在真正断开或更换连接时清除本次到访记录。
     public void clear() {
         if (ClassicClientSettings.titleFonts != null) ClassicClientSettings.titleFonts.releaseLayers();
         visits.clear();
         clearDisplay();
+        if (sound != null) sound.clear();
     }
 
     // 在新维度快照抵达前就返回原维度，也属于一次回访。
@@ -83,7 +157,8 @@ public final class ClassicHud {
     // 换维度、重载或暂时关闭都要清空队列，但仍保留各维度的首访状态。
     public void clearDisplay() {
         titleVisibility.reset();
-        sequence.clear();
+        stopSequence();
+        customSound = false;
         sequenced = false;
         context = null;
         title = subtitle = "";
@@ -101,7 +176,8 @@ public final class ClassicHud {
 
     public boolean due(long now) {
         // 隐藏 HUD 时仍按客户端时间淘汰过期片段，不等待下一次域名检测。
-        if (sequence.active()) sequence.advance(now/1_000_000L);
+        if (sequence.active()) sequence.advance(sequenceMs(now));
+        syncAudio(now);
         long interval = Math.max(1, Math.round(1e9 / ClassicClientSettings.get().getFrequency()));
         if (sampled != 0 && now - sampled < interval) return false;
         sampled = now;
@@ -130,7 +206,7 @@ public final class ClassicHud {
         boolean hideOnReturn = ClassicClientSettings.get().shouldHideParentTitleOnReturn();
         if (dimensionChanged) {
             titleVisibility.reset();
-            sequence.clear();
+            stopSequence();
             // 新维度的首次跳字即使同名也应显示。
             if (hideOnReturn) started = 0;
         }
@@ -161,25 +237,29 @@ public final class ClassicHud {
     }
 
     private void present(List<Part> next,String sub,String color,long now,boolean visible,TitleProject.Visit visit) {
+        syncAudio(now);
         String normalized = TitlePlayback.normalizeSubtitle(sub);
         String body = normalized == null ? "" : normalized;
         TitleProject project = ClassicClientSettings.get().getTitleProject();
         // 工程以真实到达为准，纯时长方案也能区分同名联合域名。无工程时保留原来的文本去重。
         boolean managed = context != null && project != null;
+        customSound = managed && project.handlesSound(context,visit);
         boolean trigger = managed ? visit != null : sequenced || started == 0 || !next.equals(path)
                 || !body.equals(subtitle) || !Objects.equals(color,subtitleColor);
         // 即使不播放动画也更新当前域名文本，供调试信息和后续切换使用。
         if (!visible) {
             started = 0;
             sequenced = false;
-            sequence.clear();
+            stopSequence();
         } else if (trigger) {
             started = now;
             sequenced = managed && project.advanced();
             if (sequenced) {
-                sequence.trigger(project,context,visit,now/1_000_000L);
+                if (!project.legacySound && project.hasCustomSound()) audioConfig = ClassicClientSettings.get();
+                sequence.trigger(project,context,visit,sequenceMs(now));
+                syncAudio(now);
             } else {
-                sequence.clear();
+                stopSequence();
                 // 在真实触发时锁定三段时长，应用草稿不能让正在退场的跳字重新出现。
                 timing = project == null ? null : project.timing();
                 wrapWidth = -1;
@@ -195,9 +275,10 @@ public final class ClassicHud {
 
     public void render(Painter painter,int width,int height,long now,boolean cpu) {
         ConfigData config = ClassicClientSettings.get();
+        syncAudio(now);
         if (sequenced) {
             if (sequence.active()) drawSequence(painter,width,height,config.getTitleSize(),config.getSubtitleSize(),cpu,
-                    sequence.frames(now/1_000_000L));
+                    sequence.frames(sequenceMs(now)));
             return;
         }
         if (started == 0 || title.isEmpty()) return;

@@ -4,6 +4,7 @@ import areahint.data.ConfigData;
 import areahint.vizedit.geometry.DraftHistory;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -35,7 +36,8 @@ public final class TitleEditorPanel {
     private State pending;
     private final Function<String, String> translate;
     private final boolean hasLive;
-    private final String fontInfo, titleStyle, sound, levels;
+    private final String fontInfo, titleStyle, sound, pitch;
+    private TitleSound audio;
     final List<String> fonts = new ArrayList<>();
     private final List<Hit> hits = new ArrayList<>();
     private Hit dragging;
@@ -58,8 +60,7 @@ public final class TitleEditorPanel {
         titleStyle = translate.apply("screen.areahint.config.value.style." + active.getTitleStyle());
         sound = t("sound") + " " + (ConfigData.SOUND_EVENT_NONE.equals(active.getSoundEvent())
                 ? translate.apply("screen.areahint.config.value.off") : active.getSoundEvent());
-        levels = t("pitch") + " " + active.getSoundPitch() + "    " + t("volume") + " "
-                + Math.round(active.getSoundLevel() * 100) + "%";
+        pitch = t("pitch") + " " + active.getSoundPitch();
     }
 
     String t(String name) { return translate.apply("areahint.title_editor." + name); }
@@ -75,6 +76,20 @@ public final class TitleEditorPanel {
     public void liveContext(TitleContext context) { studio.liveContext(context); }
     public void openLayers() { if (draft.canEditTiming()) studio.openLayers(); }
     public void openFonts() { openFonts = draft.canEditTiming(); }
+    public void openAudio() { if (draft.canEditTiming()) studio.openAudio(); }
+    public void sound(TitleSound sound) { audio = sound; }
+    TitleSound sound() { return audio; }
+    String category(String id) { return translate.apply("soundevent.category." + id); }
+    public void closeAudio() { if (audio != null) audio.closePreview(); }
+    public void importFailed() { workspace.audio.library.importFailed(); }
+    public void importFiles(List<Path> paths) {
+        if (audio == null || !draft.canEditTiming() || paths.isEmpty()) return;
+        release();
+        endEdit();
+        openAudio();
+        expanded = false;
+        workspace.audio.library.importFiles(paths);
+    }
 
     // 字体目录由宿主在打开界面时提供，逐帧绘制只查内存快照。
     public void fonts(List<String> names) {
@@ -103,6 +118,7 @@ public final class TitleEditorPanel {
         }
         studio.now(nowMs);
         transport.advance(nowMs, draft.style());
+        if (audio != null) audio.preview(draft, transport, studio.simulation(), nowMs);
         if (studio.creating() && !expanded) {
             workspace.draw(c, width, height, mouseX, mouseY, nowMs, hasLive, failed);
             showTooltip(c, width);
@@ -159,15 +175,22 @@ public final class TitleEditorPanel {
         c.box(px - 1, py - 1, px + pw + 1, py + ph + 1, 0xff486076);
         c.box(px, py, px + pw, py + ph, 0xff213346);
         c.preview(px, py, pw, ph, draft.titleSize(), draft.subtitleSize(), draft.timing().at(ms), ms);
-        int actionW = Math.min(94, (w - 16) / (quick && draft.canEditTiming() ? 4 : 3));
+        int actionW = Math.min(94, (w - 16) / (quick && draft.canEditTiming() ? (details == 39 ? 4 : 5) : 3));
         if (quick) {
-            if (details == 39) {
-                label(c, sound, x + 5, baseline - 23, room - 9, MUTED);
-                label(c, levels, x + 5, baseline - 11, room - 9, MUTED);
-            }
             int infoY = baseline - details;
             boolean customLayout = studio.legacy() || draft.project().hasCustomLayout();
             String custom = translate.apply("screen.areahint.config.value.custom");
+            boolean mixed = draft.project().hasCustomSound() && !draft.project().legacySound;
+            if (details == 39) {
+                int volume = Math.min(room / 2, c.width(t("master") + " 100%") + 10);
+                String name = mixed ? t("sound") + " " + custom : sound;
+                if (draft.canEditTiming()) {
+                    option(c, "quick_audio", name, x, baseline - 22, room - volume - 2, 19, mixed, this::openAudio);
+                    workspace.audio.master(c, x + room - volume, baseline - 22, volume, 19);
+                    if (mouseX >= x && mouseX < x + room - volume && mouseY >= baseline - 22 && mouseY < baseline - 3)
+                        hint(mixed ? name : name + " · " + pitch);
+                } else label(c, sound + " · " + pitch, x + 5, baseline - 16, room - 9, MUTED);
+            }
             boolean customFonts = !studio.legacy() && !draft.project().legacyFont && draft.project().hasCustomFonts();
             String font = customFonts ? t("font") + " " + custom : fontInfo;
             int fontWidth = Math.min(room / (customLayout ? 3 : 2), c.width(font) + 12);
@@ -190,6 +213,7 @@ public final class TitleEditorPanel {
                 button(c, "reset", t("reset"), x, bottom - 20, actionW, 20);
                 option(c, "quick_units", t("units"), x + actionW + 5, bottom - 20, actionW, 20, false,
                         () -> studio.openProperties(TitleInspector.UNITS));
+                if (details != 39) workspace.audio.master(c, x + 2 * (actionW + 5), bottom - 20, actionW, 20);
             }
             else label(c, t("unreadable"), x + 4, bottom - 14, w - 2 * actionW - 15, MUTED);
         } else {
@@ -360,6 +384,7 @@ public final class TitleEditorPanel {
         for (Hit hit : hits) {
             if (!hit.contains(x, y)) continue;
             String id = hit.id;
+            workspace.audio.stopAudition();
             if ("cancel".equals(id)) return Action.CANCEL;
             if ("apply".equals(id) && (invalid || studio.invalid())) return Action.NONE;
             endEdit();
@@ -436,6 +461,8 @@ public final class TitleEditorPanel {
     }
 
     public boolean key(int key, long nowMs, boolean ctrl, boolean shift) {
+        if (ctrl || key == 32 || key == 263 || key == 262 || key == 268 || key == 269 || key == 256)
+            workspace.audio.stopAudition();
         if (ctrl && (key == 90 || key == 89)) {
             release();
             endEdit();
@@ -515,6 +542,7 @@ public final class TitleEditorPanel {
         final TitleDraft data = new TitleDraft(draft);
         final int layer = studio.layerIndex();
         final int[] selection = workspace.selection();
+        final int[] audioSelection = workspace.audio.selection();
         final long position = transport.position();
     }
 
@@ -524,6 +552,7 @@ public final class TitleEditorPanel {
         draft = saved.data;
         studio.restored(saved.layer);
         workspace.restore(saved.selection);
+        workspace.audio.restore(saved.audioSelection);
         transport.seek(saved.position, draft.style());
         hits.clear();
     }

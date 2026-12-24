@@ -110,6 +110,7 @@ public final class SoundEventManager {
             return false;
         }
 
+        draft.useLegacySound();
         draft.setSoundEvent(selection.soundId());
         draft.setSoundPitch(selection.pitch());
         if (!selection.isNone()) {
@@ -127,6 +128,7 @@ public final class SoundEventManager {
         float normalizedSoundLevel = ConfigData.normalizeSoundLevel(soundLevel);
         // 先保存规范化音量，确保当前声音缺失或客户端暂不可播放时仍保留玩家设置。
         ClientConfig.setSoundLevel(normalizedSoundLevel);
+        if (customSound()) return true;
 
         String soundId = ClientConfig.getSoundEvent();
         if (ConfigData.SOUND_EVENT_NONE.equals(soundId)) {
@@ -186,6 +188,11 @@ public final class SoundEventManager {
             client.player.sendMessage(net.minecraft.text.Text.literal(
                     I18nManager.translate("soundevent.error.missing", soundId)), false);
         }
+    }
+
+    public static boolean customSound() {
+        var project = ClientConfig.getTitleProject();
+        return project != null && !project.legacySound && project.hasCustomSound();
     }
 
     private static String formatPitch(float pitch) {

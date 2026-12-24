@@ -6,11 +6,14 @@ import areahint.data.ConfigData;
 public final class TitleDraft {
     private String titleSize, subtitleSize;
     private final TitleProject project;
+    private final float initialVolume;
+    private float volume;
     private int selected;
     private boolean legacy;
     private final boolean unreadable;
 
     public TitleDraft(ConfigData source) {
+        initialVolume = volume = source.getSoundLevel();
         titleSize = source.getTitleSize();
         subtitleSize = source.getSubtitleSize();
         TitleProject stored = source.getTitleProject();
@@ -20,6 +23,8 @@ public final class TitleDraft {
 
     // 数字输入可回滚到编辑前的整份草稿，嵌套图层不可与原草稿共享。
     TitleDraft(TitleDraft source) {
+        initialVolume = source.initialVolume;
+        volume = source.volume;
         titleSize = source.titleSize;
         subtitleSize = source.subtitleSize;
         project = source.project.copy();
@@ -32,7 +37,7 @@ public final class TitleDraft {
 
     // 切页、选择样式和试播不改变工程，不应占用撤销步骤。
     boolean sameContent(TitleDraft other) {
-        return legacy == other.legacy && titleSize.equals(other.titleSize) && subtitleSize.equals(other.subtitleSize)
+        return volume == other.volume && legacy == other.legacy && titleSize.equals(other.titleSize) && subtitleSize.equals(other.subtitleSize)
                 && project.sameAs(other.project);
     }
     public void selectStyle(int index) {
@@ -40,6 +45,8 @@ public final class TitleDraft {
     }
     public int styleIndex() { return Math.min(selected, project.styles.size() - 1); }
     public TitleProject.Style style() { return project.styles.get(styleIndex()); }
+    public float volume() { return volume; }
+    public void volume(float value) { volume = ConfigData.normalizeSoundLevel(value); }
     public String titleSize() { return titleSize; }
     public String subtitleSize() { return subtitleSize; }
     public TitleTiming timing() { return style().timing; }
@@ -63,6 +70,8 @@ public final class TitleDraft {
     }
 
     public void mergeInto(ConfigData target) {
+        // 只合并实际改动的总音量，避免覆盖外层设置中未应用的滑块值。
+        if (volume != initialVolume) target.setSoundLevel(volume);
         target.setTitleSize(titleSize);
         target.setSubtitleSize(subtitleSize);
         // 重置单套时长不能丢掉其他等级、规则和局部表现，未知格式始终保留原文。

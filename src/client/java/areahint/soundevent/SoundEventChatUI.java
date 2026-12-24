@@ -32,7 +32,8 @@ public final class SoundEventChatUI {
 
         client.player.sendMessage(Text.literal(t("soundevent.chat.title")), false);
         client.player.sendMessage(Text.literal(t("soundevent.chat.current",
-                SoundEventManager.getDisplayText(SoundEventManager.getCurrentSelection()))), false);
+                SoundEventManager.customSound() ? t("screen.areahint.config.value.custom")
+                        : SoundEventManager.getDisplayText(SoundEventManager.getCurrentSelection()))), false);
         client.player.sendMessage(Text.literal(t("soundevent.chat.category_prompt")), false);
         client.player.sendMessage(createButton(t("soundevent.button.none"),
                 "/areahint replacesoundevent none", Formatting.GRAY,

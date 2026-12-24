@@ -2,6 +2,7 @@ package areahint.classic;
 
 import areahint.data.ConfigData;
 import areahint.titleeditor.TitleProject;
+import areahint.titleeditor.TitleSound;
 import com.google.gson.*;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -57,6 +58,9 @@ final class ClassicMenuTest {
 
     private static void walkScreens(Path game,ClassicAreas areas,UUID id) throws java.io.IOException {
         ClassicClientSettings.load(game.toFile());
+        ClassicHud hud=new ClassicHud();
+        TitleSound sound=new TitleSound(game.resolve("areas-hint"),(namespace,path) -> null,(event,level,pitch) -> null);
+        hud.audio(sound,() -> 1);
         final ClassicMenuFlow[] screen=new ClassicMenuFlow[1];
         final boolean[] personal={false};
         screen[0]=new ClassicMenuFlow(new ClassicMenuFlow.Host() {
@@ -68,6 +72,7 @@ final class ClassicMenuTest {
             public void command(String command) { throw new AssertionError("图形流程跳回聊天栏 "+command); }
             public void close() {}
             public void applySettings() {}
+            public ClassicHud hud() { return hud; }
             public Iterable<String> soundIds() { return java.util.Arrays.asList("minecraft:note.pling"); }
             public String keyName(int key) { return String.valueOf(key); }
             public void previewSound(String id,float pitch) {}
@@ -95,7 +100,7 @@ final class ClassicMenuTest {
         check(ClassicClientSettings.get().getFrequency()==12.5);
         check(ClassicClientSettings.get().shouldHideParentTitleOnReturn());
         check(ClassicClientSettings.get().getTitleProject().timing().holdMs()==5000);
-        customTitleStyle(ui);
+        customTitleStyle(ui,sound);
         verifyDimensionNameSettings(game, ui);
         check(ClassicClientSettings.get().getTitleProject()==null);
         check(!ClassicClientSettings.get().shouldHideParentTitleOnReturn());
@@ -141,14 +146,29 @@ final class ClassicMenuTest {
         check(ui.page.visible().stream().noneMatch(row->"commandui.tcp.title".equals(row.label)));
     }
 
-    private static void customTitleStyle(ClassicMenuFlow ui) throws java.io.IOException {
+    private static void customTitleStyle(ClassicMenuFlow ui,TitleSound sound) throws java.io.IOException {
         ConfigData settings = ClassicClientSettings.get().copy();
         TitleProject project = settings.getTitleProject();
         project.styles.get(0).layers.add(new TitleProject.Layer(TitleProject.Source.TOP));
         project.styles.get(0).layers.get(1).format.font = "Subtitle.ttf";
+        project.styles.get(0).audio.add(new areahint.titleeditor.TitleAudio.Track());
         settings.setTitleProject(project);
         ClassicClientSettings.save(settings);
         click(ui,"commandui.button.settings");
+        click(ui,"screen.areahint.config.sound_event   screen.areahint.config.value.custom");
+        click(ui,"screen.areahint.config.value.custom");
+        check(ui.page.titleEditor != null && ui.page.titleEditor.panel.draft().project().hasCustomSound());
+        ClassicMenuFlow.Page editor=ui.page;
+        check(sound.assets().stream().filter(item -> item.note>=0).count()==25);
+        sound.choose();
+        check(ui.page.submit!=null && ui.page.title.equals("areahint.title_editor.asset_path"));
+        ui.page.submit.accept("missing.wav");
+        check(ui.status.equals("areahint.title_editor.asset_path"));
+        ui.back();
+        check(ui.page==editor && sound.assets().stream().filter(item -> item.note>=0).count()==25);
+        ui.back();
+        check(sound.assets().stream().noneMatch(item -> item.note>=0));
+        click(ui,"commandui.common.none");
         click(ui,"screen.areahint.config.font   screen.areahint.config.value.custom");
         check(ui.page.titleEditor != null && ui.page.titleEditor.panel.draft().project().hasCustomFonts());
         ui.back();
@@ -159,6 +179,7 @@ final class ClassicMenuTest {
         click(ui,"commandui.titlestyle.simple");
         click(ui,"screen.areahint.config.done");
         ConfigData changed = ClassicClientSettings.get();
+        check(!changed.customTitleSound() && changed.getTitleProject().hasCustomSound());
         check(!changed.isCustomTitleStyle() && changed.getTitleProject().hasCustomLayout());
         check(!changed.isCustomTitleFont() && changed.getTitleProject().hasCustomFonts());
         check(changed.getTitleProject().timing().holdMs()==5000);
@@ -166,6 +187,11 @@ final class ClassicMenuTest {
         ui.command("titlestyle");
         click(ui,"screen.areahint.config.value.custom");
         check(ui.page.titleEditor.panel.draft().project().legacyLayout);
+        ui.back();
+        ui.back();
+        ui.command("replacesoundevent");
+        click(ui,"screen.areahint.config.value.custom");
+        check(ui.page.titleEditor.panel.draft().project().legacySound);
         ui.back();
         ui.back();
     }

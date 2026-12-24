@@ -1,10 +1,15 @@
 package areahint.classic;
 
 import com.google.gson.*;
+import areahint.titleeditor.TitleSound;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.audio.ISound;
+import net.minecraft.client.audio.SoundHandler;
+import net.minecraft.client.resources.IResource;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.client.gui.GuiControls;
 import net.minecraft.client.gui.GuiScreenBook;
 import net.minecraft.client.resources.I18n;
@@ -52,6 +57,16 @@ final class LegacyPersonal {
 
     static void load(File gameDir) {
         game=gameDir;
+        HUD.audio(new TitleSound(gameDir.toPath().resolve("areas-hint"),(namespace,path) -> {
+            IResource file=Minecraft.getMinecraft().getResourceManager().getResource(new ResourceLocation(namespace,path));
+            return ClassicSounds.stream(file,file.getInputStream());
+        },(id,volume,pitch) -> {
+            if (!LegacyClientEvents.soundExists(id)) return null;
+            SoundHandler handler=Minecraft.getMinecraft().getSoundHandler();
+            ISound event=LegacyClientEvents.titleSound(id,volume,pitch);
+            handler.playSound(event);
+            return () -> handler.stopSound(event);
+        }),LegacyClientEvents::titleOutput);
         try { ClassicClientSettings.load(gameDir); }
         catch (IOException e) { org.apache.logging.log4j.LogManager.getLogger("areas_hint").warn("读取个人设置失败",e); }
         applySettings();
@@ -188,11 +203,12 @@ final class LegacyPersonal {
                 player instanceof net.minecraft.entity.EntityLivingBase && ((net.minecraft.entity.EntityLivingBase)player).getHealth() <= 0);
         if (!(local || enabled) || !ClassicClientSettings.get().isEnabled() || !dimension.equals(model.dimension())) return;
         long now=System.nanoTime();
+        HUD.pause(Minecraft.getMinecraft().isGamePaused(),now);
         if (!HUD.due(now)) return;
         String area=model.areaNameAt(player.posX,player.posY,player.posZ);
         boolean changed=HUD.update(model,area,fallbackTitle,fallbackColor,now);
         title=HUD.title(); started=HUD.started();
-        if (changed) {
+        if (changed && !HUD.customSound()) {
             String sound=ClassicClientSettings.get().getSoundEvent();
             if (!"none".equals(sound)) LegacyClientEvents.sound(sound,ClassicClientSettings.get().getSoundLevel(),ClassicClientSettings.get().getSoundPitch());
         }
@@ -298,6 +314,8 @@ final class LegacyPersonal {
     };
 
     static void hud(int width,int height,float partial) {
-        if (ClassicClientSettings.get().isEnabled()) HUD.render(FONT,width,height,System.nanoTime(),"CPU".equals(ClassicClientSettings.get().getHintRender()));
+        long now=System.nanoTime();
+        HUD.pause(Minecraft.getMinecraft().isGamePaused(),now);
+        if (ClassicClientSettings.get().isEnabled()) HUD.render(FONT,width,height,now,"CPU".equals(ClassicClientSettings.get().getHintRender()));
     }
 }

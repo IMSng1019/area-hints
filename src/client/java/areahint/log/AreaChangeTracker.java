@@ -94,6 +94,7 @@ public class AreaChangeTracker {
 
         // 无论域名是否变化都同步当前维度，只有有效状态变化时才会增加版本
         publishDetectionState(currentAreaData, currentDimension);
+        areahint.soundevent.DomainSoundTracker.update(newAreaData, currentDimension);
 
         // 直接用已有的AreaData格式化，避免二次findArea()
         if (newAreaData != null) {
@@ -181,8 +182,8 @@ public class AreaChangeTracker {
         }
         detectionState = new DetectionState(areaName, dimensionId, previous.revision() + 1L);
 
-        // 域名状态只在这里统一通知声音追踪器，避免同步和异步检测分别播放重复声音。
-        areahint.soundevent.DomainSoundTracker.update(area, dimension);
+        // 异步检测回主线程后由跳字规则统一决定本次声音来源。
+        if (dimension == null) areahint.soundevent.DomainSoundTracker.reset();
     }
 
     /**

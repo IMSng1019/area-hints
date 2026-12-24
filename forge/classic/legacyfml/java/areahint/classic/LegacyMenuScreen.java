@@ -52,7 +52,10 @@ class LegacyMenuScreen extends GuiScreen implements ClassicMenuFlow.Host, Classi
         if (shown!=ui.page) field();
         if (input!=null) input.updateCursorCounter();
     }
-    @Override public void onGuiClosed() { Keyboard.enableRepeatEvents(false); }
+    @Override public void onGuiClosed() {
+        ui.closeTitleEditor();
+        Keyboard.enableRepeatEvents(false);
+    }
     @Override public void drawScreen(int mx,int my,float delta) {
         if (shown!=ui.page) field();
         layout.scroll(-Integer.signum(Mouse.getDWheel())*2);

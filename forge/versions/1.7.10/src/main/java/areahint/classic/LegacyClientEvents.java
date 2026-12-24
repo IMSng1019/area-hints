@@ -7,6 +7,7 @@ import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.FMLCommonHandler;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.audio.SoundCategory;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.ScaledResolution;
@@ -114,6 +115,27 @@ public final class LegacyClientEvents {
     static void command(String text) {
         if (text.startsWith("/areahint ") && LegacyPersonal.localCommand(text.substring(10).trim().split("\\s+"))) return;
         if (Minecraft.getMinecraft().thePlayer != null) Minecraft.getMinecraft().thePlayer.sendChatMessage(text);
+    }
+
+    @SubscribeEvent
+    public void reloadAudio(net.minecraftforge.client.event.sound.SoundLoadEvent event) {
+        LegacyPersonal.HUD.reloadSound();
+    }
+
+    static float titleOutput() {
+        Minecraft mc=Minecraft.getMinecraft();
+        return mc.gameSettings.getSoundLevel(SoundCategory.MASTER)*mc.gameSettings.getSoundLevel(SoundCategory.PLAYERS);
+    }
+
+    // 回退至原版播放器时保留独立实例，暂停和定位不影响其他来源的同名声音。
+    static net.minecraft.client.audio.ISound titleSound(String id,float level,float tone) {
+        return new net.minecraft.client.audio.PositionedSound(new net.minecraft.util.ResourceLocation(id)) {
+            {
+                volume=level;
+                pitch=tone;
+                attenuationType=AttenuationType.NONE;
+            }
+        };
     }
 
     static void sound(String id,float volume,float pitch) {

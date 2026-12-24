@@ -448,6 +448,7 @@ public class AreashintClient implements ClientModInitializer {
 				areahint.log.AreaChangeTracker.reset();
 				areahint.soundevent.DomainSoundTracker.reset();
 				areahint.soundevent.SoundEventManager.resetWarnings();
+				areahint.soundevent.TitleAudioClient.disconnect();
 				ClientConfig.titleFonts().releaseLayers();
 				areahint.description.DescriptionManager.getInstance().reset();
 				asyncAreaDetector.reset();
@@ -589,18 +590,22 @@ public class AreashintClient implements ClientModInitializer {
 		// 先记录真实到达，再按可见性决定是否播放。隐藏返回上级时不会错误沿用子级身份。
 		TitleProject.Visit visit = titleVisits.enter(currentDimension.toString(),
 				area == null ? null : area.getName(), area == null ? null : area.getId());
+		TitleProject project = ClientConfig.getTitleProject();
+		TitleContext context = visit != null && project != null && project.advanced() ? titleContext(area) : null;
+		// 被接管的到达也写入旧追踪器去重，切回旧选项时不会重播已经抵达的域名。
+		areahint.soundevent.DomainSoundTracker.update(area, currentDimension,
+				project != null && (visit == null || context != null && project.handlesSound(context, visit)));
 		boolean wasVisible = titleVisibility.isVisible();
 		if (!titleVisibility.update(area == null ? null : area.getName(),
 				ClientConfig.shouldHideParentTitleOnReturn(), areaDetector::getParentAreaName)) {
 			if (wasVisible) renderManager.clearAreaTitle();
 			return;
 		}
-		TitleProject project = ClientConfig.getTitleProject();
 		if (project != null) {
 			if (visit == null) return;
-			if (project.advanced()) {
+			if (context != null) {
 				lastTitleText = areaName;
-				renderManager.showProject(project, titleContext(area), visit);
+				renderManager.showProject(project, context, visit);
 				return;
 			}
 			// 纯时长工程沿用旧绘制路径，同名联合域名仍需要从零播放。

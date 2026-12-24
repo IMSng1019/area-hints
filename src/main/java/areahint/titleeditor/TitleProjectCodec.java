@@ -34,9 +34,11 @@ final class TitleProjectCodec {
             return out;
         }
         // 仅使用等级规则、绑定或基础图层时保留第二版格式。
-        boolean typography = p.usesTypography();
+        boolean audio = p.hasCustomSound();
+        boolean typography = audio || p.usesTypography();
         boolean timeline = typography || p.usesTimeline();
-        out.addProperty("version", typography ? 4 : timeline ? 3 : 2);
+        out.addProperty("version", audio ? 5 : typography ? 4 : timeline ? 3 : 2);
+        if (audio) out.addProperty("legacySound", p.legacySound);
         if (typography) out.addProperty("legacyFont", p.legacyFont);
         out.addProperty("legacyLayout", p.legacyLayout);
         out.addProperty("mode", p.mode.name());
@@ -55,6 +57,7 @@ final class TitleProjectCodec {
                 item.add("markers", markers);
             }
             item.add("layers", layers(style.layers, timeline));
+            if (audio) item.add("audio", tracks(style.audio));
             styles.add(item);
         }
         out.add("styles", styles);
@@ -106,22 +109,53 @@ final class TitleProjectCodec {
                 row.addProperty("opacity", layer.opacity);
                 JsonArray clips = new JsonArray();
                 for (Clip clip : layer.clips) {
-                    JsonObject item = new JsonObject();
-                    item.addProperty("anchor", clip.anchor.name());
-                    item.addProperty("offsetMs", clip.offsetMs);
-                    item.addProperty("ratio", clip.ratio);
-                    if (clip.timing != null) item.add("timing", timing(clip.timing));
-                    item.addProperty("durationMs", clip.durationMs);
-                    item.addProperty("headMs", clip.headMs);
-                    item.addProperty("tailMs", clip.tailMs);
-                    item.add("animation", animation(clip.animation));
-                    clips.add(item);
+                    clips.add(clip(clip));
                 }
                 row.add("clips", clips);
             }
             layers.add(row);
         }
         return layers;
+    }
+
+    private static JsonObject clip(Clip clip) {
+        JsonObject item = new JsonObject();
+        item.addProperty("anchor", clip.anchor.name());
+        item.addProperty("offsetMs", clip.offsetMs);
+        item.addProperty("ratio", clip.ratio);
+        if (clip.timing != null) item.add("timing", timing(clip.timing));
+        item.addProperty("durationMs", clip.durationMs);
+        item.addProperty("headMs", clip.headMs);
+        item.addProperty("tailMs", clip.tailMs);
+        item.add("animation", animation(clip.animation));
+        return item;
+    }
+
+    private static JsonArray tracks(List<TitleAudio.Track> audio) {
+        JsonArray tracks = new JsonArray();
+        for (TitleAudio.Track track : audio) {
+            JsonObject row = new JsonObject();
+            row.addProperty("locked", track.locked);
+            row.addProperty("muted", track.muted);
+            row.addProperty("solo", track.solo);
+            row.addProperty("volume", track.volume);
+            JsonArray clips = new JsonArray();
+            for (TitleAudio.Clip segment : track.clips) {
+                JsonObject item = clip(segment.time);
+                item.addProperty("id", segment.id);
+                item.addProperty("pitch", segment.pitch);
+                item.addProperty("volume", segment.volume);
+                item.addProperty("muted", segment.muted);
+                item.addProperty("fadeInMs", segment.fadeInMs);
+                item.addProperty("fadeOutMs", segment.fadeOutMs);
+                if (segment.fadeFrom >= 0) item.addProperty("fadeFrom", segment.fadeFrom);
+                if (segment.fadeTo >= 0) item.addProperty("fadeTo", segment.fadeTo);
+                clips.add(item);
+            }
+            row.add("clips", clips);
+            tracks.add(row);
+        }
+        return tracks;
     }
 
     private static JsonObject animation(TitleAnimation animation) {
@@ -154,9 +188,10 @@ final class TitleProjectCodec {
         if (raw == null || !raw.isJsonObject()) return null;
         JsonObject data = raw.getAsJsonObject();
         try {
-            int version = integer(data, "version", 1, 4);
+            int version = integer(data, "version", 1, 5);
             if (version == 1) return new TitleProject(readTiming(data));
             TitleProject p = new TitleProject(TitleTiming.DEFAULT);
+            if (version >= 5) p.legacySound = flag(data, "legacySound");
             if (version >= 4) p.legacyFont = flag(data, "legacyFont");
             p.legacyLayout = flag(data, "legacyLayout");
             p.mode = Mode.valueOf(string(data, "mode"));
@@ -178,6 +213,7 @@ final class TitleProjectCodec {
                         style.markers.add(ms);
                     }
                 }
+                if (version >= 5) readTracks(item, style);
                 style.layers.clear();
                 readLayers(array(item, "layers", TitleProject.MAX_LAYERS), version, style.layers);
                 p.styles.add(style);
@@ -209,6 +245,42 @@ final class TitleProjectCodec {
         } catch (IllegalArgumentException | IllegalStateException invalid) {
             // ConfigData 仍持有未识别原文，禁止用半份工程覆盖。
             return null;
+        }
+    }
+
+    private static void readTracks(JsonObject styleData, Style style) {
+        for (JsonElement raw : array(styleData, "audio", TitleAudio.MAX_TRACKS)) {
+            JsonObject row = raw.getAsJsonObject();
+            TitleAudio.Track track = new TitleAudio.Track();
+            track.locked = flag(row, "locked");
+            track.muted = flag(row, "muted");
+            track.solo = flag(row, "solo");
+            track.volume = decimal(row, "volume", 0, 1);
+            for (JsonElement segment : array(row, "clips", TitleTimeline.MAX_CLIPS)) {
+                JsonObject item = segment.getAsJsonObject();
+                String id = string(item, "id");
+                if (!TitleMedia.validAudio(id) && !TitleSound.validEvent(id)) throw new IllegalArgumentException("id");
+                Clip time = readClip(item);
+                if (time.timing == null || time.timing.enterMs() != 0 || time.timing.exitMs() != 0
+                        || !time.animation.effects.isEmpty() || !time.animation.units.empty())
+                    throw new IllegalArgumentException("audio");
+                for (Property property : Property.values()) {
+                    if (property != Property.OPACITY && !time.animation.channel(property).isEmpty())
+                        throw new IllegalArgumentException("volume");
+                }
+                TitleAudio.Clip clip = new TitleAudio.Clip(id, time.timing.totalMs());
+                clip.time = time;
+                clip.volume = decimal(item, "volume", 0, 1);
+                clip.pitch = decimal(item, "pitch", .5f, 2);
+                clip.muted = flag(item, "muted");
+                clip.fadeInMs = integer(item, "fadeInMs", 0, TitleAudio.MAX_SOURCE_MS);
+                clip.fadeOutMs = integer(item, "fadeOutMs", 0, TitleAudio.MAX_SOURCE_MS);
+                int end = (int) time.timing.totalMs();
+                if (item.has("fadeFrom")) clip.fadeFrom = integer(item, "fadeFrom", 0, end);
+                if (item.has("fadeTo")) clip.fadeTo = integer(item, "fadeTo", 0, end);
+                track.clips.add(clip);
+            }
+            style.audio.add(track);
         }
     }
 

@@ -21,6 +21,7 @@ final class TitleWorkspace {
     final TitleStudioPanel studio;
     final PreviewTransport transport;
     final TitleTracksPanel tracks;
+    final TitleAudioPanel audio;
     final TitleCanvas canvas;
     final TitleInspector inspector;
     final LinkedHashSet<Layer> selected = new LinkedHashSet<>();
@@ -41,6 +42,7 @@ final class TitleWorkspace {
         this.studio = studio;
         this.transport = transport;
         tracks = new TitleTracksPanel(this);
+        audio = new TitleAudioPanel(this);
         canvas = new TitleCanvas(this);
         inspector = new TitleInspector(this);
     }
@@ -201,6 +203,10 @@ final class TitleWorkspace {
     }
 
     void shortcut(int key, boolean shift) {
+        if (studio.audio()) {
+            audio.shortcut(key);
+            return;
+        }
         if (studio.legacy() || !hideTracks && tracks.shortcut(key)) return;
         switch (key) {
             case 65:
@@ -229,6 +235,7 @@ final class TitleWorkspace {
         if (gesture != null) gesture.accept(x, y);
     }
     void release() {
+        audio.release();
         gesture = null;
         canvas.release();
     }
@@ -260,6 +267,10 @@ final class TitleWorkspace {
             boolean available = i == 0 ? panel.canUndo() : i != 1 || panel.canRedo();
             if (available) button(c, id, t(id), x, 2, next - x - 1, 16, false, null);
             else panel.label(c, t(id), x + 2, 6, next - x - 5, 0xff71849b);
+        }
+        if (studio.audio()) {
+            audio.draw(c, width, height, failed);
+            return;
         }
         if (studio.legacy()) {
             panel.label(c, t("disabled"), 10, 36, w - 18, MUTED);

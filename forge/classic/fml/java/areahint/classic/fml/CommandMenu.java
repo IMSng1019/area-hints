@@ -19,6 +19,7 @@ public final class CommandMenu extends NativeMenuScreen implements ClassicMenuFl
     private final List<String> hits;
     private final ClassicMenuFlow ui=new ClassicMenuFlow(this);
     void fontFiles(java.util.List<java.nio.file.Path> paths) { ui.dropFont(paths); }
+    @Override void releaseMenu() { ui.closeTitleEditor(); }
     private final ClassicMenuLayout layout=new ClassicMenuLayout(ui,this);
     private boolean started;
     void keyDecision(String decision) { ui.keyDecision(decision); }

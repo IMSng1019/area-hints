@@ -53,6 +53,17 @@ final class TitleTrackAxis {
             }
         }
         if (clips) {
+            for (TitleAudio.Track track : style.audio) {
+                for (TitleAudio.Clip item : track.clips) {
+                    if (item.time == exclude) continue;
+                    long a = item.time.start(style), b = item.time.end(style);
+                    long point = Math.abs(a - ms) < Math.abs(b - ms) ? a : b;
+                    if (Math.abs(point - ms) < distance) {
+                        distance = Math.abs(point - ms);
+                        best = point;
+                    }
+                }
+            }
             for (Layer layer : style.layers) {
                 for (Clip clip : layer.clips) {
                     if (clip == exclude) continue;

@@ -12,11 +12,24 @@ abstract class NativeMenuScreen extends Screen implements ClassicMenuLayout.Pain
     private MatrixStack matrices;
     NativeMenuScreen() { super(new TranslationTextComponent("commandui.title")); }
     public boolean supportsFontDrop() { return true; }
+    public java.nio.file.Path pickAsset(Runnable pastePath) {
+        try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            String file=org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(
+                    ClientPresentation.label("areahint.title_editor.import_audio"),"",
+                    stack.pointers(stack.UTF8("*.wav"),stack.UTF8("*.ttf"),stack.UTF8("*.png")),"WAV / TTF / PNG",false);
+            return file==null ? null : java.nio.file.Paths.get(file);
+        } catch (RuntimeException | LinkageError unavailable) {
+            pastePath.run();
+            return null;
+        }
+    }
     abstract void fontFiles(java.util.List<java.nio.file.Path> paths);
     @Override public void addPacks(java.util.List<java.nio.file.Path> paths) {
         fontFiles(paths);
     }
     abstract void drawMenu(int mx,int my);
+    abstract void releaseMenu();
+    @Override public void onClose() { releaseMenu(); super.onClose(); }
     void focus(TextFieldWidget field) { setListener(field); }
     TextFieldWidget field(int x,int y,int width,String label) {
         return addButton(new TextFieldWidget(font,x,y,width,18,new StringTextComponent(label)));

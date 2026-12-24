@@ -20,7 +20,11 @@ public final class DomainSoundTracker {
      * @param area 当前普通域名，null 表示位于维度域名
      * @param dimension 当前维度
      */
-    public static synchronized void update(AreaData area, Identifier dimension) {
+    public static void update(AreaData area, Identifier dimension) {
+        update(area, dimension, false);
+    }
+
+    public static synchronized void update(AreaData area, Identifier dimension, boolean timeline) {
         if (dimension == null || !ClientConfig.isEnabled()) {
             currentDomainKey = null;
             return;
@@ -35,7 +39,7 @@ public final class DomainSoundTracker {
         }
 
         currentDomainKey = nextKey;
-        SoundEventManager.playConfiguredSound();
+        if (!timeline) SoundEventManager.playConfiguredSound();
     }
 
     /**

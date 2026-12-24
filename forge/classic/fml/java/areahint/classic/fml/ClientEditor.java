@@ -47,8 +47,14 @@ public final class ClientEditor {
         ClientRegistry.registerKeyBinding(DESCRIPTION);
         try { ClassicClientSettings.load(Minecraft.getInstance().gameDir); }
         catch (java.io.IOException e) { org.apache.logging.log4j.LogManager.getLogger("areas_hint").warn("读取个人配置失败",e); }
+        ClientPresentation.setupAudio();
         ClientPresentation.applySettings();
         MinecraftForge.EVENT_BUS.register(new ClientEditor());
+    }
+
+    @SubscribeEvent
+    public void reloadAudio(net.minecraftforge.client.event.sound.SoundLoadEvent event) {
+        ClientPresentation.HUD.reloadSound();
     }
 
     @SubscribeEvent

@@ -152,6 +152,12 @@ public final class ClassicClientSettings {
                 if (!"none".equals(value) && !value.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) throw new IllegalArgumentException(value);
                 data.addProperty(field,value);
                 if (!"none".equals(value)) data.addProperty("soundPitch", number(args.length > index+1 ? args[index+1] : "1", .5,2));
+                // 选回单一提示音仅旁路多轨方案，音量指令仍只修改公共音量。
+                TitleProject audio = TitleProject.read(data.get("titleProject"));
+                if (audio != null && audio.hasCustomSound()) {
+                    audio.legacySound = true;
+                    data.add("titleProject",audio.toJson());
+                }
                 break;
             case "settp":
                 if (!ConfigData.isValidTeleportFormat(value)) throw new IllegalArgumentException(value);

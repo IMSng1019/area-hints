@@ -16,8 +16,8 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 
 /** 各页只保存选择和模拟信息；工程始终来自快捷面板的同一份草稿。 */
 final class TitleStudioPanel {
-    private static final String[] TABS = {"quick", "rules", "layers", "simulate", "crossing", "create"};
-    private static final int QUICK = 0, RULES = 1, LAYERS = 2, SIMULATE = 3, CROSSING = 4, CREATE = 5;
+    private static final String[] TABS = {"quick", "rules", "layers", "simulate", "crossing", "create", "audio"};
+    private static final int QUICK = 0, RULES = 1, LAYERS = 2, SIMULATE = 3, CROSSING = 4, CREATE = 5, AUDIO = 6;
     static final String[] SOURCES = {"legacy", "current", "up", "absolute", "root", "path", "dimension", "sub", "text"};
     static final String[] MOTIONS = {"inherit", "fade", "rise", "static"};
     private static final String[] VISITS = {"any", "first", "repeat"};
@@ -51,7 +51,9 @@ final class TitleStudioPanel {
     private TitleProject project() { return draft().project(); }
     private String t(String name) { return panel.t(name); }
     boolean quick() { return tab == QUICK; }
-    boolean creating() { return tab == CREATE; }
+    boolean creating() { return tab == CREATE || audio(); }
+    boolean audio() { return tab == AUDIO; }
+    TitleSequence simulation() { return sequence; }
     int layerIndex() { return layer; }
     void layerIndex(int index) { layer = Math.max(0, Math.min(index, draft().style().layers.size() - 1)); }
     void restored(int index) {
@@ -120,6 +122,12 @@ final class TitleStudioPanel {
     void openLayers() {
         selectMatch();
         tab = LAYERS;
+    }
+
+    void openAudio() {
+        if (simulating()) stop();
+        panel.workspace.sync(tab == LAYERS);
+        tab = AUDIO;
     }
 
     void openProperties(int page) {
@@ -582,7 +590,8 @@ final class TitleStudioPanel {
         if (Character.isISOControl(cp) || !Character.isValidCodePoint(cp)) return false;
         String prior = input.typed == null ? "" : input.typed;
         String next = prior + new String(Character.toChars(cp));
-        int limit = input.id.startsWith("preview_") ? 256 : input.id.endsWith("fixed") ? 128 : 16;
+        int limit = input.id.startsWith("preview_") || input.id.equals("audio_search") ? 256
+                : input.id.endsWith("fixed") ? 128 : 16;
         if (next.codePointCount(0, next.length()) <= limit) input.set(next);
         return true;
     }

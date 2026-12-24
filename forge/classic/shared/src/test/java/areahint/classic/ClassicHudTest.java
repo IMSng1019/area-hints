@@ -1,11 +1,13 @@
 package areahint.classic;
 
 import areahint.data.ConfigData;
+import areahint.titleeditor.TitleAudio;
 import areahint.titleeditor.TitleDraft;
 import areahint.titleeditor.TitleEditorPanel;
 import areahint.titleeditor.TitleProject;
 import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleProject.Source;
+import areahint.titleeditor.TitleSound;
 import areahint.titleeditor.TitleTiming;
 import areahint.titleeditor.TitleUnits;
 import java.io.IOException;
@@ -57,6 +59,69 @@ final class ClassicHudTest {
         layeredVisits(vertices);
         continuousTitles(vertices);
         formattedText(vertices);
+        timedSound(root,child);
+    }
+
+    // 用原生事件回调记录触发和停止，测试不依赖声卡、游戏资源或墙上时间。
+    private static void timedSound(String root,String child) throws IOException {
+        ConfigData original=ClassicClientSettings.get().copy();
+        ClassicHud hud=new ClassicHud();
+        List<Float> plays=new ArrayList<>();
+        int[] stops={0};
+        TitleSound sound=new TitleSound(java.nio.file.Paths.get("."),(namespace,path) -> null,(id,level,pitch) -> {
+            plays.add(level);
+            return () -> stops[0]++;
+        });
+        hud.audio(sound,() -> 1);
+        try {
+            ClassicSounds.catalog(sound,Arrays.asList("minecraft:note.harp","minecraft:block.note.harp",
+                    "minecraft:block.note_block.harp","minecraft:ui.button.click"));
+            long notes=sound.assets().stream().filter(item -> item.note>=0).count();
+            if (notes!=75 || sound.assets().get(0).pitch!=.5f || sound.assets().get(24).pitch!=2)
+                throw new AssertionError("三种事件名未映射为完整音阶");
+            ClassicEditor editor=new ClassicEditor();
+            editor.load("minecraft:overworld","["+root+","+child+"]");
+            ConfigData active=original.copy();
+            active.setSoundLevel(1);
+            active.setSoundEvent("minecraft:ui.button.click");
+            TitleProject project=new TitleProject(TitleTiming.DEFAULT);
+            TitleAudio.Track track=new TitleAudio.Track();
+            project.styles.get(0).audio.add(track);
+            track.volume=.5f;
+            TitleAudio.Clip clip=new TitleAudio.Clip("minecraft:note.harp",1000);
+            clip.volume=.5f;
+            track.clips.add(clip);
+            TitleAudio.Clip second=clip.copy();
+            second.time.offsetMs=500;
+            track.clips.add(second);
+            active.setTitleProject(project);
+            ClassicClientSettings.save(active);
+            long now=1_000_000_000L;
+            if (!hud.update(editor,"Root","Wilderness","#ffffff",now) || !hud.customSound()
+                    || hud.update(editor,"Root","Wilderness","#ffffff",now+1)) throw new AssertionError("提示音接管错误");
+            hud.render(new Trace(),640,360,now+20_000_000L,false);
+            hud.pause(true,now+200_000_000L);
+            hud.due(now+2_000_000_000L);
+            if (!plays.equals(Arrays.asList(.25f)) || stops[0]!=1) throw new AssertionError("暂停时仍有声音");
+            ClassicClientSettings.apply(new String[]{"soundlevel","0.5"});
+            hud.pause(false,now+3_000_000_000L);
+            hud.due(now+3_300_000_000L);
+            if (!plays.equals(Arrays.asList(.25f,.125f))) throw new AssertionError("恢复后的时钟或相对音量失配 "+plays);
+            ClassicClientSettings.apply(new String[]{"replacesoundevent","none"});
+            hud.due(now+3_400_000_000L);
+            if (stops[0]!=2 || ClassicClientSettings.get().customTitleSound()
+                    || !ClassicClientSettings.get().getTitleProject().hasCustomSound()) throw new AssertionError("旧指令破坏工程");
+            if (!hud.update(editor,"Child","Wilderness","#ffffff",now+4_000_000_000L) || hud.customSound())
+                throw new AssertionError("切回原提示音后仍使用多轨");
+            ClassicClientSettings.save(active);
+            hud.clear();
+            hud.update(editor,"Root","Wilderness","#ffffff",now+5_000_000_000L);
+            hud.clear();
+            if (plays.size()!=3 || stops[0]!=3) throw new AssertionError("断线未释放声音");
+        } finally {
+            hud.clear();
+            ClassicClientSettings.save(original);
+        }
     }
 
     // 直接核验经典版渲染接口的字素、颜色与缺字回退，测试不依赖游戏或显卡。

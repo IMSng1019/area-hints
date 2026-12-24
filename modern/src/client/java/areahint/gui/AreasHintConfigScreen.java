@@ -107,9 +107,14 @@ public class AreasHintConfigScreen extends Screen {
         this.list.addGroup("screen.areahint.config.group.sound");
         // 重建控件前先把草稿量化到界面的 0.01 精度，避免显示值与最终保存值不一致。
         this.draft.setSoundLevel(ConfigData.normalizeSoundLevel(this.draft.getSoundLevel()));
-        this.list.addButton("screen.areahint.config.sound_event", cycleButton(soundEventText(), button ->
-                areahint.soundevent.SoundEventVisualController.openForConfig(
-                        this, this.draft, () -> button.setMessage(soundEventText()))));
+        this.list.addButton("screen.areahint.config.sound_event", cycleButton(soundEventText(), button -> {
+            if (draft.customTitleSound()) {
+                areahint.util.ClientScreenCompat.setScreen(this.minecraft, TitleEditorScreen.audio(this, draft));
+                return;
+            }
+            areahint.soundevent.SoundEventVisualController.openForConfig(
+                    this, this.draft, () -> button.setMessage(soundEventText()));
+        }));
         this.soundLevelSlider = new SoundLevelSlider(0, 0, COMPACT_BUTTON_WIDTH, BUTTON_HEIGHT);
         this.soundLevelInput = createSoundLevelInput();
         this.list.addButton("screen.areahint.config.sound_level", List.of(this.soundLevelSlider, this.soundLevelInput));
@@ -598,6 +603,7 @@ public class AreasHintConfigScreen extends Screen {
     }
 
     private Component soundEventText() {
+        if (draft.customTitleSound()) return Component.literal(t("screen.areahint.config.value.custom"));
         areahint.soundevent.SoundEventSelection selection = areahint.soundevent.SoundEventCatalog.fromConfig(
                 draft.getSoundEvent(), draft.getSoundPitch());
         return Component.literal(areahint.soundevent.SoundEventManager.getDisplayText(selection));

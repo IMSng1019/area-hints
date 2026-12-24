@@ -149,6 +149,15 @@ class CompatRegressions(unittest.TestCase):
                     package areahint.data;
                     public record AreaData(String name) { public String getName() { return name; } }
                     """,
+                    "areahint/soundevent/TitleAudioClient.java": """
+                    package areahint.soundevent;
+                    import areahint.titleeditor.TitleSequence;
+                    public class TitleAudioClient {
+                        public static int generation() { return 0; }
+                        public static void update(TitleSequence sequence, long ms) { sequence.advance(ms); }
+                        public static void stop(TitleSequence sequence) {}
+                    }
+                    """,
                     "areahint/soundevent/SoundEventManager.java": """
                     package areahint.soundevent;
                     public class SoundEventManager {
@@ -195,6 +204,7 @@ class CompatRegressions(unittest.TestCase):
                     package net.minecraft.client;
                     public class {minecraft} {{
                         public Object player = new Object();
+                        public boolean isPaused() {{ return false; }}
                         public static {minecraft} getInstance() {{ return new {minecraft}(); }}
                         public {minecraft} getWindow() {{ return this; }}
                         public int get{scaled}Width() {{ return 640; }}
@@ -291,6 +301,12 @@ class CompatRegressions(unittest.TestCase):
                             expect(3);
                             DomainSoundTracker.update(new AreaData("south"), nether);
                             expect(4);
+                            // 被音轨接管时仍更新去重身份，重载或切回原配置不重播。
+                            DomainSoundTracker.update(new AreaData("timeline"), nether, true);
+                            DomainSoundTracker.update(new AreaData("timeline"), nether);
+                            expect(4);
+                            DomainSoundTracker.update(new AreaData("legacy"), nether);
+                            expect(5);
                         }}
 
                         private static void expect(int count) {{
@@ -318,7 +334,7 @@ class CompatRegressions(unittest.TestCase):
                               common / "TitleTiming.java", common / "PreviewTransport.java"]
                 java_files.extend(common / f"{name}.java" for name in (
                     "TitleProject", "TitleContext", "TitleSequence", "TitleTimeline", "TitleAnimation",
-                    "TitleUnits", "TitleFormat", "TitleTypeset", "TitleLayout"))
+                    "TitleUnits", "TitleFormat", "TitleTypeset", "TitleLayout", "TitleAudio"))
                 java_files.extend(client / f"render/{name}.java" for name in (
                     "RenderManager", "TitleHudRenderer", "GLRender", "CPURender", "VulkanRender"))
                 self.run_probe(Path(temp), sources, java_files, "areahint.titleeditor.SoundProbe")

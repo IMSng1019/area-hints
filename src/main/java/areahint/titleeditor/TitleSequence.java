@@ -82,7 +82,7 @@ public final class TitleSequence {
         }
 
         void retime() {
-            duration = rows.isEmpty() ? 0 : style.startMs + style.timing.totalMs();
+            duration = Math.max(TitleAudio.end(style, false), rows.isEmpty() ? 0 : style.startMs + style.timing.totalMs());
             for (Row row : rows) {
                 for (TitleTimeline.Clip item : row.layer.clips) {
                     if (item.length(style) > 0) duration = Math.max(duration, item.end(style));
@@ -113,7 +113,8 @@ public final class TitleSequence {
 
         boolean compatible(Entry next) {
             return index == next.index && legacyFont == next.legacyFont && style.startMs == next.style.startMs
-                    && style.timing.sameAs(next.style.timing) && style.sameLayout(next.style);
+                    && style.timing.sameAs(next.style.timing) && style.sameLayout(next.style)
+                    && TitleAudio.same(style.audio, next.style.audio);
         }
     }
 
@@ -177,7 +178,7 @@ public final class TitleSequence {
         advance(now);
         gap = mode == Mode.PARALLEL ? project.gap : -1;
         columns = project.columns;
-        boolean empty = next.rows.isEmpty();
+        boolean empty = next.rows.isEmpty() && next.duration == 0;
         if (!clips.isEmpty()) {
             Entry last = clips.get(clips.size() - 1);
             switch (mode) {
@@ -185,7 +186,12 @@ public final class TitleSequence {
                 case TEXT:
                     // 同一可复用样式延续背景、饰线与闪烁时钟，重新绑定全部内容；不兼容则从零入场。
                     // 若旧段只剩新内容没有的副字幕尾声，则重新入场，不能继承已过期的位置。
-                    if (last.compatible(next) && now - last.start < next.duration) next.start = last.start;
+                    if (last.compatible(next) && now - last.start < next.duration) {
+                        next.start = last.start;
+                        // 复用同一播放实例，换字时不重启正在响的片段。
+                        next.style.audio.clear();
+                        next.style.audio.addAll(last.style.audio);
+                    }
                     clear();
                     break;
                 case CROSSFADE:
@@ -223,6 +229,20 @@ public final class TitleSequence {
         }
         // 跳帧时按到达时间连续推进，隐藏 HUD 也不会积压过期内容。
         clips.removeIf(clip -> now >= clip.end());
+    }
+
+    interface AudioConsumer {
+        void sample(Style style, long elapsedMs, float opacity);
+    }
+
+    // 独立采样声音，无需创建画面、测字或重新匹配规则。
+    void audio(long now, AudioConsumer consumer) {
+        advance(now);
+        for (Entry item : clips) {
+            if (now < item.start || item.style.audio.isEmpty()) continue;
+            float opacity = item.fadeMs == 0 ? 1 : Math.max(0, 1 - (float) (now - item.fadeAt) / item.fadeMs);
+            consumer.sample(item.style, now - item.start, opacity);
+        }
     }
 
     public List<Frame> frames(long now) {

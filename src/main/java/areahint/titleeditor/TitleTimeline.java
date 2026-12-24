@@ -2,6 +2,7 @@ package areahint.titleeditor;
 
 import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleProject.Style;
+import java.util.ArrayList;
 import java.util.List;
 
 /** 工程时间轴统一用毫秒，定位与剪辑均以触发瞬间为原点，与渲染帧率无关。 */
@@ -195,21 +196,19 @@ public final class TitleTimeline {
 
     // 波纹移动所有可编辑轨的后续片段，用统一位移保护各片段间距。
     public static void ripple(Style style, Clip except, long from, long delta) {
+        List<Clip> later = new ArrayList<>();
         for (Layer layer : style.layers) {
-            if (layer.locked) continue;
-            for (Clip item : layer.clips) {
-                long start = item.start(style);
-                if (item != except && start >= from) delta = bound(delta, -start, item.latestStart(style) - start);
-            }
+            if (!layer.locked) for (Clip item : layer.clips) if (item != except && item.start(style) >= from) later.add(item);
         }
-        if (delta == 0) return;
-        for (Layer layer : style.layers) {
-            if (layer.locked) continue;
-            for (Clip item : layer.clips) {
-                long start = item.start(style);
-                if (item != except && start >= from) item.move(style, start + delta);
-            }
+        for (TitleAudio.Track track : style.audio) {
+            if (!track.locked) for (TitleAudio.Clip item : track.clips)
+                if (item.time != except && item.time.start(style) >= from) later.add(item.time);
         }
+        for (Clip item : later) {
+            long start = item.start(style);
+            delta = bound(delta, -start, item.latestStart(style) - start);
+        }
+        if (delta != 0) for (Clip item : later) item.move(style, item.start(style) + delta);
     }
 
     // 滚动只移动相邻片段的公共切点，外侧边界保持不变，不能超过任一侧原素材。

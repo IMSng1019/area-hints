@@ -19,15 +19,26 @@ final class TitleKeyPanel {
             "spacing", "outline", "glow", "background", "reveal", "wave", "blur", "particles"};
     private final TitleWorkspace work;
     private final TitleTracksPanel tracks;
+    private final TitleAudioPanel audio;
     private Key selected;
 
     TitleKeyPanel(TitleWorkspace work, TitleTracksPanel tracks) {
-        this.work = work;
-        this.tracks = tracks;
+        this(work, tracks, null);
     }
 
-    private boolean editable() { return work.clip() != null && work.layer() != null && !work.layer().locked; }
-    private List<Key> list() { return work.clip().animation.keys(work.property); }
+    TitleKeyPanel(TitleWorkspace work, TitleTracksPanel tracks, TitleAudioPanel audio) {
+        this.work = work;
+        this.tracks = tracks;
+        this.audio = audio;
+    }
+
+    // 音量包络只占一个 0–1 通道，源时间映射、插值和控制柄与视觉关键帧共用。
+    private Clip clip() { return audio == null ? work.clip() : audio.clip() == null ? null : audio.clip().time; }
+    private Property property() { return audio == null ? work.property : Property.OPACITY; }
+    private boolean editable() {
+        return clip() != null && (audio == null ? !work.layer().locked : !audio.track().locked);
+    }
+    private List<Key> list() { return clip().animation.keys(property()); }
 
     private String name(Property p) {
         String id = PROPERTIES[p.ordinal()];
@@ -45,10 +56,10 @@ final class TitleKeyPanel {
         return value;
     }
 
-    private long time(Key key) { return work.clip().absolute(work.style(), key.ms); }
+    private long time(Key key) { return clip().absolute(work.style(), key.ms); }
 
     private long local(long absolute) {
-        Clip clip = work.clip();
+        Clip clip = clip();
         Style style = work.style();
         return clip.source(style, Math.max(clip.start(style), Math.min(absolute, clip.end(style))));
     }
@@ -58,7 +69,7 @@ final class TitleKeyPanel {
         return null;
     }
 
-    private void select(Key key) {
+    void select(Key key) {
         selected = key;
         tracks.seek(time(key));
     }
@@ -70,18 +81,23 @@ final class TitleKeyPanel {
         Key key = at(ms);
         if (key == null) {
             if (list().size() >= TitleAnimation.MAX_KEYS) return;
-            TitleAnimation animation = work.clip().animation;
-            key = new Key(ms, animation.value(work.property, ms));
-            animation.put(work.property, key);
+            TitleAnimation animation = clip().animation;
+            key = new Key(ms, animation.value(property(), ms));
+            animation.put(property(), key);
         }
         select(key);
     }
 
-    private Key current() {
-        if (work.clip() == null || list().isEmpty()) return null;
-        if (list().contains(selected)) return selected;
+    private boolean available(Key key) {
+        return audio == null || key.ms >= local(clip().start(work.style())) && key.ms <= local(clip().end(work.style()));
+    }
+
+    Key current() {
+        if (clip() == null || list().isEmpty()) return null;
+        if (list().contains(selected) && available(selected)) return selected;
         Key nearest = null;
         for (Key key : list()) {
+            if (!available(key)) continue;
             if (nearest == null || Math.abs(time(key) - work.transport.position())
                     < Math.abs(time(nearest) - work.transport.position())) nearest = key;
         }
@@ -90,14 +106,20 @@ final class TitleKeyPanel {
 
     void skip(int delta) {
         Key key = current();
-        if (key != null) select(list().get(Math.floorMod(list().indexOf(key) + delta, list().size())));
+        if (key == null) return;
+        int index = list().indexOf(key);
+        do {
+            index = Math.floorMod(index + delta, list().size());
+        } while (!available(list().get(index)));
+        select(list().get(index));
     }
 
     // 用户通常在补完末帧后打开曲线，此时默认编辑末帧之前的有效区间。
     void openCurve() {
         Key key = current();
         if (key != null && list().size() > 1 && key == list().get(list().size() - 1)) {
-            selected = list().get(list().size() - 2);
+            Key previous = list().get(list().size() - 2);
+            if (available(previous)) selected = previous;
         }
     }
 
@@ -122,17 +144,20 @@ final class TitleKeyPanel {
         if (at(ms) != null) return;
         Key copy = original.copy();
         copy.ms = ms;
-        work.clip().animation.put(work.property, copy);
+        clip().animation.put(property(), copy);
         select(copy);
     }
 
-    private boolean move(Key key, long absolute) {
-        long ms = local(absolute);
+    boolean move(Key key, long absolute) {
+        return moveSource(key, local(absolute));
+    }
+
+    boolean moveSource(Key key, long ms) {
         if (ms != key.ms) {
             if (at(ms) != null) return false;
             list().remove(key);
             key.ms = ms;
-            work.clip().animation.put(work.property, key);
+            clip().animation.put(property(), key);
         }
         select(key);
         return true;
@@ -140,42 +165,49 @@ final class TitleKeyPanel {
 
     void tools(Canvas c, int x, int y, int w) {
         int cell = w / 7;
-        Property property = work.property;
-        work.button(c, "key_property", name(property), x, y, cell - 1, 15, true,
-                () -> work.property = Property.values()[(property.ordinal() + 1) % Property.values().length]);
+        Property property = property();
+        String prefix = audio == null ? "" : "audio_";
+        if (audio == null)
+            work.button(c, "key_property", name(property), x, y, cell - 1, 15, true,
+                    () -> work.property = Property.values()[(property.ordinal() + 1) % Property.values().length]);
+        else work.panel.label(c, work.t("volume") + " %", x + 2, y + 3, cell - 4, ACCENT);
         if (!editable()) return;
-        work.button(c, "key_add", "+ " + work.t("keys"), x + cell, y, cell - 1, 15, false, this::insert);
+        work.button(c, prefix + "key_add", "+ " + work.t("keys"), x + cell, y, cell - 1, 15, false, this::insert);
         Key key = current();
         if (key == null) return;
-        work.button(c, "key_duplicate", work.t("duplicate"), x + cell * 2, y, cell - 1, 15, false, this::duplicate);
-        work.button(c, "key_delete", work.t("remove"), x + cell * 3, y, cell - 1, 15, false, this::delete);
-        work.button(c, "key_curve", work.t(CURVES[key.curve.ordinal()]), x + cell * 4, y, cell - 1, 15, false,
+        work.button(c, prefix + "key_duplicate", work.t("duplicate"), x + cell * 2, y, cell - 1, 15, false, this::duplicate);
+        work.button(c, prefix + "key_delete", work.t("remove"), x + cell * 3, y, cell - 1, 15, false, this::delete);
+        work.button(c, prefix + "key_curve", work.t(CURVES[key.curve.ordinal()]), x + cell * 4, y, cell - 1, 15, false,
                 () -> key.curve = Curve.values()[(key.curve.ordinal() + 1) % Curve.values().length]);
         String position = tracks.format(time(key));
         long old = key.ms;
-        work.field(c, "key_time", position + " " + tracks.unit(), position, x + cell * 5, y, cell - 1, 15, raw -> {
+        work.field(c, prefix + "key_time", position + " " + tracks.unit(), position, x + cell * 5, y, cell - 1, 15, raw -> {
             // 在压缩的时间轴上，不同源毫秒可能显示为同一刻，取消输入必须复原源时刻。
             if (position.equals(raw)) {
                 list().remove(key);
                 key.ms = old;
-                work.clip().animation.put(property, key);
+                clip().animation.put(property, key);
                 select(key);
                 return;
             }
             long value = tracks.parse(raw);
-            if (value < work.clip().start(work.style()) || value > work.clip().end(work.style())
+            if (value < clip().start(work.style()) || value > clip().end(work.style())
                     || !move(key, value)) throw new IllegalArgumentException();
         });
-        String value = number(key.value);
-        work.field(c, "key_value", "= " + value, value, x + cell * 6, y, w - cell * 6, 15, raw -> {
-            key.value = parse(raw, property.min, property.max);
+        int multiplier = audio == null ? 1 : 100;
+        String value = number(key.value * multiplier);
+        float original = key.value;
+        work.field(c, prefix + "key_value", "= " + value + (audio == null ? "" : "%"), value,
+                x + cell * 6, y, w - cell * 6, 15, raw -> {
+            key.value = raw.equals(value) ? original : parse(raw, property.min, property.max * multiplier) / multiplier;
             select(key);
         });
         if (work.mouseX >= x + cell * 6 && work.mouseX < x + w && work.mouseY >= y && work.mouseY < y + 15) {
             String operator = property == Property.SCALE || property == Property.OPACITY ? " × " : " + ";
             if (property == Property.REVEAL || property == Property.WAVE || property == Property.BLUR
                     || property == Property.PARTICLES) operator = " = ";
-            work.hint(name(property) + operator + value + "  [" + number(property.min) + ", " + number(property.max) + "]");
+            if (audio == null) work.hint(name(property) + operator + value + "  [" + number(property.min) + ", " + number(property.max) + "]");
+            else work.hint(work.t("volume") + " × " + value + "%  [0, 100]");
         }
     }
 

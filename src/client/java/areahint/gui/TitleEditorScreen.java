@@ -31,7 +31,29 @@ public final class TitleEditorScreen extends Screen {
         panel = new TitleEditorPanel(ClientConfig.copy(), titleFont == null ? "Minecraft" : titleFont.name(),
                 live != null, I18nManager::translate);
         panel.fonts(ClientConfig.titleFonts().names());
+        areahint.soundevent.TitleAudioClient.attach(panel);
         if (live != null) panel.liveContext(live.context());
+    }
+
+    public static TitleEditorScreen audio(Screen parent, ConfigData settings) {
+        TitleEditorScreen screen = new TitleEditorScreen(parent, settings);
+        screen.panel.openAudio();
+        return screen;
+    }
+
+    @Override
+    public void removed() {
+        panel.closeAudio();
+        super.removed();
+    }
+
+    @Override
+    //? if >=1.21.4 {
+    /*public void onFilesDropped(java.util.List<java.nio.file.Path> paths) {*/
+    //?} else {
+    public void filesDragged(java.util.List<java.nio.file.Path> paths) {
+    //?}
+        panel.importFiles(paths);
     }
 
     public static TitleEditorScreen fonts(Screen parent, ConfigData settings) {

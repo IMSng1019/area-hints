@@ -115,7 +115,8 @@ final class ClassicMenuSettings {
                     : t(fontDraft.preview()!=null ? "screen.areahint.config.font.reset" :
                     ui.host.supportsFontDrop() ? "screen.areahint.config.font.drop" : "screen.areahint.config.font.path");
             case "replacesubtitlesize": return size(draft.getSubtitleSize());
-            case "replacesoundevent": return "none".equals(draft.getSoundEvent()) ? t("commandui.common.none") : draft.getSoundEvent()+" ×"+draft.getSoundPitch();
+            case "replacesoundevent": return draft.customTitleSound() ? t("screen.areahint.config.value.custom")
+                    : "none".equals(draft.getSoundEvent()) ? t("commandui.common.none") : draft.getSoundEvent()+" ×"+draft.getSoundPitch();
             case "language": return language(draft.getLanguage());
             case "languageLocked": return on(draft.isLanguageLocked());
             case "bound": return on(draft.isBoundVizEnabled());
@@ -234,6 +235,13 @@ final class ClassicMenuSettings {
         for (String id:ui.host.soundIds()) ids.add(id);
         ui.open(label("replacesoundevent"),p -> {
             p.searchable=true;
+            TitleProject project=draft.getTitleProject();
+            if (project!=null && project.hasCustomSound()) {
+                p.action(t("screen.areahint.config.value.custom"),() -> {
+                    openEditor(false);
+                    ui.page.titleEditor.panel.openAudio();
+                });
+            }
             p.action(t("commandui.common.none"),() -> choose("replacesoundevent","none"));
             for (String id:ids) p.action(id,() -> sound(id));
         });
@@ -241,9 +249,9 @@ final class ClassicMenuSettings {
     private void sound(String id) {
         ui.host.previewSound(id,1);
         ui.open(id,p -> {
-            if (id.contains(":note.") || id.contains(".note.") || id.contains(".note_block.")) {
+            if (ClassicSounds.instrument(id)) {
                 for (int i=0;i<=24;i++) {
-                    final float pitch=(float)Math.pow(2,(i-12)/12d);
+                    final float pitch=ClassicSounds.pitch(i);
                     p.action((i+1)+"   ×"+String.format(Locale.ROOT,"%.3f",pitch),() -> {
                         ui.host.previewSound(id,pitch);
                         ui.confirm(id,"×"+pitch,() -> choose("replacesoundevent","select",id,Float.toString(pitch)));

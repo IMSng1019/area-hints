@@ -36,9 +36,31 @@ class GuiContractTest(unittest.TestCase):
             self.assertTrue(typography.visual)
             self.assertEqual(typography.player_states, ("title.first-unit", "title.all-units", "title.combining",
                                                        "title.reopened-unit", "title.units-hud", "title.missing-hud"))
+            audio = by_id(loader, mc)["gui.title-audio"]
+            self.assertTrue(audio.visual)
+            self.assertEqual(audio.player_states, ("title.audio-keys", "title.audio-paused", "title.audio-hud"))
         self.assertNotIn("gui.title-editor-rules", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-workspace", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-typography", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-audio", by_id("forge", "1.7.10"))
+
+    def test_title_audio_requires_a_user_fixture_and_persisted_relative_levels(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"AREA_HINT_TEST_WAV": ""}):
+            with self.assertRaisesRegex(gui_cases.GameUnavailable, "AREA_HINT_TEST_WAV"):
+                gui_cases.title_audio(None)
+        note = dict(id="minecraft:block.note_block.harp", pitch=.5, offsetMs=0)
+        keys = [dict(ms=980, value=.25, curve="EASE"), dict(ms=1080, value=.8, curve="LINEAR")]
+        sample = dict(id="title-sample.wav", volume=.6, offsetMs=0, headMs=1960, fadeInMs=50, fadeOutMs=100,
+                      animation={"OPACITY": keys})
+        tracks = [dict(clips=[note]), dict(clips=[sample], volume=.75)]
+        project = dict(version=5, legacySound=False, styles=[{}, dict(audio=tracks)])
+        gui_cases._check_audio_project(project, 980)
+        for item, change in ((project, dict(legacySound=True)), (sample, dict(volume=.2)), (note, dict(pitch=1)),
+                             (sample, dict(headMs=0)), (sample, dict(offsetMs=1960)),
+                             (keys[0], dict(curve="LINEAR")), (keys[1], dict(ms=200)), (tracks[1], dict(volume=.6))):
+            with patch.dict(item, change), self.assertRaises(AssertionError):
+                gui_cases._check_audio_project(project, 980)
 
     def test_title_reveal_needs_one_then_two_complete_letters_in_place(self):
         glyph = dict(width=10, height=14, crossbar=True)

@@ -40,6 +40,55 @@ public final class TitleEditorScreen extends Screen {
         if (live != null) panel.liveContext(live.context());
     }
 
+    private boolean attached;
+
+    @Override
+    protected void init() {
+        if (attached) return;
+        var session = areahint.soundevent.TitleAudioClient.attach(panel);
+        attached = true;
+        //? if >=26.3 {
+        /*// 26.3 移除了 TinyFD，返回原面板时重新关联声音会话，保留选择与剪辑历史。
+        session.chooser(() -> {
+            var field = new areahint.commandui.WizardTextInputScreen.FieldSpec(
+                    "areahint.title_editor.asset_path", null, "", 4096);
+            var input = new areahint.commandui.WizardTextInputScreen(this, "areahint.title_editor.import_audio",
+                    java.util.List.of(field), null, null, null, values -> {
+                        ClientScreenCompat.setScreen(minecraft, this);
+                        try {
+                            String path = values.get(0).trim();
+                            if (path.startsWith("\"") && path.endsWith("\"") && path.length() >= 2)
+                                path = path.substring(1, path.length() - 1);
+                            panel.importFiles(java.util.List.of(java.nio.file.Path.of(path)));
+                        } catch (java.nio.file.InvalidPathException invalid) {
+                            panel.importFailed();
+                        }
+                    }, null);
+            input.setReturnToParentOnCancel(true);
+            ClientScreenCompat.setScreen(minecraft, input);
+            return null;
+        });
+        *///?}
+    }
+
+    public static TitleEditorScreen audio(Screen parent, ConfigData settings) {
+        TitleEditorScreen screen = new TitleEditorScreen(parent, settings);
+        screen.panel.openAudio();
+        return screen;
+    }
+
+    @Override
+    public void removed() {
+        attached = false;
+        panel.closeAudio();
+        super.removed();
+    }
+
+    @Override
+    public void onFilesDrop(java.util.List<java.nio.file.Path> paths) {
+        panel.importFiles(paths);
+    }
+
     public static TitleEditorScreen fonts(Screen parent, ConfigData settings) {
         TitleEditorScreen screen = new TitleEditorScreen(parent, settings);
         screen.panel.openFonts();

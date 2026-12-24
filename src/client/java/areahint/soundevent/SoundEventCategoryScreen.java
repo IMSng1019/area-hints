@@ -1,7 +1,9 @@
 package areahint.soundevent;
 
 import areahint.commandui.CommandUiScreen;
+import areahint.config.ClientConfig;
 import areahint.gui.CompatEntryListWidget;
+import areahint.gui.TitleEditorScreen;
 import areahint.i18n.I18nManager;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -35,6 +37,10 @@ public final class SoundEventCategoryScreen extends CommandUiScreen {
         int bottom = Math.max(LIST_TOP + ROW_HEIGHT, this.height - FOOTER_HEIGHT);
         this.list = new CategoryListWidget(this.client, this.width, bottom - LIST_TOP, LIST_TOP);
         this.addDrawableChild(this.list);
+        if (SoundEventManager.customSound()) {
+            this.list.addCategory(t("screen.areahint.config.value.custom"), t("areahint.title_editor.audio"),
+                    () -> this.client.setScreen(TitleEditorScreen.audio(this, ClientConfig.copy())));
+        }
         this.list.addCategory(t("soundevent.button.none"), t("soundevent.hover.none"),
                 () -> this.context.select(SoundEventSelection.none()));
         for (SoundEventCatalog.Category category : SoundEventCatalog.getCategories()) {
@@ -55,7 +61,8 @@ public final class SoundEventCategoryScreen extends CommandUiScreen {
     public void render(DrawContext drawContext, int mouseX, int mouseY, float delta) {
         super.render(drawContext, mouseX, mouseY, delta);
         String currentText = t("soundevent.screen.current",
-                SoundEventManager.getDisplayText(this.context.currentSelection()));
+                SoundEventManager.customSound() ? t("screen.areahint.config.value.custom")
+                        : SoundEventManager.getDisplayText(this.context.currentSelection()));
         drawContext.drawCenteredTextWithShadow(this.textRenderer,
                 Text.literal(this.textRenderer.trimToWidth(currentText, Math.max(40, this.width - 40))),
                 this.width / 2, 32, 0xFFAAAAAA);

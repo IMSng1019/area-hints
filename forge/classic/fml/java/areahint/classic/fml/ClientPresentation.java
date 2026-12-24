@@ -5,12 +5,19 @@ import areahint.classic.ClassicEditor;
 import areahint.classic.ClassicHud;
 import areahint.classic.ClassicLocalWorld;
 import areahint.classic.ClassicMenu;
+import areahint.classic.ClassicSounds;
+import areahint.titleeditor.TitleSound;
 import areahint.classic.ClassicClientLog;
 import net.minecraft.client.util.InputMappings;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.client.MainWindow;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.audio.ISound;
+import net.minecraft.client.audio.SimpleSound;
+import net.minecraft.client.audio.SoundHandler;
+import net.minecraft.resources.IResource;
+import net.minecraft.util.SoundCategory;
 import net.minecraft.client.gui.screen.ControlsScreen;
 import net.minecraft.client.gui.screen.ReadBookScreen;
 import net.minecraft.client.resources.I18n;
@@ -37,6 +44,23 @@ final class ClientPresentation {
     private static String fallbackTitle,fallbackColor,fallbackSignature;
     private static InputMappings.Input binding;
     static ReadBookScreen description;
+
+    static void setupAudio() {
+        Minecraft mc=Minecraft.getInstance();
+        HUD.audio(new TitleSound(mc.gameDir.toPath().resolve("areas-hint"),(namespace,path) -> {
+            IResource file=mc.getResourceManager().getResource(new ResourceLocation(namespace,path));
+            return ClassicSounds.stream(file,file.getInputStream());
+        },(id,volume,pitch) -> {
+            ResourceLocation key=new ResourceLocation(id);
+            SoundHandler handler=mc.getSoundHandler();
+            if (handler.getAccessor(key)==null) return null;
+            // 仅回收这个事件实例，保留同一时刻播放的同名游戏音效。
+            ISound event=new SimpleSound(key,SoundCategory.PLAYERS,volume,pitch,false,0,
+                    ISound.AttenuationType.NONE,0,0,0,true);
+            handler.play(event);
+            return () -> handler.stop(event);
+        }),() -> mc.gameSettings.getSoundLevel(SoundCategory.MASTER)*mc.gameSettings.getSoundLevel(SoundCategory.PLAYERS));
+    }
 
     static String label(String key) {
         String text=ClassicClientSettings.translate(key);
@@ -132,6 +156,7 @@ final class ClientPresentation {
         API.tick(mc.player.getUniqueID(),mc.player,dimension,local ? LOCAL.title() : fallbackTitle,local,
                 ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc),local ? LOCAL.color() : fallbackColor,
                 local ? LOCAL.signature() : fallbackSignature,mc.player.getHealth() <= 0);
+        HUD.pause(mc.isGamePaused(),now);
         if (!(local || policy && enabled) || !ClassicClientSettings.get().isEnabled()
                 || !dimension.equals(model.dimension()) || !HUD.due(now)) return;
         String name=model.areaNameAt(ClientPlatform.x(mc),ClientPlatform.y(mc),ClientPlatform.z(mc));
@@ -234,6 +259,7 @@ final class ClientPresentation {
         return data.has(key) && data.get(key).isJsonPrimitive() ? data.get(key).getAsString() : null;
     }
     private static void playSound(Minecraft mc) {
+        if (HUD.customSound()) return;
         String sound=ClassicClientSettings.get().getSoundEvent();
         if (mc.player!=null && !"none".equals(sound)) {
             SoundEvent event=ForgeRegistries.SOUND_EVENTS.getValue(new ResourceLocation(sound));
@@ -250,7 +276,9 @@ final class ClientPresentation {
         }
         if (ClassicClientSettings.get().isEnabled()) {
             FONT.event=event;
-            try { HUD.render(FONT,w,h,System.nanoTime(),"CPU".equals(ClassicClientSettings.get().getHintRender())); }
+            long now=System.nanoTime();
+            HUD.pause(mc.isGamePaused(),now);
+            try { HUD.render(FONT,w,h,now,"CPU".equals(ClassicClientSettings.get().getHintRender())); }
             finally { FONT.event=null; }
         }
     }

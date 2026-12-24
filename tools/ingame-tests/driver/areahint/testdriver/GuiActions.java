@@ -431,6 +431,12 @@ public final class GuiActions {
         void titleEditor() throws ReflectiveOperationException {
             Object panel = Reflect.field(screen, "panel");
             Object transport = Reflect.field(panel, "transport");
+            Object sound = Reflect.field(panel, "audio");
+            if (sound != null) {
+                JsonObject state = audioState(sound, "editor");
+                result.add("audioVoices", state.get("voices"));
+                result.add("audioPcm", state.get("pcm"));
+            }
             Object draft = Reflect.field(panel, "draft");
             Object timing = Reflect.get(draft, "timing");
             result.addProperty("positionMs", (Number)Reflect.get(transport, "position"));
@@ -479,6 +485,17 @@ public final class GuiActions {
         }
     }
 
+    // 采样注册到混音器的真实声音实例，不把工程中静音、已暂停或尚未触发的片段计入。
+    private static JsonObject audioState(Object sound, String bus) throws ReflectiveOperationException {
+        JsonObject state = new JsonObject();
+        Object output = sound == null ? null : Reflect.field(sound, bus);
+        int decoded = output == null ? 0 : ((java.util.Map<?, ?>)Reflect.field(Reflect.field(output, "pcm"), "active")).size();
+        int nativeCount = output == null ? 0 : ((java.util.Map<?, ?>)Reflect.field(output, "nativeSounds")).size();
+        state.addProperty("pcm", decoded);
+        state.addProperty("voices", decoded + nativeCount);
+        return state;
+    }
+
     public static Object inspect(Object game, JsonObject request) throws Exception {
         String action=request.get("action").getAsString();
         if ("screen-bases".equals(action)) return screenBases(request);
@@ -489,6 +506,8 @@ public final class GuiActions {
             restoreWindow(game, request.get("width").getAsInt(), request.get("height").getAsInt());
             return true;
         }
+        if ("title-audio".equals(action)) return audioState(
+                Reflect.field(Reflect.type("areahint.soundevent.TitleAudioClient"), "sound"), "hud");
         if ("snapshot".equals(action)) return new Snapshot(game,screen).result;
         if (screen==null) throw new IllegalStateException("当前没有打开的游戏界面");
         boolean classic=legacy(screen);
@@ -505,13 +524,17 @@ public final class GuiActions {
                 } finally {
                     mouse(screen,end,endRow,false,false);
                 }
+            case "drop-title-audio":
             case "drop-title-font":
-                // 只向配置面板的公开拖放回调投递本轮测试字体，兼容各代混淆名称。
-                if (!screen.getClass().getSimpleName().equals("AreasHintConfigScreen")) throw new IllegalStateException("不在配置面板");
+                // 只投递本轮隔离实例中的测试文件，走游戏屏幕实际拖放回调。
+                boolean audio = action.equals("drop-title-audio");
+                if (!screen.getClass().getSimpleName().equals(audio ? "TitleEditorScreen" : "AreasHintConfigScreen"))
+                    throw new IllegalStateException("不在目标页面");
                 for (Method method : screen.getClass().getDeclaredMethods()) {
                     if (java.lang.reflect.Modifier.isPublic(method.getModifiers()) && method.getReturnType()==void.class
                             && Arrays.equals(method.getParameterTypes(),new Class<?>[]{List.class})) {
-                        method.invoke(screen, Collections.singletonList(java.nio.file.Paths.get("ingame-test", "title-sample.ttf")));
+                        method.invoke(screen, Collections.singletonList(audio ? java.nio.file.Paths.get("title-sample.wav")
+                                : java.nio.file.Paths.get("ingame-test", "title-sample.ttf")));
                         return true;
                     }
                 }

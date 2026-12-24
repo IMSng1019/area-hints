@@ -108,8 +108,23 @@ public final class TitleFontStore {
         return font;
     }
 
+    // 素材库只存档图层字体，沿用公共字体的校验和重名规则，不更改当前公共字体。
+    public static String addLayer(Path directory, Path source) throws IOException {
+        if (source.getFileName() == null || !validId(source.getFileName().toString())
+                || "minecraft".equals(source.getFileName().toString()) || !Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("无效的字体文件");
+        }
+        byte[] bytes = read(source);
+        try {
+            decode(bytes);
+        } catch (FontFormatException invalid) {
+            throw new IOException("无效的字体内容", invalid);
+        }
+        return archive(directory.resolve("title-fonts"), source.getFileName().toString(), bytes);
+    }
+
     // 同名但内容不同的字体自动编号，换公共字体时不会悄悄替换旧图层。
-    private void archive(String name, byte[] bytes) throws IOException {
+    private static String archive(Path library, String name, byte[] bytes) throws IOException {
         Files.createDirectories(library);
         if (!Files.isDirectory(library, LinkOption.NOFOLLOW_LINKS)) throw new IOException("字体目录不可用");
         String stem = validId(name) && name.length() <= 220 ? name.substring(0, name.length() - 4) : "font";
@@ -118,7 +133,7 @@ public final class TitleFontStore {
             Path dest = library.resolve(id);
             if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
                 if (Files.isRegularFile(dest, LinkOption.NOFOLLOW_LINKS) && Files.size(dest) == bytes.length
-                        && Arrays.equals(bytes, read(dest))) return;
+                        && Arrays.equals(bytes, read(dest))) return id;
                 continue;
             }
             Path temp = Files.createTempFile(library, "font-", ".tmp");
@@ -128,7 +143,7 @@ public final class TitleFontStore {
             } finally {
                 Files.deleteIfExists(temp);
             }
-            break;
+            return id;
         }
     }
 
@@ -192,7 +207,7 @@ public final class TitleFontStore {
                 Path temp = Files.createTempFile(file.getParent(), "title-font-", ".tmp");
                 try {
                     Files.write(temp, pending);
-                    archive(pendingName, pending);
+                    archive(library, pendingName, pending);
                     try {
                         Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                     } catch (AtomicMoveNotSupportedException unsupported) {

@@ -66,6 +66,15 @@ $testPython = '.\.deps\ingame-test-venv\Scripts\python.exe'
 
 同时指定 `--case gui.title-font --case gui.title-typography`，可在公共字体恢复默认后单独切换主层为入库的 TTF，对比切换前后的实际字形。
 
+用 `--case gui.title-audio` 复测音轨。将 `AREA_HINT_TEST_WAV` 指向一份可用于测试的本地音频。请选 1–60 秒、最大 16 MiB 的整数 PCM WAV，支持 8–96 kHz、单声道或双声道。脚本把副本放入隔离实例，测试报告目录将保留副本和波形截图。没有指定文件或素材全静音时，用例会记录为未运行。
+
+```powershell
+$env:AREA_HINT_TEST_WAV = 'L:\cs\agent-compat\samples\title-sample.wav'
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-audio --display 1440x900@2 --display 1280x720@3
+```
+
+脚本从音符盒目录拖入竖琴音阶，导入 WAV 并拖到另一轨。按素材起音位置修剪前导静音，移回第 0 刻后调整轨道与片段音量，设置两点渐强、淡入和淡出。它检查独立试听、试播 350 ms 后的双轨混音、暂停和定位，再用 `/areahint soundlevel` 调整总音量、比对完整工程、重开并重新进入测试域名。报告中的 `sourceTrimMs` 是原音频裁去的毫秒数，`previewMix` 和 `hudMix` 记录混音器中的活动片段。截图为 `title.audio-keys`、`title.audio-paused` 和 `title.audio-hud`。用例验证游戏内的播放调度与解码，扬声器输出和设备延迟仍需另行检查。
+
 ```powershell
 & $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-editor-rules
 ```

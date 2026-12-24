@@ -1256,6 +1256,178 @@ def title_typography(ctx):
                 _set_option(game, command, key, old)
 
 
+def _audio_trim_ms(source):
+    """定位玩家提供素材的首个有效声音，留 20 ms 余量，不改写文件。"""
+    import wave
+    with wave.open(str(source), "rb") as audio:
+        rate, width, channels = audio.getframerate(), audio.getsampwidth(), audio.getnchannels()
+        duration = audio.getnframes() * 1000 // rate
+        if not 1000 <= duration <= 60000 or not 8000 <= rate <= 96000 or channels not in (1, 2):
+            raise GameUnavailable("混音实测需要 1–60 秒、8–96 kHz 的单声道或双声道 PCM WAV")
+        # 8 位 PCM 以 128 为零，其他位深用有符号小端；过滤底噪，同时支持整体偏轻的样本。
+        threshold = max(1, (1 << (width * 8 - 1)) // 256)
+        first = None
+        while data := audio.readframes(max(1, rate // 100)):
+            start = (audio.tell() - len(data) // (channels * width)) * 1000 // rate
+            for i in range(0, len(data), width):
+                n = data[i] - 128 if width == 1 else int.from_bytes(data[i:i + width], "little", signed=True)
+                if n and first is None:
+                    first = start
+                if abs(n) >= threshold:
+                    return max(0, min(start - 20, duration - 500))
+        if first is None:
+            raise GameUnavailable("全静音 WAV 无法验证两路声音重叠")
+        return max(0, min(first - 20, duration - 500))
+
+
+def _check_audio_project(project, trim_ms):
+    assert project["version"] == 5 and not project["legacySound"], "音轨没有接管旧提示音"
+    tracks = project["styles"][1]["audio"]
+    assert len(tracks) == 2 and all(len(track["clips"]) == 1 for track in tracks), tracks
+    note, sample = (track["clips"][0] for track in tracks)
+    assert note["id"] == "minecraft:block.note_block.harp" and note["pitch"] == .5, note
+    assert sample["id"] == "title-sample.wav" and note["offsetMs"] == sample["offsetMs"] == 0, sample
+    assert sample["headMs"] == 2 * trim_ms, sample
+    assert tracks[1]["volume"] == .75 and sample["volume"] == .6, sample
+    assert sample["fadeInMs"] == 50 and sample["fadeOutMs"] == 100, sample
+    keys = sample["animation"]["OPACITY"]
+    assert [(k["ms"], k["value"]) for k in keys] == [(trim_ms, .25), (trim_ms + 100, .8)], keys
+    assert keys[0]["curve"] == "EASE", keys
+
+
+def title_audio(ctx):
+    import os
+    from shutil import copyfile
+
+    sample = Path(os.environ.get("AREA_HINT_TEST_WAV", ""))
+    if not sample.is_file():
+        raise GameUnavailable("未运行混音实测。请用 AREA_HINT_TEST_WAV 指定至少 1 秒的本地 PCM WAV")
+    trim_ms = _audio_trim_ms(sample)
+    fixture = Path(ctx.game_dir) / "title-sample.wav"
+    assert not fixture.exists(), "实测只使用没有同名音频的隔离实例"
+    copyfile(sample, fixture)
+    with session(ctx) as ui:
+        game = ui.game
+        original = game.config()
+        assert not original.get("titleProject"), "音轨测试需要无工程的隔离实例"
+        level = original.get("soundLevel", 1.0)
+
+        def click(*names):
+            for name in names:
+                ui.click(_title_control(ui, name))
+
+        def enter(name, value):
+            click(name)
+            ui.call("text", text=value)
+            ui.call("enter")
+
+        def finish(action):
+            click(action)
+            ui.screen("AreasHintConfigScreen")
+            ui.leave()
+
+        def volume(value):
+            game.call_after(f"soundlevel {value}", lambda: game.config().get("soundLevel") == value,
+                            "旧指令写入总音量")
+
+        def voices(n, after_ms=0):
+            return ui.wait_view(lambda v: v.get("audioVoices") == v.get("audioPcm") == n
+                                and v["positionMs"] >= after_ms,
+                                f"预览 {after_ms} ms 后恰好有 {n} 个解码片段")
+
+        def drag_asset():
+            item = _title_control(ui, "asset_0")
+            lane = _title_control(ui, "audio_empty")
+            assert ui.call("drag-title-head", start=item["clickX"], y=item["clickY"],
+                           end=lane["x"] + 2, endY=lane["clickY"])
+
+        try:
+            game.place(332.5, 16.5)
+            game.add(rectangle("QaAudio", 336, 12, 8, color="#55FFFF"))
+            game.place(339.5, 16.5)
+            game.wait(lambda: game.state().get("area") == "QaAudio", "首次进入实测域名")
+            compact = _open_title_editor(ui)["width"] < 550
+            click("tab_rules", "add_rule", "tab_audio")
+            enter("audio_search", "harp")
+            drag_asset()
+            _title_control(ui, "audio_lane_0")
+            if compact:
+                click("audio_drawer")
+            enter("audio_rate", "0.25")
+            assert ui.call("drop-title-audio")
+            click("audio_audition")
+            voices(1)
+            drag_asset()
+            _title_control(ui, "audio_lane_1")
+            if compact:
+                click("audio_drawer")
+            enter("audio_rate", "0.5")
+            # 半速下 1 刻对应 25 ms 源素材。没有前导静音时先试剪再还原，保护最初的瞬态。
+            if not trim_ms:
+                enter("audio_trim_left", "1")
+            enter("audio_trim_left", f"{trim_ms / 25:.2f}")
+            enter("audio_start", "0")
+            ui.evidence["sourceTrimMs"] = trim_ms
+            enter("track_volume", "75")
+            enter("audio_volume", "60")
+            enter("fade_in", "50")
+            enter("fade_out", "100")
+            enter("seek", "0")
+            click("audio_key_add")
+            enter("audio_key_value", "25")
+            click("audio_key_curve", "audio_key_curve")
+            enter("seek", "4")
+            click("audio_key_add")
+            enter("audio_key_value", "80")
+            enter("master", "80")
+            ready = voices(0)
+            ui.validate(ready)
+            ctx.record_player_state("title.audio-keys", ui.capture("audio-keys", ready))
+            click("view_tracks", "speed", "restart")
+            # 越过两枚关键帧和起音余量，检查两路声音仍在同一条视觉时间轴上播放。
+            mixed = voices(2, 350)
+            assert mixed["playing"]
+            ui.evidence["previewMix"] = {k: mixed[k] for k in ("positionMs", "audioVoices", "audioPcm")}
+            click("play")
+            paused = voices(0)
+            assert not paused["playing"]
+            enter("seek", "5")
+            located = voices(0)
+            assert located["positionMs"] == 250 and not located["playing"]
+            ctx.record_player_state("title.audio-paused", ui.capture("audio-paused", located))
+            assert not game.config().get("titleProject")
+            ui.evidence["checks"].append("拖入音符盒和 WAV，修剪起点并移回第 0 刻，试听、双轨混合、暂停与定位")
+            finish("apply")
+            project = game.config()["titleProject"]
+            _check_audio_project(project, trim_ms)
+            assert game.config()["soundLevel"] == .8
+            volume(.35)
+            assert game.config()["titleProject"] == project, "总音量改写了片段参数或曲线"
+            _open_title_editor(ui)
+            click("tab_audio", "restart")
+            voices(2)
+            finish("cancel")
+            game.place(332.5, 16.5)
+            game.wait(lambda: game.state().get("area") is None, "离开音频实测域名")
+            game.call("hud", action="clear-chat")
+            game.place(339.5, 16.5)
+            game.wait(lambda: game.state().get("area") == "QaAudio", "再次进入实测域名")
+            hud = game.wait(lambda: (v if (v := ui.call("title-audio"))["voices"] == v["pcm"] == 2 else None),
+                            "真实 HUD 同时调度两个解码片段")
+            ui.evidence["hudMix"] = hud
+            ctx.record_player_state("title.audio-hud", ui.capture("audio-hud", ui.snapshot()))
+            ui.evidence["checks"].append("应用、旧指令调整总音量、重开及真实 HUD 两路解码")
+        finally:
+            ui.leave()
+            if game.config().get("titleProject"):
+                _open_title_editor(ui)
+                click("tab_rules", "delete_rule", "tab_layers", "style+", "delete_style", "tab_quick", "reset")
+                finish("apply")
+                assert not game.config().get("titleProject")
+            if game.config().get("soundLevel", 1.0) != level:
+                volume(level)
+
+
 def panel_navigation(ctx):
     with session(ctx) as ui:
         view = ui.menu() if ui.classic else ui.panel()
@@ -1318,4 +1490,7 @@ def scenarios(target):
                               title_typography, visual=True,
                               player_states=("title.first-unit", "title.all-units", "title.combining",
                                              "title.reopened-unit", "title.units-hud", "title.missing-hud")))
+        cases.append(Scenario("gui.title-audio", "拖入音符盒和 WAV、音量线、试听、混音与 HUD 同步",
+                              title_audio, visual=True,
+                              player_states=("title.audio-keys", "title.audio-paused", "title.audio-hud")))
     return cases

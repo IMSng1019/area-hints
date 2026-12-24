@@ -2,6 +2,7 @@ package areahint.render;
 
 import areahint.AreashintClient;
 import areahint.config.ClientConfig;
+import areahint.soundevent.TitleAudioClient;
 import areahint.titleeditor.TitlePlayback;
 import areahint.titleeditor.TitleProject;
 import areahint.titleeditor.TitleContext;
@@ -16,6 +17,9 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
     private final Minecraft client;
     private final boolean cpu;
     private final TitleSequence sequence = new TitleSequence();
+    private boolean audio;
+    private long pausedAt = -1, pausedMs;
+    private int generation;
     private String currentColor;
     private String currentSubtitleColor;
 
@@ -23,7 +27,7 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
         this.client = client;
         this.cpu = cpu;
         ClientTickEvents.END_CLIENT_TICK.register(ignored -> {
-            if (sequence.active()) sequence.advance(nowMs());
+            if (sequence.active()) sequence.advance(sync());
             if (currentText != null) tick(clockMs());
         });
         HudRegistration.register(id, (context, delta) -> draw(context));
@@ -33,10 +37,46 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
 
     final void showProject(TitleProject project, TitleContext context, TitleProject.Visit visit) {
         super.clearTitle();
-        sequence.trigger(project, context, visit, nowMs());
+        if (audio && generation != TitleAudioClient.generation()) clearTitle();
+        audio = !project.legacySound && project.hasCustomSound();
+        generation = TitleAudioClient.generation();
+        sequence.trigger(project, context, visit, clock());
+        sync();
+    }
+
+    // 菜单暂停时冻结音画共用的时钟。旧的纯画面工程继续沿用原有时钟。
+    private long clock() {
+        long now = nowMs();
+        if (audio && client.isPaused()) {
+            if (pausedAt < 0) pausedAt = now;
+            return pausedAt - pausedMs;
+        }
+        if (pausedAt >= 0) {
+            pausedMs += now - pausedAt;
+            pausedAt = -1;
+        }
+        return now - pausedMs;
+    }
+
+    private long sync() {
+        long now = clock();
+        if (audio) {
+            if (generation != TitleAudioClient.generation()) {
+                clearTitle();
+            } else if (pausedAt >= 0 || client.player == null) {
+                TitleAudioClient.stop(sequence);
+            } else {
+                TitleAudioClient.update(sequence, now);
+            }
+        }
+        return now;
     }
 
     @Override public final void clearTitle() {
+        if (audio) TitleAudioClient.stop(sequence);
+        audio = false;
+        pausedAt = -1;
+        pausedMs = 0;
         sequence.clear();
         super.clearTitle();
     }
@@ -44,6 +84,7 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
     @Override
     public final void renderTitle(String title, String color, String subtitle, String subtitleColor) {
         // 只在触发时读取工程，打开草稿或应用新时长不会重置正在播放的时间轴。
+        if (audio) clearTitle();
         sequence.clear();
         TitleProject project = ClientConfig.getTitleProject();
         TitleTiming timing = project == null ? null : project.timing();
@@ -62,7 +103,7 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
         int width = client.getWindow().getGuiScaledWidth();
         int height = client.getWindow().getGuiScaledHeight();
         if (sequence.active()) {
-            TitlePreviewRenderer.drawSequence(context, width, height, sequence.frames(nowMs()),
+            TitlePreviewRenderer.drawSequence(context, width, height, sequence.frames(sync()),
                     ClientConfig.getTitleSize(), ClientConfig.getSubtitleSize(), cpu, ClientConfig.titleFonts().current(), false);
             return;
         }

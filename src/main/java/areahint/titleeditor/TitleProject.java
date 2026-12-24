@@ -124,6 +124,7 @@ public final class TitleProject {
     public static final class Style {
         public TitleTiming timing = TitleTiming.DEFAULT;
         public final List<Layer> layers = new ArrayList<>();
+        public final List<TitleAudio.Track> audio = new ArrayList<>();
         public final List<Long> markers = new ArrayList<>();
         public long startMs;
 
@@ -137,6 +138,7 @@ public final class TitleProject {
             copy.timing = timing;
             copy.startMs = startMs;
             copy.markers.addAll(markers);
+            for (TitleAudio.Track track : audio) copy.audio.add(track.copy());
             copy.layers.clear();
             copy.layers.addAll(TitleFormat.copies(layers));
             return copy;
@@ -179,7 +181,7 @@ public final class TitleProject {
                     if (clip.length(this) > 0) end = Math.max(end, clip.end(this));
                 }
             }
-            return end;
+            return Math.max(end, TitleAudio.end(this, true));
         }
     }
 
@@ -200,7 +202,7 @@ public final class TitleProject {
     public final List<TitleAnimation> animations = new ArrayList<>();
     public Mode mode = Mode.REPLACE;
     public int overlapMs = 300, limit = 4, gap = 8;
-    public boolean columns, legacyLayout, legacyFont;
+    public boolean columns, legacyLayout, legacyFont, legacySound;
 
     public TitleProject(TitleTiming timing) {
         Style base = new Style();
@@ -231,6 +233,7 @@ public final class TitleProject {
         next.columns = columns;
         next.legacyLayout = legacyLayout;
         next.legacyFont = legacyFont;
+        next.legacySound = legacySound;
         for (List<Layer> component : components) {
             next.components.add(TitleFormat.copies(component));
         }
@@ -251,13 +254,13 @@ public final class TitleProject {
     // 历史记录比较创作数据，不含画布选择、时间轴缩放和播放头位置。
     boolean sameAs(TitleProject other) {
         if (mode != other.mode || gap != other.gap || limit != other.limit || overlapMs != other.overlapMs
-                || columns != other.columns || legacyLayout != other.legacyLayout || legacyFont != other.legacyFont
+                || columns != other.columns || legacyLayout != other.legacyLayout || legacyFont != other.legacyFont || legacySound != other.legacySound
                 || styles.size() != other.styles.size() || rules.size() != other.rules.size()
                 || components.size() != other.components.size() || animations.size() != other.animations.size()) return false;
         for (int i = 0; i < styles.size(); i++) {
             Style a = styles.get(i), b = other.styles.get(i);
             if (a.startMs != b.startMs || !a.timing.sameAs(b.timing) || !a.markers.equals(b.markers)
-                    || !sameLayers(a.layers, b.layers)) return false;
+                    || !TitleAudio.same(a.audio, b.audio) || !sameLayers(a.layers, b.layers)) return false;
         }
         for (int i = 0; i < rules.size(); i++) {
             Rule a = rules.get(i), b = other.rules.get(i);
@@ -302,6 +305,18 @@ public final class TitleProject {
         return false;
     }
 
+    public boolean hasCustomSound() {
+        for (Style style : styles) if (!style.audio.isEmpty()) return true;
+        return false;
+    }
+
+    // 只接管命中样式的声音，空轨或全部静音也应保持安静。
+    public boolean handlesSound(TitleContext context, Visit visit) {
+        if (legacySound || visit == null) return false;
+        int rule = match(context, visit);
+        return !styles.get(rule < 0 ? 0 : rules.get(rule).style).audio.isEmpty();
+    }
+
     boolean usesTypography() {
         if (legacyFont) return true;
         for (Style style : styles) if (formatted(style.layers)) return true;
@@ -324,7 +339,7 @@ public final class TitleProject {
     }
 
     boolean usesTimeline() {
-        if (!components.isEmpty() || !animations.isEmpty()) return true;
+        if (!components.isEmpty() || !animations.isEmpty() || hasCustomSound()) return true;
         for (Style style : styles) {
             if (style.startMs != 0 || !style.markers.isEmpty()) return true;
             for (Layer layer : style.layers) if (layer.usesTimeline()) return true;
@@ -335,10 +350,16 @@ public final class TitleProject {
     // 旧样式指令只临时切回标准主副行，等级条件和每套样式自己的时间不变。
     public Style effectiveStyle(int index) {
         Style style = styles.get(index);
-        if (!legacyLayout) return style;
+        if (!legacyLayout) {
+            if (!legacySound || style.audio.isEmpty()) return style;
+            Style visual = style.copy();
+            visual.audio.clear();
+            return visual;
+        }
         Style standard = new Style();
         standard.timing = style.timing;
         standard.startMs = style.startMs;
+        if (!legacySound) standard.audio.addAll(style.audio);
         return standard;
     }
 

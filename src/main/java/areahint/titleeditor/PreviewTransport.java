@@ -5,6 +5,8 @@ import areahint.titleeditor.TitleProject.Style;
 /** 预览独享的播放头。外部传入单调时钟，定位不会触发域名检测或声音。 */
 final class PreviewTransport {
     private long positionMs, lastMs;
+    private long pass;
+    long pass() { return pass; }
     private double fraction;
     private boolean playing;
     private boolean still = true;
@@ -45,7 +47,10 @@ final class PreviewTransport {
         lastMs = now;
         positionMs += (long) elapsed;
         fraction = elapsed - (long) elapsed;
-        if (loop && total > 0) positionMs %= total;
+        if (loop && total > 0) {
+            if (positionMs >= total) pass++;
+            positionMs %= total;
+        }
         else if (positionMs >= total) {
             positionMs = total;
             playing = false;
@@ -61,6 +66,7 @@ final class PreviewTransport {
             playing = false;
         } else {
             if (still || positionMs >= total) seek(0, total);
+            if (positionMs == 0) pass++;
             still = false;
             lastMs = now;
             playing = total > 0;

@@ -19,7 +19,7 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 final class TitleTracksPanel {
     private static final String[] PAGES = {"tracks", "keys", "curve"};
     private static final String[] TOOLS = {"trim", "ripple", "roll", "stretch_time"};
-    private static final String[] BINDINGS = {"fixed_time", "start", "enter_end", "exit_start", "end", "ratio"};
+    static final String[] BINDINGS = {"fixed_time", "start", "enter_end", "exit_start", "end", "ratio"};
     private static final String[] PHASES = {"enter", "hold", "exit"};
     private static final int[] COLORS = {0xff74baff, ACCENT, 0xffffb676};
     private static final int[] UNITS = {TitleTiming.TICK_MS, 1000, 1};
@@ -70,6 +70,7 @@ final class TitleTracksPanel {
 
     private long position() { return work.transport.position(); }
     void seek(long ms) { work.transport.seek(ms, work.style()); }
+    void freeze(TitleTrackAxis axis) { dragSpan = axis.span; }
 
     void draw(Canvas c, int x, int y, int w, int h) {
         Style style = work.style();
@@ -85,7 +86,12 @@ final class TitleTracksPanel {
         if (dragSpan == 0) start = Math.min(start, Math.max(0, extent - view));
         TitleTrackAxis axis = new TitleTrackAxis(x + header + 3, x + w - 5, start, view, style, snap);
         toolbar(c, x, y, w, axis);
-        if (page == 0) clipTools(c, x, y + 16, w);
+        TitleAudioPanel audio = work.audio;
+        boolean sound = work.studio.audio();
+        if (sound) {
+            audio.timeline(c, x, y, w, h, header, axis);
+            if (audio.page == 2) return;
+        } else if (page == 0) clipTools(c, x, y + 16, w);
         else {
             keys.tools(c, x, y + 16, w);
             if (page == 2) {
@@ -93,24 +99,8 @@ final class TitleTracksPanel {
                 return;
             }
         }
-        int rows = Math.max(1, (h - 46) / 15);
-        int count = page == 0 ? style.layers.size() : Property.values().length;
-        if (page == 0 && work.layer() != focus) {
-            focus = work.layer();
-            int index = count - 1 - style.layers.indexOf(focus);
-            if (index < scroll || index >= scroll + rows) scroll = Math.max(0, index - rows / 2);
-        }
-        scroll = Math.max(0, Math.min(scroll, count - rows));
-        ruler(c, x, y + 32, header, axis, count, rows);
+        if (!sound) lanes(c, x, y, h, header, axis, style);
         int top = y + 46;
-        int step = Math.min(23, (h - 46) / Math.max(1, Math.min(rows, count)));
-        for (int i = 0; i < Math.min(count, rows); i++) {
-            int ty = top + i * step;
-            if (page == 0) {
-                int index = count - 1 - i - scroll;
-                lane(c, x, ty, header, step - 1, axis, index);
-            } else keys.lane(c, x, ty, header, step - 1, axis, i);
-        }
         // 标记和播放头最后覆盖，拖动时能直接看出多轨是否对齐。
         for (long mark : style.markers) {
             if (!axis.visible(mark)) continue;
@@ -125,11 +115,40 @@ final class TitleTracksPanel {
         }
     }
 
+    private void lanes(Canvas c, int x, int y, int h, int header, TitleTrackAxis axis, Style style) {
+        int rows = Math.max(1, (h - 46) / 15);
+        int count = page == 0 ? style.layers.size() + style.audio.size() : Property.values().length;
+        if (page == 0 && work.layer() != focus) {
+            focus = work.layer();
+            int index = style.layers.size() - 1 - style.layers.indexOf(focus);
+            if (index < scroll || index >= scroll + rows) scroll = Math.max(0, index - rows / 2);
+        }
+        scroll = Math.max(0, Math.min(scroll, count - rows));
+        ruler(c, x, y + 32, header, axis, count, rows);
+        int top = y + 46;
+        int step = Math.min(23, (h - 46) / Math.max(1, Math.min(rows, count)));
+        for (int i = 0; i < Math.min(count, rows); i++) {
+            int ty = top + i * step;
+            if (page == 0) {
+                int index = style.layers.size() - 1 - i - scroll;
+                if (index >= 0) lane(c, x, ty, header, step - 1, axis, index);
+                else work.audio.lane(c, x, ty, header, step - 1, axis, -index - 1);
+            } else keys.lane(c, x, ty, header, step - 1, axis, i);
+        }
+    }
+
     private void toolbar(Canvas c, int x, int y, int w, TitleTrackAxis axis) {
         int tab = w * 12 / 100;
+        boolean audio = work.studio.audio();
         for (int i = 0; i < PAGES.length; i++) {
             final int value = i;
-            work.button(c, "view_" + PAGES[i], work.t(PAGES[i]), x + i * tab, y, tab - 1, 15, page == i, () -> {
+            work.button(c, "view_" + PAGES[i], work.t(PAGES[i]), x + i * tab, y, tab - 1, 15,
+                    (audio ? work.audio.page : page) == i, () -> {
+                if (audio) {
+                    work.audio.page = value;
+                    if (value == 2) work.audio.keys.openCurve();
+                    return;
+                }
                 page = value;
                 if (page == 2) keys.openCurve();
                 focus = null;
@@ -165,8 +184,13 @@ final class TitleTracksPanel {
         }
     }
 
-    private void ruler(Canvas c, int x, int y, int header, TitleTrackAxis axis, int count, int rows) {
-        if (page == 0) {
+    void ruler(Canvas c, int x, int y, int header, TitleTrackAxis axis, int count, int rows) {
+        if (work.studio.audio()) {
+            TitleAudioPanel audio = work.audio;
+            if (audio.scroll > 0) work.button(c, "tracks_up", "↑", x, y, 17, 13, false, () -> audio.scroll--);
+            if (audio.scroll + rows < count)
+                work.button(c, "tracks_down", "↓", x + header - 17, y, 17, 13, false, () -> audio.scroll++);
+        } else if (page == 0) {
             if (scroll > 0) work.button(c, "tracks_up", "↑", x, y, 17, 13, false, () -> scroll--);
             if (scroll + rows < count) work.button(c, "tracks_down", "↓", x + header - 17, y, 17, 13, false, () -> scroll++);
         } else {
@@ -405,6 +429,10 @@ final class TitleTracksPanel {
                 for (Layer track : style.layers) {
                     if (track.locked) continue;
                     for (Clip item : track.clips) if (item.start(style) >= b) save(item);
+                }
+                for (TitleAudio.Track track : style.audio) {
+                    if (track.locked) continue;
+                    for (TitleAudio.Clip item : track.clips) if (item.time.start(style) >= b) save(item.time);
                 }
             } else if (edge == 0 && work.selected.size() > 1) {
                 for (Layer track : work.selected) {

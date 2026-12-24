@@ -712,7 +712,7 @@ The client configuration is stored at `areas-hint/config.json` in the game direc
 
 Hold the action key (**X** by default) and open **Settings → Area Title Editor**. The editor reads your active settings. To change your font, title style or sound first, save those changes in Settings before opening the editor.
 
-- The preview uses the current location's title, colors and subtitle. Areas without a subtitle show just the title. Switch to sample text using **Area preview** or use **Full-screen preview** to see the actual HUD scale. Previews are silent.
+- The preview uses the current location's title, colors and subtitle. Areas without a subtitle show just the title. Switch to sample text using **Area preview** or use **Full-screen preview** to see the actual HUD scale. Preview playback includes the active audio tracks. Pausing, seeking and stepping through ticks are silent.
 - Use the size buttons to cycle through presets or click a value to enter a scale from 0.1 to 8. Subtitles also support automatic sizing. The `titlesize` and `replacesubtitlesize` commands still change sizes independently.
 - Enter durations in ticks. Each tick lasts 50 ms. Fade in, hold and fade out default to 10, 60 and 6 ticks. Set the hold to 100 ticks and the title starts moving up at tick 110 and disappears at tick 116. Drag to seek, press Space to play or pause, and use the arrow keys to move one tick at a time.
 - **Apply** saves the local project for the next entry. **Cancel** discards the draft. **Default timing** resets just the selected style. The project stores no world data, samples or visit history.
@@ -753,7 +753,21 @@ Custom layouts appear as **Custom** in title style settings. Choosing an origina
 - In **Relative layout**, set minimum and maximum text width, with 0 for no extra constraint. Screen percentages align the object's edges or center with the screen. Layer and group anchors place the object outside the reference at 0% and 100%. For example, choose a layer, set X to 100% and Y to 50%, then add an X offset of 8 in **Transform**. The object stays 8 pixels to the right of its reference. A missing subtitle also hides layers attached to it.
 - Click ◇ to animate letter spacing, outline, glow or background relative to their base values. **Visual effects** adds keyframes for character reveal, wave, blur and particles. Glow and blur use multiple offset glyph draws, which cost more on long passages.
 
-These text features use local project format 4. Projects using only earlier features retain format 1, 2 or 3. Projects reference fonts by local filename. The timeline edits visual tracks. Sounds still use the existing settings and real area entry events.
+These text features use local project format 4. Earlier projects retain format 1, 2 or 3 until they use newer features. Audio tracks use format 5. Local font and audio references contain only filenames.
+
+#### Add sound to a title
+
+1. Open **Audio**. Use the arrows in the library to browse note blocks, your current entry sound, local files and game sounds. Search by instrument or sound ID. Each note block instrument has 25 pitches numbered 0–24. Select an item and click **Audition** to hear it on its own. In a narrow window, switch between **Properties** and **Library** at the top left.
+2. Drag a note to an empty row at tick 0. Drop a local WAV into the editor or click **Import**, then drag the file onto another track. **Insert** places a clip at the playhead. Press Space to play both tracks. Align sounds with visual keyframes using markers, or bind a clip to the start of the exit phase so it moves when you change the hold duration.
+3. Drag the middle of a waveform to move a clip across time or between tracks. Drag either edge to trim, or put the playhead inside the clip and click **Split**. Use the inspector to audition that clip, adjust pitch (0.5–2), speed (0.25–4) and volume, or set fades in source milliseconds. Splitting preserves the original envelope. Drag track names such as A1 to reorder tracks. Each track has lock, mute and solo controls.
+4. Click the waveform in **Keyframes**, or move the playhead and click **+ Keyframes**. Drag horizontally to change time or vertically to adjust volume. Enter percentages from 0 to 100. Delete removes a point. The left point controls the transition to the next one. Edit Bézier handles in **Curve**. Master, track and clip levels multiply with the envelope and fades. The **Quick** page and `/areahint soundlevel 0.4` adjust only the master level.
+5. Click **Apply**. Styles with audio tracks take over the original entry sound, even if all clips are muted or deleted. Styles without tracks keep the original sound. Choose **Use original sound** or select an event with `/areahint replacesoundevent` to switch back while keeping the tracks. **Enable multitrack audio** restores them.
+
+**Local files and playback**
+
+- Import mono or stereo integer PCM WAV files at 8–96 kHz and 8, 16, 24 or 32 bits, up to 60 seconds and 16 MiB. WAV and PNG files go into `areas-hint/title-media/`. Fonts use `title-fonts/`. Identical files are reused. Cancelling the draft keeps imported assets. On 26.3 and some classic Forge clients, paste the full path to select a file.
+- To relink a missing clip, select it, select a different file and click **Replace asset**. Timing, cuts, fades and keyframes stay intact. A shorter replacement leaves silence at the end. The library also lets you apply fonts, components and motions. PNG files up to 4096 × 4096 and 16 MiB can be stored for future use.
+- Game events reference the current resource pack by ID. The editor uses the first variant for repeatable playback. If decoding fails, the editor flags the event and uses native playback from the beginning only. These events cannot show a waveform, resume mid-clip or change gain continuously. The mixer follows the game master and player levels and uses the default Java Sound device, which can differ from the selected in-game output device.
 
 #### Switching areas
 

@@ -7,6 +7,10 @@ import areahint.titleeditor.TitleTiming;
 import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Collections;
 
 /** 桥接经典版菜单与共用编辑器，预览画布按真实游戏窗口排版，再缩放至面板。 */
 final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Painter {
@@ -28,7 +32,24 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         cpu = "CPU".equals(active.getHintRender());
         panel = new TitleEditorPanel(active,font == null ? "Minecraft" : font.name(),live,ui::t);
         panel.fonts(ClassicClientSettings.titleFonts.names());
+        if (hud != null) hud.attach(panel,ui.host,this::pastePath);
         if (live) panel.liveContext(hud.context());
+    }
+
+    // 无原生文件选择器的旧版复用游戏文本框，取消后原样返回当前工程。
+    private void pastePath() {
+        ui.input(ui.t("areahint.title_editor.asset_path"),"",4096,value -> {
+            String name=value.trim();
+            if (name.length()>=2 && name.startsWith("\"") && name.endsWith("\"")) name=name.substring(1,name.length()-1);
+            try {
+                Path path=Paths.get(name);
+                if (!path.isAbsolute()) { ui.showError("areahint.title_editor.asset_path"); return; }
+                ui.back();
+                panel.importFiles(Collections.singletonList(path));
+            } catch (InvalidPathException badPath) {
+                ui.showError("areahint.title_editor.asset_path");
+            }
+        });
     }
 
     void draw(ClassicMenuLayout.Paint paint,int width,int height,int mx,int my) {
@@ -42,7 +63,7 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         TitleEditorPanel.Action action = panel.press(x,y,button,System.nanoTime()/1_000_000L,additive);
         if (action == TitleEditorPanel.Action.CANCEL) ui.back();
         if (action != TitleEditorPanel.Action.APPLY) return;
-        // 只提交编辑器负责的字段；外层设置未确认的字体、声音等仍由外层控制。
+        // 只提交编辑器负责的字段，外层尚未确认的其他选项仍由外层控制。
         ConfigData next = ClassicClientSettings.get().copy();
         panel.mergeInto(next);
         try {

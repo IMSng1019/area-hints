@@ -105,6 +105,7 @@ final class TitleCanvas {
         TitleDraft draft = work.panel.draft();
         long pos = work.transport.position();
         c.preview(x, y, width, height, draft.titleSize(), draft.subtitleSize(), draft.timing().at(pos), pos);
+        if (work.studio.audio()) return;
         if (!work.transport.playing()) selection(c);
         if (guideX >= 0) rect(c, guideX, y, guideX + 1, y + height, 0xffffb676);
         if (guideY >= 0) rect(c, x, guideY, x + width, guideY + 1, 0xffffb676);

@@ -106,6 +106,13 @@ def apply(root: Path, version: str):
     for path in package.rglob("*.java"):
         original = path.read_text("utf-8")
         source = adapt_chat(adapt_world(original, numbers), numbers)
+        if path.name == "TitleAudioClient.java" and numbers < (1, 19):
+            # 1.18.2 以前获取资源时同时持有元数据流，随解码输入一并释放。
+            source = source.replace("return client.getResourceManager().open(id);",
+                                    """var resource = client.getResourceManager().getResource(id);
+                return new java.io.FilterInputStream(resource.getInputStream()) {
+                    @Override public void close() throws java.io.IOException { resource.close(); }
+                };""")
         if path.name == "AreashintClient.java":
             source = source.replace("initBoundViz();", "initBoundViz();\n"
                                     "\t\tnet.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.LAST.register(context ->\n"

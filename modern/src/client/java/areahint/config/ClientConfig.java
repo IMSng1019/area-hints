@@ -51,6 +51,7 @@ public class ClientConfig {
     public static void load() {
         Path configFile = AreashintClient.getConfigFile();
         config = FileManager.readConfigData(configFile);
+        areahint.soundevent.TitleAudioClient.changed();
         activeTitleProject = config.getTitleProject();
         titleFonts = new TitleFontStore(configFile.getParent());
         loaded = true;
@@ -109,6 +110,7 @@ public class ClientConfig {
         ConfigData next = copy();
         draft.mergeInto(next);
         if (!loaded || !FileManager.writeConfigData(AreashintClient.getConfigFile(), next)) return false;
+        areahint.soundevent.TitleAudioClient.changed();
         config = next;
         activeTitleProject = config.getTitleProject();
         return true;
@@ -123,6 +125,8 @@ public class ClientConfig {
             return;
         }
 
+        if (!java.util.Objects.equals(config.titleProjectJson(), newConfig.titleProjectJson()))
+            areahint.soundevent.TitleAudioClient.changed();
         config = newConfig.copy();
         activeTitleProject = config.getTitleProject();
         save();
@@ -394,6 +398,11 @@ public class ClientConfig {
     public static void setSoundSelection(String soundEvent, float soundPitch) {
         config.setSoundEvent(soundEvent);
         config.setSoundPitch(soundPitch);
+        if (config.customTitleSound()) {
+            config.useLegacySound();
+            activeTitleProject = config.getTitleProject();
+            areahint.soundevent.TitleAudioClient.changed();
+        }
         save();
     }
 }

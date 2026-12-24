@@ -1,5 +1,6 @@
 package areahint.titleeditor;
 
+import areahint.font.TitleSprites;
 import areahint.titleeditor.TitleAudio.Clip;
 import areahint.titleeditor.TitleAudio.Track;
 import areahint.titleeditor.TitleProject.Style;
@@ -44,6 +45,8 @@ public final class TitleSound {
 
     private final TitleGameAudio game;
     private final TitleMedia media;
+    private final Resources resources;
+    private TitleSprites hudSprites, previewSprites;
     private final Events events;
     private final Bus hud, editor;
     private final List<Asset> catalog = new ArrayList<>();
@@ -57,6 +60,7 @@ public final class TitleSound {
     private float outputLevel = 1;
 
     public TitleSound(Path configDir, Resources resources, Events events) {
+        this.resources = resources;
         game = new TitleGameAudio(resources);
         media = new TitleMedia(configDir, game::resolve);
         this.events = events;
@@ -93,11 +97,23 @@ public final class TitleSound {
 
     public void chooser(Supplier<Path> picker) { chooser = picker; }
 
-    TitleMedia media() { return media; }
+    public TitleMedia media() { return media; }
+
+    // 复用当前客户端的资源管理器和刷新通知。字库、图片仅在工程实际需要时加载。
+    public TitleSprites sprites(boolean preview) {
+        TitleSprites atlas = preview ? previewSprites : hudSprites;
+        if (atlas == null) {
+            atlas = new TitleSprites(path -> resources.open("minecraft", path));
+            if (preview) previewSprites = atlas;
+            else hudSprites = atlas;
+        }
+        return atlas;
+    }
 
     // 切换草稿时终止编辑器声音并刷新文件索引，保留 HUD 的会话和音符盒目录。
     void refreshPreview() {
         stop();
+        previewSprites = null;
         editor.fired.clear();
         media.clear();
         assets = null;
@@ -127,7 +143,8 @@ public final class TitleSound {
     }
 
     public String add(Path file) throws IOException {
-        String id = media.add(file);
+        String id = panel != null && file != null && file.getFileName() != null && TitleMedia.validImage(file.getFileName().toString())
+                ? panel.addImage(file, media) : media.add(file);
         assets = null;
         return id;
     }
@@ -206,6 +223,7 @@ public final class TitleSound {
 
     public void closePreview() {
         stop();
+        previewSprites = null;
         panel = null;
         chooser = null;
         assets = null;
@@ -218,6 +236,7 @@ public final class TitleSound {
         stop();
         media.clear();
         game.clear();
+        previewSprites = hudSprites = null;
         assets = null;
     }
 

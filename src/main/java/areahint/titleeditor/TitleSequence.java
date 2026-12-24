@@ -32,7 +32,8 @@ public final class TitleSequence {
             for (TitleTimeline.Clip clip : layer.clips) {
                 if (elapsed < clip.start(style) || elapsed >= clip.end(style)) continue;
                 TitleAnimation.Pose pose = clip.animation.pose(layer, clip.playTiming(style), clip.source(style, elapsed), opacity);
-                if (pose.units.enabled()) pose.plan = clip.plan(style, layer.glyphs, layer.measured == null ? null : layer.measured.lines);
+                if (pose.units.enabled() && layer.glyphs != null)
+                    pose.plan = clip.plan(style, layer.glyphs, layer.measured == null ? null : layer.measured.lines);
                 poses.add(pose);
             }
         }
@@ -59,8 +60,11 @@ public final class TitleSequence {
                     layer.bind(style, Collections.emptyList(), false);
                     continue;
                 }
-                List<TitleContext.Part> parts = context.parts(layer);
-                if (!layer.bind(style, parts, typography) || layer.clips.stream().noneMatch(c -> c.length(style) > 0)) continue;
+                // 图片没有文字占位。切换来源时也要清掉上一次的字素计划，避免沿用旧时长。
+                boolean image = layer.source == Source.IMAGE;
+                List<TitleContext.Part> parts = image ? Collections.emptyList() : context.parts(layer);
+                boolean visible = layer.bind(style, parts, typography);
+                if (!(image ? layer.art != null : visible) || layer.clips.stream().noneMatch(c -> c.length(style) > 0)) continue;
                 rows.add(new Row(i, layer, parts));
             }
             // 缺失参照时连同从属层一起收起，环形引用不会参与绘制或拖长队列。
@@ -93,7 +97,7 @@ public final class TitleSequence {
         // 刚打开工程就定位到自动换行产生的尾段时，须先让绘制端实测，不能按未分行的长度截断。
         boolean needsMeasurement(long ms) {
             for (Row row : rows) {
-                if (row.layer.measured != null) continue;
+                if (row.layer.source == Source.IMAGE || row.layer.measured != null) continue;
                 for (TitleTimeline.Clip clip : row.layer.clips) {
                     TitleUnits u = clip.animation.units;
                     TitleTiming timing = clip.timing(style);

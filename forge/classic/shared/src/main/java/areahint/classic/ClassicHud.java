@@ -2,6 +2,8 @@ package areahint.classic;
 
 import areahint.render.AreaTitleVisibility;
 import areahint.font.TitleFont;
+import areahint.font.TitleSprites;
+import areahint.titleeditor.TitleMedia;
 import areahint.data.ConfigData;
 import areahint.titleeditor.TitleContext;
 import areahint.titleeditor.TitleContext.Part;
@@ -308,6 +310,12 @@ public final class ClassicHud {
         TitleLayout.draw(frames,width,height,ConfigData.getSizeScale(titleSize),
                 ClassicClientSettings.scale(titleSize,subtitleSize),painter.fontHeight(),new TitleLayout.Painter() {
             private TitleFont font = inherited;
+            @Override public TitleFont typeface() { return font; }
+            @Override public TitleMedia media() { return sound == null ? null : sound.media(); }
+            @Override public TitleSprites sprites() { return sound == null ? null : sound.sprites(bounds != null); }
+            @Override public void sprite(TitleFont.Glyph sprite,float x,float y,float scale,float alpha,boolean shadow) {
+                ClassicFontTexture.draw(sprite,x,y,scale,(Math.round(alpha*255)<<24) | 0xffffff,shadow);
+            }
             @Override public void font(String id) {
                 font = ClassicClientSettings.titleFonts.resolve(id,inherited);
             }

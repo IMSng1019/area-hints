@@ -91,6 +91,21 @@ $env:AREA_HINT_TEST_TTF = 'L:\cs\agent-compat\samples\title-sample.ttf'
 
 要复测跨版本导入，先在源版本运行 `--case gui.title-export`。将 `AREA_HINT_TEST_PACKAGE` 设为该报告的 `visual.exported` 指向的文件，再在另一版本单独运行 `--case gui.title-import`。接收端只需界面导出的测试包。
 
+### 绘画、截图分层与动态剪贴
+
+`gui.title-art-export` 和 `gui.title-art-import` 使用两个独立客户端，仅在测试实例中关闭会遮挡绘画工具栏的新手教程。联跑时每种窗口配置单独交接一个包。跨版本时先运行第一条命令，将发送端报告中 `visual.exported` 的完整路径填入第二步，再运行接收端。
+
+```powershell
+$paths = @('--no-build', '--minecraft-dir', 'L:\cs', '--cache', 'L:\cs\agent-compat\cache', '--output', 'L:\cs\agent-compat\runs')
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 @paths --display 1280x720@3 --case gui.title-art-export
+$env:AREA_HINT_TEST_ART_PACKAGE = 'L:\cs\agent-compat\runs\<发送端编号>\fabric-1.20.4\core-gui.title-art-export\game\areas-hint\title-exports\金叶.areahints'
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 26.3 @paths --display 1440x900@2 --case gui.title-art-import
+```
+
+发送端拖入本轮世界的双行 HUD 截图，从画面上的候选色块核对分层，重新框选、拆分、合并并绑定当前域名。给文字剪贴金箔后，开启横纵对称，在 32×32 原稿的左上象限画花瓣，另用蒙版隐藏叶脉。返回时间轴检查第 24 刻的暂停位置和图片层选中状态，给图片层添加 X 关键帧。导出后核对笔迹、蒙版、历史版本、所有 PNG 引用和摘要，检查原始截图没有随包导出。
+
+接收端先检查工程和素材目录为空，采集本机“北门”和“江船候渡”的原始 HUD 作对照。导入后从图层页直接打开图片原稿，撤销、重做发送端的最后一笔蒙版，读取原稿画布的同一像素，再补画、修改蒙版、另存和重新导出。全屏预览验证文字位置不变而金箔独立移动。应用后分别跨入 `H`、`HHHHHHH` 和“北门”，检查竖横笔画、中文标题与副字幕、导入原稿与实播花饰的像素重合度。报告包含 `candidateColors`、`historyPixel`、`preview`、`moved`、`hud` 和两端分享包的摘要。
+
 ### 其他界面与实播检查
 
 ```powershell

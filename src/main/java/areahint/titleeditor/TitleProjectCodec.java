@@ -34,10 +34,20 @@ final class TitleProjectCodec {
             return out;
         }
         // 仅使用等级规则、绑定或基础图层时保留第二版格式。
-        boolean audio = p.hasCustomSound();
+        // 以首次出现次序编号，保留跨样式与组件的共享关系，同像素的独立副本仍有各自的编号。
+        List<TitleArtwork> art = new ArrayList<>();
+        p.eachLayer(layer -> {
+            if (layer.art != null && !art.contains(layer.art)) art.add(layer.art);
+        });
+        boolean audio = !art.isEmpty() || p.hasCustomSound();
         boolean typography = audio || p.usesTypography();
         boolean timeline = typography || p.usesTimeline();
-        out.addProperty("version", audio ? 5 : typography ? 4 : timeline ? 3 : 2);
+        out.addProperty("version", !art.isEmpty() ? 6 : audio ? 5 : typography ? 4 : timeline ? 3 : 2);
+        if (!art.isEmpty()) {
+            JsonArray originals = new JsonArray();
+            for (TitleArtwork artwork : art) originals.add(artwork.json());
+            out.add("artworks", originals);
+        }
         if (audio) out.addProperty("legacySound", p.legacySound);
         if (typography) out.addProperty("legacyFont", p.legacyFont);
         out.addProperty("legacyLayout", p.legacyLayout);
@@ -56,14 +66,14 @@ final class TitleProjectCodec {
                 for (Long marker : style.markers) markers.add(new JsonPrimitive(marker));
                 item.add("markers", markers);
             }
-            item.add("layers", layers(style.layers, timeline));
+            item.add("layers", layers(style.layers, timeline, art));
             if (audio) item.add("audio", tracks(style.audio));
             styles.add(item);
         }
         out.add("styles", styles);
         if (timeline) {
             JsonArray components = new JsonArray();
-            for (List<Layer> component : p.components) components.add(layers(component, true));
+            for (List<Layer> component : p.components) components.add(layers(component, true, art));
             out.add("components", components);
             JsonArray animations = new JsonArray();
             for (TitleAnimation animation : p.animations) animations.add(animation(animation));
@@ -83,11 +93,15 @@ final class TitleProjectCodec {
         return out;
     }
 
-    private static JsonArray layers(List<Layer> items, boolean timeline) {
+    private static JsonArray layers(List<Layer> items, boolean timeline, List<TitleArtwork> art) {
         JsonArray layers = new JsonArray();
         for (Layer layer : items) {
             JsonObject row = new JsonObject();
             row.addProperty("source", layer.source.name());
+            if (layer.art != null) {
+                row.addProperty("art", art.indexOf(layer.art));
+                row.addProperty("textureSpeed", layer.textureSpeed);
+            }
             row.addProperty("n", layer.n);
             row.addProperty("x", layer.x);
             row.addProperty("y", layer.y);
@@ -188,8 +202,14 @@ final class TitleProjectCodec {
         if (raw == null || !raw.isJsonObject()) return null;
         JsonObject data = raw.getAsJsonObject();
         try {
-            int version = integer(data, "version", 1, 5);
+            int version = integer(data, "version", 1, 6);
             if (version == 1) return new TitleProject(readTiming(data));
+            List<TitleArtwork> art = new ArrayList<>();
+            if (version >= 6) {
+                for (JsonElement item : array(data, "artworks", TitleDocument.MAX_IMAGES))
+                    art.add(TitleArtwork.read(item.getAsJsonObject(), true));
+                if (art.isEmpty()) return null;
+            }
             TitleProject p = new TitleProject(TitleTiming.DEFAULT);
             if (version >= 5) p.legacySound = flag(data, "legacySound");
             if (version >= 4) p.legacyFont = flag(data, "legacyFont");
@@ -215,7 +235,7 @@ final class TitleProjectCodec {
                 }
                 if (version >= 5) readTracks(item, style);
                 style.layers.clear();
-                readLayers(array(item, "layers", TitleProject.MAX_LAYERS), version, style.layers);
+                readLayers(array(item, "layers", TitleProject.MAX_LAYERS), version, style.layers, art);
                 p.styles.add(style);
             }
             if (p.styles.isEmpty()) return null;
@@ -224,7 +244,7 @@ final class TitleProjectCodec {
                     JsonArray rows = item.getAsJsonArray();
                     if (rows.size() == 0 || rows.size() > TitleProject.MAX_LAYERS) return null;
                     List<Layer> layers = new ArrayList<>();
-                    readLayers(rows, version, layers);
+                    readLayers(rows, version, layers, art);
                     p.components.add(layers);
                 }
                 for (JsonElement item : array(data, "animations", TitleProject.MAX_LIBRARY)) {
@@ -240,6 +260,10 @@ final class TitleProjectCodec {
                 rule.subtitle = Filter.valueOf(string(row, "subtitle"));
                 rule.surface = Filter.valueOf(string(row, "surface"));
                 p.rules.add(rule);
+            }
+            if (!art.isEmpty()) {
+                p.eachLayer(layer -> art.remove(layer.art));
+                if (!art.isEmpty()) return null;
             }
             return p;
         } catch (IllegalArgumentException | IllegalStateException invalid) {
@@ -452,8 +476,16 @@ final class TitleProjectCodec {
         return row;
     }
 
-    private static void readLayers(JsonArray rows, int version, List<Layer> layers) {
-        for (JsonElement row : rows) layers.add(readLayer(row.getAsJsonObject(), version >= 3));
+    private static void readLayers(JsonArray rows, int version, List<Layer> layers, List<TitleArtwork> art) {
+        for (JsonElement value : rows) {
+            JsonObject row = value.getAsJsonObject();
+            Layer layer = readLayer(row, version >= 3);
+            if (row.has("art")) {
+                layer.art = art.get(integer(row, "art", 0, art.size() - 1));
+                layer.textureSpeed = decimal(row, "textureSpeed", -4096, 4096);
+            } else if (layer.source == Source.IMAGE || row.has("textureSpeed")) throw new IllegalArgumentException("art");
+            layers.add(layer);
+        }
         if (version < 4) return;
         // 先读全体，再解析向前和向后的引用，最后校验闭环。
         for (int i = 0; i < layers.size(); i++) {
@@ -508,7 +540,7 @@ final class TitleProjectCodec {
         return new TitleTiming(integer(t, "enterMs", 0, max), integer(t, "holdMs", 0, max), integer(t, "exitMs", 0, max));
     }
 
-    private static JsonArray array(JsonObject data, String key, int max) {
+    static JsonArray array(JsonObject data, String key, int max) {
         JsonElement e = data.get(key);
         if (e == null || !e.isJsonArray() || e.getAsJsonArray().size() > max) throw new IllegalArgumentException(key);
         return e.getAsJsonArray();
@@ -520,13 +552,13 @@ final class TitleProjectCodec {
         return e.getAsJsonPrimitive();
     }
 
-    private static boolean flag(JsonObject data, String key) {
+    static boolean flag(JsonObject data, String key) {
         JsonPrimitive value = primitive(data, key);
         if (!value.isBoolean()) throw new IllegalArgumentException(key);
         return value.getAsBoolean();
     }
 
-    private static String string(JsonObject data, String key) {
+    static String string(JsonObject data, String key) {
         JsonPrimitive value = primitive(data, key);
         if (!value.isString()) throw new IllegalArgumentException(key);
         return value.getAsString();
@@ -538,7 +570,7 @@ final class TitleProjectCodec {
         return value;
     }
 
-    private static int integer(JsonObject data, String key, int min, int max) {
+    static int integer(JsonObject data, String key, int min, int max) {
         int value = Integer.parseInt(number(data, key).getAsString());
         if (value < min || value > max) throw new IllegalArgumentException(key);
         return value;

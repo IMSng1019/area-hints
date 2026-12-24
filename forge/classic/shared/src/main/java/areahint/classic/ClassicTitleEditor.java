@@ -17,7 +17,7 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
     final TitleEditorPanel panel;
     private final ClassicMenuFlow ui;
     private final ConfigData outerDraft;
-    private final ClassicHud preview = new ClassicHud();
+    private final ClassicHud preview;
     private final boolean cpu;
     private ClassicMenuLayout.Paint paint;
     private int width, height;
@@ -26,6 +26,8 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         this.ui = ui;
         this.outerDraft = outerDraft;
         ClassicHud hud = ui.host.hud();
+        // 只借用客户端画笔和素材库，预览帧及播放头仍取自编辑器。
+        preview = hud == null ? new ClassicHud() : hud;
         boolean live = hud != null && hud.context() != null;
         TitleFont font = ClassicClientSettings.titleFont();
         ConfigData active = ClassicClientSettings.get();

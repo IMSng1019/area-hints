@@ -10,7 +10,7 @@ import java.util.Objects;
 public final class TitleProject {
     public static final int MAX_STYLES = 128, MAX_RULES = 512, MAX_LAYERS = 128, MAX_LIBRARY = 64;
     public enum Mode { REPLACE, CROSSFADE, QUEUE, TEXT, PARALLEL }
-    public enum Source { TITLE, CURRENT, UP, LEVEL, TOP, PATH, DIMENSION, SUBTITLE, TEXT }
+    public enum Source { TITLE, CURRENT, UP, LEVEL, TOP, PATH, DIMENSION, SUBTITLE, TEXT, IMAGE }
     public enum Motion { INHERIT, FADE, RISE, STATIC }
     public enum Visit { ANY, FIRST, RETURN }
     public enum Filter {
@@ -29,6 +29,9 @@ public final class TitleProject {
         public boolean locked, hidden, solo, floating;
         public float rotation, opacity = 1, stretch = 1;
         public TitleFormat format = new TitleFormat();
+        // 原稿一经提交即只读。复制层复用同一原稿，独立编辑时再替换引用。
+        public TitleArtwork art;
+        public float textureSpeed;
         public final List<TitleTimeline.Clip> clips = new ArrayList<>();
         // 排版缓存随草稿或 HUD 快照释放，不跟随工程复制、撤销与导出。
         transient TitleTypeset measured;
@@ -36,6 +39,7 @@ public final class TitleProject {
         transient List<TitleUnits.Glyph> glyphs;
 
         boolean typeset() {
+            if (art != null && source != Source.IMAGE) return true;
             if (!format.standard()) return true;
             for (TitleTimeline.Clip clip : clips) if (clip.animation.typeset()) return true;
             return false;
@@ -92,6 +96,8 @@ public final class TitleProject {
             copy.opacity = opacity;
             copy.stretch = stretch;
             copy.format = format.copy();
+            copy.art = art;
+            copy.textureSpeed = textureSpeed;
             copy.clips.clear();
             for (TitleTimeline.Clip clip : clips) copy.clips.add(clip.copy());
             return copy;
@@ -108,7 +114,8 @@ public final class TitleProject {
             for (int i = 0; i < clips.size(); i++) {
                 if (!clips.get(i).sameAs(other.clips.get(i))) return false;
             }
-            return format.sameAs(other.format) && source == other.source && n == other.n && x == other.x && y == other.y
+            return textureSpeed == other.textureSpeed && TitleArtwork.same(art, other.art)
+                    && format.sameAs(other.format) && source == other.source && n == other.n && x == other.x && y == other.y
                     && real == other.real && decoration == other.decoration && scale == other.scale
                     && hidden == other.hidden && solo == other.solo && floating == other.floating
                     && rotation == other.rotation && opacity == other.opacity && stretch == other.stretch
@@ -273,7 +280,17 @@ public final class TitleProject {
         for (int i = 0; i < animations.size(); i++) {
             if (!animations.get(i).sameAs(other.animations.get(i))) return false;
         }
-        return true;
+        return artworkLinks().equals(other.artworkLinks());
+    }
+
+    // 两份原稿的像素可以相同。切到独立副本也要记为一次编辑，才能撤销共享关系的改变。
+    private List<Integer> artworkLinks() {
+        java.util.Map<TitleArtwork, Integer> indices = new java.util.IdentityHashMap<>();
+        List<Integer> links = new ArrayList<>();
+        eachLayer(layer -> {
+            if (layer.art != null) links.add(indices.computeIfAbsent(layer.art, key -> indices.size()));
+        });
+        return links;
     }
 
     public int match(TitleContext context, Visit visit) {
@@ -296,6 +313,12 @@ public final class TitleProject {
         Style defaults = new Style();
         for (Style style : styles) if (!style.sameLayout(defaults, false)) return true;
         return false;
+    }
+
+    // 编解码和共享原稿替换使用相同的遍历顺序，包含未激活的组件。
+    void eachLayer(java.util.function.Consumer<Layer> action) {
+        for (Style style : styles) style.layers.forEach(action);
+        for (List<Layer> component : components) component.forEach(action);
     }
 
     public boolean hasCustomFonts() {

@@ -1517,4 +1517,13 @@ def scenarios(target):
                               visual=True, fresh_client=True,
                               player_states=("title.import-preview", "title.reexport", "title.hud-short",
                                              "title.hud-long", "title.hud-no_sub")))
+        from title_art_cases import title_art_export, title_art_import
+        cases.append(Scenario("gui.title-art-export", "截图校正、动态文字剪贴、对称花饰与蒙版原稿分享", title_art_export,
+                              visual=True, fresh_client=True,
+                              player_states=("art.segmented", "art.rebound", "art.symmetry", "art.mask",
+                                             "art.timeline", "art.export")))
+        cases.append(Scenario("gui.title-art-import", "干净客户端重绘、再次分享与金箔域名实播", title_art_import,
+                              visual=True, fresh_client=True,
+                              player_states=("art.layers", "art.history", "art.reedited", "art.reexport", "art.preview",
+                                             "art.hud-short", "art.hud-long", "art.hud-chinese")))
     return cases

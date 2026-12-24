@@ -3,6 +3,10 @@ package areahint.render;
 import areahint.data.ConfigData;
 import areahint.config.ClientConfig;
 import areahint.font.TitleFont;
+import areahint.font.TitleSprites;
+import areahint.soundevent.TitleAudioClient;
+import areahint.titleeditor.TitleMedia;
+import areahint.titleeditor.TitleSound;
 import areahint.titleeditor.TitlePlayback;
 import areahint.titleeditor.TitleTiming;
 import areahint.titleeditor.TitleContext.Part;
@@ -32,6 +36,28 @@ public final class TitlePreviewRenderer {
         TitleLayout.draw(frames, width, height, ConfigData.getSizeScale(titleSize),
                 TitleRenderHelper.getSubtitleScale(titleSize, subtitleSize), renderer.lineHeight, new TitleLayout.Painter() {
             private TitleFont selected = font;
+            private TitleSound assets;
+
+            private TitleSound assets() {
+                if (assets == null) assets = TitleAudioClient.current();
+                return assets;
+            }
+
+            @Override public TitleFont typeface() { return selected; }
+            @Override public TitleMedia media() { return assets().media(); }
+            @Override public TitleSprites sprites() { return assets().sprites(preview); }
+
+            // 图片自身保留彩色像素，片段透明度单独乘入，绘制矩阵与普通字形一致。
+            @Override public void sprite(TitleFont.Glyph sprite, float x, float y, float scale, float alpha, boolean shadow) {
+                GuiMatrixCompat.push(context);
+                try {
+                    GuiMatrixCompat.translate(context, x, y);
+                    GuiMatrixCompat.scale(context, scale, scale);
+                    TitleFontTexture.draw(context, sprite, 0, (Math.round(alpha * 255) << 24) | 0xffffff, preview, shadow);
+                } finally {
+                    GuiMatrixCompat.pop(context);
+                }
+            }
 
             @Override public void font(String id) {
                 selected = ClientConfig.titleFonts().resolve(id, font);

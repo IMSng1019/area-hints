@@ -359,6 +359,10 @@ def run_profile(target, args, profile, selected, release, directory, display=DEF
         command, mods, notes, instance = prepare(target, args, game, requested, release,
                                                f"127.0.0.1:{port}" if port else None, display=display,
                                                allow_commands=not private_world)
+        # 新世界的移动教程会遮住绘画工具栏，仅在本轮图像测试的独立实例中关闭。
+        if any(case.id.startswith("gui.title-art-") for case in selected):
+            with (game / "options.txt").open("a", encoding="utf-8") as settings:
+                settings.write("tutorialStep:none\n")
         diagnostics.update(instance=instance, installed_files=sorted(mods), dependency_errors=notes)
         if use_server:
             server = LocalServer(template, server_argv, directory / "server",

@@ -1,5 +1,7 @@
 package areahint.titleeditor;
 
+import areahint.font.TitleFont;
+import areahint.font.TitleSprites;
 import areahint.titleeditor.TitleAnimation.Pose;
 import areahint.titleeditor.TitleContext.Part;
 import areahint.titleeditor.TitleFormat.Fit;
@@ -8,6 +10,7 @@ import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleProject.Source;
 import areahint.titleeditor.TitleUnits.Glyph;
 
+import java.awt.image.BufferedImage;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -171,9 +174,27 @@ final class TitleTypeset {
         }
     }
 
+    // 依据最终排版映射纹理，再执行逐字变换。整层先写图集，避免每绘一个字都重新上传。
+    private TitleFont.Glyph[] clip(Painter painter, BufferedImage image, long ms, float speed) {
+        TitleSprites sprites = painter.sprites();
+        if (sprites == null) return null;
+        TitleFont font = painter.typeface();
+        TitleFont.Glyph[] glyphs = new TitleFont.Glyph[cells.size()];
+        int offset = (int) (ms * (double) speed / 1000);
+        for (int i = 0; i < cells.size(); i++) {
+            Cell cell = cells.get(i);
+            int u = Math.round((cell.x + width / 2) * TitleFont.SCALE / scale);
+            int v = Math.round(cell.y * TitleFont.SCALE / scale);
+            glyphs[i] = sprites.clip(image, font, cell.text.text, u - offset, v);
+        }
+        return glyphs;
+    }
+
     // 每个单元绕自身包围盒中心变换。对称两字可同批启动，依然有各自的旋转中心。
-    void draw(Painter painter, Pose pose, float x, float y, float factor, long millis) {
+    void draw(Painter painter, Pose pose, float x, float y, float factor, long millis,
+              BufferedImage image, float speed) {
         if (pose.reveal <= 0) return;
+        TitleFont.Glyph[] glyphs = image == null ? null : clip(painter, image, pose.ms, speed);
         float pad = inset * factor, w = width * factor, h = height * factor;
         float background = clamp((format.background + pose.background) / 100);
         int ink = Integer.parseInt(format.ink.substring(1), 16);
@@ -215,7 +236,8 @@ final class TitleTypeset {
                         float dx = current.x - cx + (format.vertical ? wave : gap);
                         float dy = current.y - cy + (format.vertical ? gap : wave);
                         drawGlyph(painter, pose, current, i, px + dx * zoom * factor, py + dy * zoom * factor,
-                                scale * zoom * factor, alpha * Math.min(1, reveal - i), millis, factor);
+                                scale * zoom * factor, alpha * Math.min(1, reveal - i), millis, factor,
+                                glyphs == null ? null : glyphs[i]);
                     }
                 } finally {
                     if (angle != 0) painter.end();
@@ -236,7 +258,7 @@ final class TitleTypeset {
     private static float clamp(float v) { return Math.max(0, Math.min(1, v)); }
 
     private void drawGlyph(Painter painter, Pose pose, Cell cell, int i, float x, float y, float scale,
-                           float alpha, long millis, float factor) {
+                           float alpha, long millis, float factor, TitleFont.Glyph texture) {
         if (alpha * 255 < 4) return;
         float glow = Math.min(8, format.glow + pose.glow), edge = Math.min(8, format.outline + pose.outline);
         // 旧平台也支持的有限次偏移采样，开销不随效果半径平方增长。
@@ -250,7 +272,9 @@ final class TitleTypeset {
             ring(painter, cell.text, i, x, y, scale, alpha * mix / 8, millis, pose.blur * factor * .5f);
             alpha *= 1 - .75f * mix;
         }
-        if (alpha * 255 >= 4) painter.glyph(cell.text, i, x, y, scale, alpha, millis, format.shadow);
+        if (alpha * 255 < 4) return;
+        if (texture != null) painter.sprite(texture, x, y, scale, alpha, format.shadow);
+        else painter.glyph(cell.text, i, x, y, scale, alpha, millis, format.shadow);
     }
 
     private static void ring(Painter painter, Part part, int i, float x, float y, float scale, float alpha,

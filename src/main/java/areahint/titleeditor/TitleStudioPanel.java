@@ -16,9 +16,9 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 
 /** 各页只保存选择和模拟信息；工程始终来自快捷面板的同一份草稿。 */
 final class TitleStudioPanel {
-    private static final String[] TABS = {"quick", "rules", "layers", "simulate", "crossing", "create", "audio"};
+    private static final String[] TABS = {"quick", "rules", "layers", "simulate", "crossing", "create", "audio", "paint"};
     private static final int QUICK = 0, RULES = 1, LAYERS = 2, SIMULATE = 3, CROSSING = 4, CREATE = 5, AUDIO = 6;
-    static final String[] SOURCES = {"legacy", "current", "up", "absolute", "root", "path", "dimension", "sub", "text"};
+    static final String[] SOURCES = {"legacy", "current", "up", "absolute", "root", "path", "dimension", "sub", "text", "image"};
     static final String[] MOTIONS = {"inherit", "fade", "rise", "static"};
     private static final String[] VISITS = {"any", "first", "repeat"};
     private static final String[] FILTERS = {"any", "yes", "no"};
@@ -53,6 +53,7 @@ final class TitleStudioPanel {
     boolean quick() { return tab == QUICK; }
     boolean creating() { return tab == CREATE || audio(); }
     boolean audio() { return tab == AUDIO; }
+    void timeline() { tab = CREATE; }
     TitleSequence simulation() { return sequence; }
     int layerIndex() { return layer; }
     void layerIndex(int index) { layer = Math.max(0, Math.min(index, draft().style().layers.size() - 1)); }
@@ -158,9 +159,15 @@ final class TitleStudioPanel {
 
     void tabs(Canvas c, int x, int y, int w) {
         Cell bar = new Cell(c, x, y, w, 16);
-        for (int i = 0; i < TABS.length; i++) {
+        int count = panel.canPaint() ? TABS.length : TABS.length - 1;
+        for (int i = 0; i < count; i++) {
             final int page = i;
-            bar.part(i, i + 1, TABS.length).button("tab_" + TABS[i], t(TABS[i]), tab == i, () -> {
+            bar.part(i, i + 1, count).button("tab_" + TABS[i], t(TABS[i]), tab == i, () -> {
+                if ("paint".equals(TABS[page])) {
+                    panel.workspace.sync(tab == LAYERS);
+                    panel.paint(null, false);
+                    return;
+                }
                 if (creating()) layerIndex(panel.workspace.index());
                 boolean fromLayers = tab == LAYERS;
                 tab = page;
@@ -198,7 +205,8 @@ final class TitleStudioPanel {
                 Layer item = layers.get(i);
                 String source = t(SOURCES[item.source.ordinal()]).replace("%s", Integer.toString(item.n));
                 String value = context().value(item);
-                if (value == null || value.isEmpty()) {
+                if (item.source == Source.IMAGE) value = dimensions(item);
+                else if (value == null || value.isEmpty()) {
                     value = item.source == Source.SUBTITLE ? t("no_sub") : item.source == Source.TEXT ? "—" : t("missing");
                 }
                 String line = (i + 1) + "  " + source + " · " + t(MOTIONS[item.motion.ordinal()]) + " > " + value.replace('\n', ' ');
@@ -352,7 +360,9 @@ final class TitleStudioPanel {
         Cell body = new Cell(c, x, y, w, h);
         binding(target, body.row(0), body.row(1));
         String value = context().value(target);
-        body.row(2).label(value == null ? t(target.source == Source.SUBTITLE ? "no_sub" : "missing") : value.replace('\n', ' '));
+        if (target.art != null) body.row(2).button("edit_art", t("paint") + " · " + dimensions(target),
+                () -> panel.paint(null, true));
+        else body.row(2).label(value == null ? t(target.source == Source.SUBTITLE ? "no_sub" : "missing") : value.replace('\n', ' '));
         color(target, body.row(3));
         body.row(4).button("decoration", t("underline"), target.decoration, () -> target.decoration = !target.decoration);
         body.row(5).named(t("motion")).choose("motion", t(MOTIONS[target.motion.ordinal()]),
@@ -360,10 +370,21 @@ final class TitleStudioPanel {
         body.row(6).button("floating", t(target.floating ? "floating" : "flow"), () -> target.floating = !target.floating);
     }
 
+    private String dimensions(Layer layer) {
+        return layer.art == null ? "—" : layer.art.width + " × " + layer.art.height;
+    }
+
     private void binding(Layer target, Cell source, Cell valueRow) {
+        int count = target.art == null ? SOURCES.length - 1 : SOURCES.length;
         source.named(t("binding")).choose("layer_source", t(SOURCES[target.source.ordinal()]).replace("%s", "N"),
-                delta -> target.source = Source.values()[wrap(target.source.ordinal() + delta, SOURCES.length)]);
-        if (target.source == Source.TEXT) {
+                delta -> target.source = Source.values()[wrap(target.source.ordinal() + delta, count)]);
+        if (target.source == Source.IMAGE) {
+            valueRow.button("image_edit", t("paint") + " · " + dimensions(target), () -> {
+                // 图层页的选择可独立于画布改变，进入原稿前对齐主图层。
+                panel.workspace.sync(tab == LAYERS);
+                panel.paint(null, true);
+            });
+        } else if (target.source == Source.TEXT) {
             valueRow.field("fixed", target.text.isEmpty() ? t("text") : target.text, target.text, value -> fixed(target, value));
         } else if (target.source != Source.SUBTITLE && target.source != Source.DIMENSION) {
             if (usesN(target)) valueRow.left().number("layer_n", "N " + target.n, target.n, 1, Integer.MAX_VALUE, n -> target.n = n);

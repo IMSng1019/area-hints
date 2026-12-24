@@ -26,6 +26,14 @@ final class TitleResources {
             for (TitleProject.Layer layer : layers) font(ids, layer.format.font);
         }
         ids.addAll(doc.images);
+        Set<TitleArtwork> originals = new LinkedHashSet<>();
+        doc.project.eachLayer(layer -> {
+            if (layer.art != null && originals.add(layer.art)) layer.art.planes(p -> {
+                if (!p.source.isEmpty()) ids.add(p.source);
+                if (!p.ink.isEmpty()) ids.add(p.ink);
+                if (!p.mask.isEmpty()) ids.add(p.mask);
+            });
+        });
         return new ArrayList<>(ids);
     }
 
@@ -64,6 +72,20 @@ final class TitleResources {
             }
         }
         for (List<TitleProject.Layer> layers : doc.project.components) remapFonts(layers, ids);
+        // 重链接只改变当前草稿的引用。保留原稿间的共享关系，不能改到撤销快照。
+        Map<TitleArtwork, TitleArtwork> replacements = new java.util.IdentityHashMap<>();
+        doc.project.eachLayer(layer -> {
+            if (layer.art == null) return;
+            layer.art = replacements.computeIfAbsent(layer.art, original -> {
+                TitleArtwork copy = original.copy();
+                copy.planes(p -> {
+                    p.source = ids.getOrDefault(p.source, p.source);
+                    p.ink = ids.getOrDefault(p.ink, p.ink);
+                    p.mask = ids.getOrDefault(p.mask, p.mask);
+                });
+                return copy;
+            });
+        });
         Set<String> images = new LinkedHashSet<>();
         for (String id : doc.images) images.add(ids.getOrDefault(id, id));
         doc.images.clear();

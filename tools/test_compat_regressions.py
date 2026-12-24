@@ -176,6 +176,17 @@ class CompatRegressions(unittest.TestCase):
                         static JsonObject write(TitleProject p) { throw new AssertionError(); }
                     }
                     """,
+                    # 本探针只播放无图片工程，确认旧路径不读取本地原稿或初始化素材库。
+                    "areahint/titleeditor/TitleArtwork.java": """
+                    package areahint.titleeditor;
+                    class TitleMedia {}
+                    class TitleArtwork {
+                        int width, height;
+                        static boolean same(TitleArtwork a, TitleArtwork b) { return a == b; }
+                        boolean missing(long ms, TitleMedia media) { throw new AssertionError(); }
+                        java.awt.image.BufferedImage frame(long ms, TitleMedia media) { throw new AssertionError(); }
+                    }
+                    """,
                     "areahint/config/ClientConfig.java": """
                     package areahint.config;
                     import areahint.titleeditor.*;
@@ -338,6 +349,8 @@ class CompatRegressions(unittest.TestCase):
                 java_files.extend(common / f"{name}.java" for name in (
                     "TitleProject", "TitleContext", "TitleSequence", "TitleTimeline", "TitleAnimation",
                     "TitleUnits", "TitleFormat", "TitleTypeset", "TitleLayout", "TitleAudio"))
+                java_files.extend(common.parent / "font" / f"{name}.java" for name in (
+                    "TitleFont", "TitleSprites", "TitleGlyphMasks"))
                 java_files.extend(client / f"render/{name}.java" for name in (
                     "RenderManager", "TitleHudRenderer", "GLRender", "CPURender", "VulkanRender"))
                 self.run_probe(Path(temp), sources, java_files, "areahint.titleeditor.SoundProbe")

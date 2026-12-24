@@ -1,6 +1,7 @@
 package areahint.titleeditor;
 
 import areahint.data.ConfigData;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -56,5 +57,40 @@ public final class ClassicTitleArchiveTest {
         if (!doc.project.sameAs(imported.project) || !doc.font.equals(imported.font)
                 || doc.volume != imported.volume || !doc.images.equals(imported.images))
             throw new AssertionError("分享包往返损失工程内容");
+        artwork(game, active, project);
+    }
+
+    // 旧 Gson 也必须能在同一次往返中保留图片、动态剪贴的共享关系及蒙版修改前的像素。
+    private static void artwork(Path game, ConfigData active, TitleProject project) throws IOException {
+        TitleMedia source = new TitleMedia(game.resolve("paint-sender"), null);
+        TitleMedia clean = new TitleMedia(game.resolve("paint-receiver"), null);
+        BufferedImage pixels = new BufferedImage(2, 1, BufferedImage.TYPE_INT_ARGB);
+        pixels.setRGB(0, 0, 0xffffce57);
+        pixels.setRGB(1, 0, 0xff8b4819);
+        TitleArtwork art = new TitleArtwork(2, 1);
+        TitleArtwork.Plane plane = new TitleArtwork.Plane();
+        plane.source = source.store(pixels);
+        art.layers.add(plane);
+        art.history.add(art.copy());
+        pixels.setRGB(0, 0, 0xffffffff);
+        pixels.setRGB(1, 0, 0xff000000);
+        plane.mask = source.store(pixels);
+        TitleProject.Layer main = project.styles.get(0).layers.get(0);
+        main.art = art;
+        main.textureSpeed = -6.5f;
+        TitleProject.Layer ornament = new TitleProject.Layer(TitleProject.Source.IMAGE);
+        ornament.art = art;
+        project.styles.get(0).layers.add(ornament);
+        active.setTitleProject(project);
+        TitleDocument doc = new TitleDocument("原稿", new TitleDraft(active));
+        Path file = game.resolve("原稿.areahints");
+        TitleArchive.write(file, doc, source, Collections.emptySet());
+        TitleDocument copy = TitleArchive.read(file, clean);
+        TitleProject.Style style = copy.project.styles.get(0);
+        TitleArtwork image = style.layers.get(2).art;
+        if (!project.sameAs(copy.project) || image == null || image != style.layers.get(0).art || image.missing(0, clean)
+                || image.frame(0, clean).getRGB(0, 0) != 0xffffce57 || image.frame(0, clean).getRGB(1, 0) != 0
+                || image.history.get(0).frame(0, clean).getRGB(1, 0) != 0xff8b4819)
+            throw new AssertionError("旧版丢失共享原稿、蒙版或历史像素");
     }
 }

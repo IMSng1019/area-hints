@@ -33,6 +33,8 @@ public final class TitleEditorPanel {
     private TitleStudioPanel studio;
     TitleWorkspace workspace;
     private TitleProjectPanel projects;
+    private TitleArtPanel art;
+    private TitleMedia projectMedia;
     private TitleContext localContext;
     // 快照在开始手势时已深拷贝，栈中只转移所有权，避免再次复制整个工程。
     private final DraftHistory<State> history = new DraftHistory<>(48, state -> state);
@@ -62,10 +64,12 @@ public final class TitleEditorPanel {
 
     // 各平台给出相同的客户端目录，字体纹理和平台资源仍由宿主释放。
     public void projects(Path config, Runnable refresh) {
-        projects = new TitleProjectPanel(this, config, audio == null ? new TitleMedia(config, null) : audio.media(), refresh);
+        projectMedia = audio == null ? new TitleMedia(config, null) : audio.media();
+        projects = new TitleProjectPanel(this, config, projectMedia, refresh);
     }
 
     void load(TitleDraft next) {
+        art = null;
         pending = null;
         dragging = null;
         expanded = failed = openFonts = false;
@@ -115,6 +119,18 @@ public final class TitleEditorPanel {
     public float viewX() { return zoom() == 1 ? 0 : workspace.canvas.viewX; }
     public float viewY() { return zoom() == 1 ? 0 : workspace.canvas.viewY; }
     public TitleDraft draft() { return draft; }
+
+    // 估算截图字号时使用草稿自己的主副字号，自动档与各平台预览一致。
+    float textScale(boolean subtitle) {
+        if (!subtitle) return ConfigData.getSizeScale(draft.titleSize());
+        if (!"auto".equals(draft.subtitleSize())) return ConfigData.getSizeScale(draft.subtitleSize());
+        Float custom = ConfigData.getCustomSizeScale(draft.titleSize());
+        if (custom != null) return Math.max(ConfigData.CUSTOM_SIZE_MIN, custom * .8f);
+        for (int i = 0; i < SIZES.length; i++) {
+            if (SIZES[i].equals(draft.titleSize())) return ConfigData.getSizeScale(SIZES[Math.max(0, i - 1)]);
+        }
+        return ConfigData.getSizeScale("medium_small");
+    }
     public boolean useLive() { return live; }
     public boolean standardPreview() { return live && initialStyle.equals(draft.titleStyle()) && !studio.creating() && !studio.simulating() && !draft.project().advanced(); }
     public void bounds(TitleLayout.Bounds box) { if (studio.creating() && !expanded) workspace.canvas.bounds(box); }
@@ -127,9 +143,28 @@ public final class TitleEditorPanel {
     public void openAudio() { if (draft.canEditTiming()) studio.openAudio(); }
     public void sound(TitleSound sound) { audio = sound; }
     TitleSound sound() { return audio; }
+    boolean canPaint() { return audio != null || projectMedia != null; }
+    String addImage(Path file, TitleMedia media) throws java.io.IOException {
+        return hasProjects() ? projects.addImage(file) : media.add(file);
+    }
+
+    void paint(String id, boolean edit) {
+        if (!canPaint() || !draft.canEditTiming()) return;
+        pauseProject();
+        art = new TitleArtPanel(workspace, audio == null ? projectMedia : audio.media());
+        if (edit) art.edit();
+        else if (id != null) art.open(id);
+    }
+
+    void leavePaint(boolean changed) {
+        art = null;
+        hits.clear();
+        if (changed) studio.timeline();
+    }
     String category(String id) { return translate.apply("soundevent.category." + id); }
     public void closeAudio() { if (audio != null) audio.closePreview(); }
     public void importFailed() {
+        if (art != null) { art.error("asset_error"); return; }
         if (hasProjects() && projects.visible()) projects.error("asset_error");
         else workspace.audio.library.importFailed();
     }
@@ -137,6 +172,11 @@ public final class TitleEditorPanel {
         if (!draft.canEditTiming() || paths.isEmpty()) return;
         release();
         endEdit();
+        if (art != null) {
+            art.drop(paths);
+            hits.clear();
+            return;
+        }
         if (hasProjects()) {
             for (Path path : paths) {
                 if (path.toString().toLowerCase(Locale.ROOT).endsWith(".areahints")) {
@@ -183,6 +223,12 @@ public final class TitleEditorPanel {
         this.mouseY = mouseY;
         tooltip = null;
         hits.clear();
+        if (art != null) {
+            workspace.pointer(mouseX, mouseY, false, nowMs);
+            art.draw(c, width, height);
+            showTooltip(c, width);
+            return;
+        }
         if (hasProjects() && projects.visible()) {
             projects.draw(c, width, height);
             showTooltip(c, width);
@@ -494,7 +540,8 @@ public final class TitleEditorPanel {
                 restore("redo".equals(id));
                 return Action.NONE;
             }
-            pending = new State();
+            // 画笔自有逐笔历史，只有提交原稿、绑定或修改纹理速度时才需要整份时间轴快照。
+            if (art == null || art.editsProject(id)) pending = new State();
             if (hit.action != null) {
                 hit.action.run();
                 if (!studio.creating() && transport.position() > draft.style().totalMs()) still();
@@ -548,6 +595,7 @@ public final class TitleEditorPanel {
 
     public void release() {
         dragging = null;
+        if (art != null) art.release();
         workspace.release();
         finishStep();
     }
@@ -562,6 +610,15 @@ public final class TitleEditorPanel {
     }
 
     public boolean key(int key, long nowMs, boolean ctrl, boolean shift) {
+        if (art != null) {
+            if (studio.editing()) {
+                boolean handled = studio.key(key);
+                if (!studio.editing()) release();
+                return handled;
+            }
+            release();
+            return art.key(key, ctrl, shift);
+        }
         if (hasProjects() && projects.visible()) {
             hits.clear();
             projects.key(key, ctrl);

@@ -21,8 +21,8 @@ public final class TitleFont {
     public static final int SCALE = 4;
     public static final int SIDE = 512;
     public static final int PAGES = 4;
-    // 公共字体和全部独立字体各有一组槽位，延迟绘制的版本也不会串用同帧的纹理。
-    public static final int SLOTS = PAGES * 2;
+    // 公共字体和独立字体各用四页，后八页留给可变彩色图像，延迟绘制时也不覆盖文字。
+    public static final int SLOTS = PAGES * 4;
     private static final FontRenderContext METRICS = new FontRenderContext(null, true, true);
     private static final int[] COLORS = {
             0x000000, 0x0000aa, 0x00aa00, 0x00aaaa, 0xaa0000, 0xaa00aa, 0xffaa00, 0xaaaaaa,
@@ -177,13 +177,13 @@ public final class TitleFont {
         }
     }
 
-    /** 图集仅存白色字形，透明度、闪烁和阴影由各版本在绘制时着色。 */
+    /** 普通字形存白色，图片与剪贴字形存 ARGB，共用各平台上传和绘制逻辑。 */
     public static final class Page {
         public final int slot;
         private final BufferedImage image = new BufferedImage(SIDE, SIDE, BufferedImage.TYPE_INT_ARGB);
         private int x, y, rowHeight, revision;
 
-        private Page(int slot) {
+        Page(int slot) {
             this.slot = slot;
         }
 
@@ -193,6 +193,24 @@ public final class TitleFont {
 
         public int[] pixels() {
             return ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+        }
+
+        // 彩色图集每帧从头排布，内容未变的矩形继续使用上一次上传的纹理。
+        void rewind() { x = y = rowHeight = 0; }
+
+        Glyph reserve(Rectangle bounds) {
+            if (!fits(bounds)) return null;
+            Glyph sprite = new Glyph(this, bounds, 0, 0);
+            x += bounds.width + 1;
+            rowHeight = Math.max(rowHeight, bounds.height);
+            return sprite;
+        }
+
+        void changed() { revision++; }
+
+        // 旧版 NativeImage 和 OpenGL 字节缓冲以 ABGR 存储，红蓝只在上传时互换。
+        public static int abgr(int color) {
+            return (color & 0xff00ff00) | ((color & 255) << 16) | ((color >>> 16) & 255);
         }
 
         private boolean fits(Rectangle bounds) {

@@ -44,7 +44,11 @@ final class ClassicFontTexture {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
         if (page.get() == next && revision == next.revision()) return;
         BUFFER.clear();
-        BUFFER.put(next.pixels());
+        // GL_RGBA 按字节读取，缓冲区按本机整数顺序写入。
+        for (int argb : next.pixels()) {
+            int abgr = TitleFont.Page.abgr(argb);
+            BUFFER.put(ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN ? abgr : Integer.reverseBytes(abgr));
+        }
         BUFFER.flip();
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);

@@ -151,6 +151,12 @@ final class TitleProjectPanel {
         return ids;
     }
 
+    // 拖入新图与重新链接遵守同一条同名保护规则，不能在取消前自动修补别的工程。
+    String addImage(Path file) throws IOException {
+        library.refresh();
+        return media.add(file, reserved(new TitleDocument(name, panel.draft())));
+    }
+
     private TitleDocument snapshot(String title) throws IOException {
         TitleDocument doc = new TitleDocument(title, panel.draft());
         if (panel.draft().fontId().isEmpty()) doc.font = media.snapshotFont(reserved(doc));

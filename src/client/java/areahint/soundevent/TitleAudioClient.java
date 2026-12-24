@@ -22,7 +22,7 @@ public final class TitleAudioClient {
 
     private TitleAudioClient() {}
 
-    private static TitleSound current() {
+    public static TitleSound current() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (sound == null) {
             sound = new TitleSound(AreashintClient.getConfigDir(), (namespace, path) -> {

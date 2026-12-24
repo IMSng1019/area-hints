@@ -159,6 +159,24 @@ public final class DriverIpcProbe {
         JsonObject ink = result.getAsJsonArray("buttons").get(0).getAsJsonObject();
         if (ink.get("inkPixels").getAsInt()<20 || ink.get("maxRuns").getAsInt()<3)
             throw new AssertionError("没有检测到位于按钮中央的笔画");
+        // 用现有按钮截图验证图像取样坐标与通道顺序，禁止越界读取。
+        Class<?> probe = Reflect.type("areahint.testdriver.PlayerTextProbe");
+        req.addProperty("action", "text-argb");
+        req.addProperty("x", 24);
+        req.addProperty("y", 18);
+        req.addProperty("width", 2);
+        req.addProperty("height", 1);
+        String pixels = (String) Reflect.call(probe, new String[]{"inspect"}, game, req);
+        byte[] expected = {(byte)255, 64, 64, 64, (byte)255, (byte)255, (byte)255, (byte)255};
+        if (!java.util.Arrays.equals(expected, java.util.Base64.getDecoder().decode(pixels)))
+            throw new AssertionError("截图采样坐标或颜色通道错误");
+        req.addProperty("x", 479);
+        try {
+            Reflect.call(probe, new String[]{"inspect"}, game, req);
+            throw new AssertionError("越界采样被接受");
+        } catch (IllegalArgumentException expectedError) {
+            // 超过右边界一个像素也不能静默裁剪。
+        }
     }
 
     public static void main(String[] args) throws Exception {

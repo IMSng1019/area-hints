@@ -37,11 +37,11 @@ final class TitleFontTexture {
         var image = texture.getImage();
         for (int y = 0; y < SIDE; y++) {
             for (int x = 0; x < SIDE; x++) {
-                // 白色图集的红蓝分量相同，旧版 ABGR 与新版 ARGB 一致。
+                // 新版直接写 ARGB，旧版按 ABGR 顺序上传彩色原稿。
                 //? if >=1.21.2 {
                 /*image.setColorArgb(x, y, pixels[y * SIDE + x]);*/
                 //?} else {
-                image.setColor(x, y, pixels[y * SIDE + x]);
+                image.setColor(x, y, TitleFont.Page.abgr(pixels[y * SIDE + x]));
                 //?}
             }
         }

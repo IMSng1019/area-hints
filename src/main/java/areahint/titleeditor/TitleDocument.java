@@ -109,6 +109,9 @@ final class TitleDocument {
                 if (!file(id, ".png") || doc.images.contains(id)) throw new IOException("图片引用无效");
                 doc.images.add(id);
             }
+            // 旧的本地工程允许超过分享上限，继续保留其可读性。
+            if (data.getAsJsonObject("project").has("artworks") && TitleResources.files(doc).size() > MAX_IMAGES)
+                throw new IOException("工程引用过多");
             // 同版本也不能静默丢弃陌生字段。序列化后再比较，避免浮点提升时小数精度不同。
             JsonObject encoded = doc.json();
             if (!encoded.equals(raw) && !TitleArchive.parse(encoded.toString().getBytes(StandardCharsets.UTF_8)).equals(raw))

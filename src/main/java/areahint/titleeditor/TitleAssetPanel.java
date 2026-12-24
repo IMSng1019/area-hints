@@ -24,6 +24,8 @@ final class TitleAssetPanel {
     private TitleSound source;
     private String search = "", message;
     private long until;
+    private Asset clicked;
+    private long clickedAt;
 
     TitleAssetPanel(TitleAudioPanel audio) {
         this.audio = audio;
@@ -200,6 +202,15 @@ final class TitleAssetPanel {
             String name = projectAsset ? categoryName() + " " + (index + 1) : display(filtered.get(index));
             work.button(c, "asset_" + i, name, x, y + (i + 2) * row, w, bh, index == selected, () -> {
                 selected = index;
+                if (kind().equals("image")) {
+                    if (clicked == asset() && work.now - clickedAt < 320) {
+                        clicked = null;
+                        work.panel.paint(asset().id, false);
+                    } else {
+                        clicked = asset();
+                        clickedAt = work.now;
+                    }
+                }
                 if (audioFile()) audio.beginDrag();
             });
         }
@@ -234,7 +245,8 @@ final class TitleAssetPanel {
             List<String> images = work.panel.draft().images;
             String id = asset().id;
             boolean included = images.contains(id);
-            work.button(c, "asset_insert", t(included ? "detach_image" : "attach_image"), x, bottom, w, bh, included, () -> {
+            work.button(c, "asset_paint", t("paint"), x, bottom, w / 3 - 1, bh, false, () -> work.panel.paint(id, false));
+            work.button(c, "asset_insert", t(included ? "detach_image" : "attach_image"), x + w / 3, bottom, w - w / 3, bh, included, () -> {
                 if (included) images.remove(id);
                 else if (images.size() < TitleDocument.MAX_IMAGES) images.add(id);
                 else error("limit");

@@ -182,19 +182,95 @@ class TitleArchiveTest {
         assertEquals(edited.json(), TitleArchive.read(again, new TitleMedia(root.resolve("third"), null)).json());
     }
 
-    @Test void allFiveProjectGenerationsAreReadableInsideTheSameContainer() throws Exception {
+    @Test void allSixProjectGenerationsAreReadableInsideTheSameContainer() throws Exception {
         TitleDocument doc = project();
         var media = new TitleMedia(root, null);
-        for (int v = 1; v <= 5; v++) {
+        for (int v = 1; v <= 6; v++) {
             Style style = doc.project.styles.get(0);
             if (v == 2) doc.project.rules.add(new TitleProject.Rule());
             if (v == 3) style.markers.add(123L);
             if (v == 4) style.layers.get(0).format.font = "minecraft";
             if (v == 5) track(style, "test:custom");
+            if (v == 6) {
+                TitleArtwork art = new TitleArtwork(3, 4);
+                art.layers.add(new TitleArtwork.Plane());
+                art.layers.get(0).source = image(media, "金箔.png", 3);
+                style.layers.get(0).art = art;
+                style.layers.get(0).textureSpeed = -4.5f;
+            }
             Path path = root.resolve("v" + v + ".areahints");
             assertEquals(v, doc.project.toJson().get("version").getAsInt());
             TitleArchive.write(path, doc, media, Set.of());
             assertEquals(doc.json(), TitleArchive.read(path, media).json());
+        }
+    }
+
+    @Test void artReferencesStaySharedAcrossStylesComponentsRelinksAndHistory() throws Exception {
+        var sender = new TitleMedia(root.resolve("art-source"), null);
+        var receiver = new TitleMedia(root.resolve("art-receiver"), null);
+        var doc = project();
+        var art = new TitleArtwork(8, 8);
+        var plane = new TitleArtwork.Plane();
+        plane.source = image(sender, "a.png", 2);
+        plane.ink = image(sender, "b.png", 3);
+        plane.mask = image(sender, "c.png", 4);
+        art.layers.add(plane);
+        art.history.add(art.copy());
+        art.history.get(0).layers.get(0).source = image(sender, "old.png", 5);
+        Style base = doc.project.styles.get(0);
+        base.layers.get(0).art = art;
+        doc.project.styles.add(base.copy());
+        Layer component = new Layer(TitleProject.Source.IMAGE);
+        component.art = art;
+        doc.project.components.add(List.of(component));
+        assertEquals(List.of("a.png", "b.png", "c.png", "old.png"), TitleResources.files(doc));
+        Path file = root.resolve("art.areahints");
+        TitleArchive.write(file, doc, sender, Set.of("c.png"));
+        image(receiver, "a.png", 7);
+        image(receiver, "c.png", 6);
+        TitleDocument imported = TitleArchive.read(file, receiver);
+        TitleArtwork linked = imported.project.styles.get(1).layers.get(0).art;
+        assertNotEquals("a.png", linked.layers.get(0).source);
+        assertSame(linked, imported.project.components.get(0).get(0).art);
+        assertTrue(linked.missing(0, receiver));
+        assertFalse(receiver.available(linked.layers.get(0).mask));
+        assertTrue(receiver.available(linked.history.get(0).layers.get(0).source));
+        TitleDocument before = imported.copy();
+        TitleResources.relink(imported, linked.layers.get(0).mask, "c.png");
+        TitleArtwork replaced = imported.project.components.get(0).get(0).art;
+        assertSame(replaced, imported.project.styles.get(0).layers.get(0).art);
+        assertFalse(replaced.missing(0, receiver));
+        assertEquals("c.png", replaced.history.get(0).layers.get(0).mask);
+        assertSame(linked, before.project.components.get(0).get(0).art);
+        assertTrue(linked.missing(0, receiver));
+        assertFalse(before.project.sameAs(imported.project));
+        assertTrue(imported.project.sameAs(TitleDocument.read(imported.json()).project));
+    }
+
+    @Test void invalidArtworkCannotIntroduceHiddenOrUnboundedResources() {
+        var p = project().project;
+        var art = new TitleArtwork(8, 8);
+        art.layers.add(new TitleArtwork.Plane());
+        art.history.add(art.copy());
+        p.styles.get(0).layers.get(0).art = art;
+        for (String field : List.of("width", "frames", "frameMs", "source", "ink", "mask", "group", "frame",
+                "blur", "blend", "scaleX", "layers", "history", "art", "textureSpeed", "orphan", "version")) {
+            JsonObject encoded = p.toJson();
+            JsonObject original = encoded.getAsJsonArray("artworks").get(0).getAsJsonObject();
+            JsonObject layer = encoded.getAsJsonArray("styles").get(0).getAsJsonObject()
+                    .getAsJsonArray("layers").get(0).getAsJsonObject();
+            JsonObject plane = original.getAsJsonArray("layers").get(0).getAsJsonObject();
+            switch (field) {
+                case "width", "frames", "frameMs" -> original.addProperty(field, 65535);
+                case "source", "ink", "mask" -> plane.addProperty(field, "../hidden.png");
+                case "group", "frame", "blur", "blend", "scaleX" -> plane.addProperty(field, 65535);
+                case "layers" -> original.add(field, new com.google.gson.JsonArray());
+                case "history" -> original.getAsJsonArray("history").get(0).getAsJsonObject().add("history", new com.google.gson.JsonArray());
+                case "art", "textureSpeed" -> layer.addProperty(field, 65535);
+                case "orphan" -> encoded.getAsJsonArray("artworks").add(original);
+                case "version" -> encoded.addProperty(field, 5);
+            }
+            assertNull(TitleProject.read(encoded), field);
         }
     }
 
@@ -344,7 +420,7 @@ class TitleArchiveTest {
             var index = TitleArchive.parse(map.get("manifest.json"));
             var project = TitleArchive.parse(map.get("project.json"));
             switch (field) {
-                case "version" -> project.getAsJsonObject("project").addProperty("version", 6);
+                case "version" -> project.getAsJsonObject("project").addProperty("version", 7);
                 case "font" -> project.addProperty("font", "../public.ttf");
                 case "image" -> project.getAsJsonArray("images").add(new JsonPrimitive("CON.png"));
                 case "event" -> project.addProperty("soundEvent", "minecraft:../event");

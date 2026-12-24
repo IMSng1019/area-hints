@@ -21,6 +21,7 @@ final class PlayerTextProbe {
             case "text-lines": return expectedLines(mc, q);
             case "text-reference": reference(mc, q.get("text").getAsString()); return true;
             case "text-ink": return ink(q);
+            case "text-argb": return argb(q);
             default: throw new IllegalArgumentException("未知的玩家文字测量");
         }
     }
@@ -135,6 +136,20 @@ final class PlayerTextProbe {
         BufferedImage image = ImageIO.read(FrameCapture.file(name).toFile());
         if (image == null) throw new IOException("无法解码文字证据 " + name);
         return image;
+    }
+
+    // 只读本次证据 PNG 或测试脚本从归档取出的单层原稿，截取小范围像素用于独立比较笔画与蒙版。
+    private static String argb(JsonObject query) throws IOException {
+        BufferedImage frame = query.has("frame") ? image(query.get("frame").getAsString())
+                : ImageIO.read(TestDriver.directory().resolve("title-plane.png").toFile());
+        int x = query.get("x").getAsInt(), y = query.get("y").getAsInt();
+        int w = query.get("width").getAsInt(), h = query.get("height").getAsInt();
+        if (frame == null || x < 0 || y < 0 || w < 1 || h < 1 || (long) w * h > 256 * 1024
+                || x > frame.getWidth() - w || y > frame.getHeight() - h)
+            throw new IllegalArgumentException("截图采样超出边界");
+        java.nio.ByteBuffer bytes = java.nio.ByteBuffer.allocate(4 * w * h);
+        for (int pixel : frame.getRGB(x, y, w, h, null, 0, w)) bytes.putInt(pixel);
+        return Base64.getEncoder().encodeToString(bytes.array());
     }
 
     private static JsonArray regions(int[][] pixels, int w, int h, int color, boolean actionbar, int scale) {

@@ -2,6 +2,8 @@ package areahint.titleeditor;
 
 import areahint.font.TitleFontStore;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
@@ -24,6 +26,7 @@ import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 /** 本机素材目录。工程只保存文件名或游戏事件 ID，不记录源文件路径，不改写原件。 */
 public final class TitleMedia {
@@ -34,6 +37,10 @@ public final class TitleMedia {
     private final Map<String, TitleSamplesPcm> loaded = new LinkedHashMap<>(32, .75f, true);
     private final Map<String, TitleSamplesPcm.Waveform> waves = new LinkedHashMap<>(32, .75f, true);
     private int bytes;
+    private final Map<String, BufferedImage> images = new LinkedHashMap<>(32, .75f, true);
+    private final Map<TitleArtwork, BufferedImage[]> composites = new LinkedHashMap<>(16, .75f, true);
+    private long imagePixels, framePixels;
+    private final Map<TitleArtwork, Boolean[]> unavailable = new java.util.WeakHashMap<>();
 
     public TitleMedia(Path configDir, Function<String, byte[]> gameOgg) {
         config = configDir;
@@ -50,6 +57,10 @@ public final class TitleMedia {
 
     public static boolean validAudio(String id) {
         return validId(id) && id.toLowerCase(Locale.ROOT).endsWith(".wav");
+    }
+
+    static boolean validImage(String id) {
+        return validId(id) && id.toLowerCase(Locale.ROOT).endsWith(".png");
     }
 
     public String name(String id) { return id; }
@@ -91,7 +102,7 @@ public final class TitleMedia {
         }
     }
 
-    private static void verifyImage(byte[] data) throws IOException {
+    private static BufferedImage verifyImage(byte[] data) throws IOException {
         // 部分读图器解出最后一行后即返回，先独立检查各块长度、校验值和结束位置。
         ByteBuffer chunks = ByteBuffer.wrap(data);
         if (data.length < 20 || chunks.getLong() != 0x89504e470d0a1a0aL) throw new IOException("PNG 文件头无效");
@@ -115,10 +126,83 @@ public final class TitleMedia {
             png.setInput(input, true, true);
             int w = png.getWidth(0), h = png.getHeight(0);
             if (w < 1 || h < 1 || w > 4096 || h > 4096) throw new IOException("PNG 尺寸越界");
-            png.read(0).flush();
+            return png.read(0);
         } finally {
             png.dispose();
         }
+    }
+
+    // 截图只解码到当前面板，只有玩家确认使用的局部才会另存到素材库。
+    static BufferedImage reference(Path file) throws IOException {
+        if (!validImage(file.getFileName().toString())) throw new IOException("需要 PNG 截图");
+        return verifyImage(read(file));
+    }
+
+    String store(BufferedImage image) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (MemoryCacheImageOutputStream out = new MemoryCacheImageOutputStream(bytes)) {
+            if (!ImageIO.write(image, "png", out)) throw new IOException("缺少 PNG 编码器");
+        }
+        String name = "paint-" + java.util.UUID.randomUUID() + ".png";
+        byte[] data = bytes.toByteArray();
+        verify(name, data);
+        return archive(name, data, Collections.<String>emptySet());
+    }
+
+    private static long pixels(BufferedImage image) {
+        return image == null ? 0 : (long) image.getWidth() * image.getHeight();
+    }
+
+    // 原图和合成帧分别限制驻留像素数，缺件同样缓存，资源重载后才重新读盘。
+    BufferedImage image(String id) {
+        if (!validImage(id)) return null;
+        if (images.containsKey(id)) return images.get(id);
+        BufferedImage image = null;
+        try {
+            image = verifyImage(read(folder(id).resolve(id)));
+        } catch (IOException | RuntimeException unavailable) {
+            // 缺件不影响其他图层，素材核对页可以重新链接。
+        }
+        images.put(id, image);
+        imagePixels += pixels(image);
+        Iterator<BufferedImage> iter = images.values().iterator();
+        while (images.size() > 256 || imagePixels > CACHE_LIMIT / 4) {
+            imagePixels -= pixels(iter.next());
+            iter.remove();
+        }
+        return image;
+    }
+
+    private boolean missingImage(String id) { return !id.isEmpty() && image(id) == null; }
+
+    boolean missing(TitleArtwork art, int index) {
+        Boolean[] missing = unavailable.computeIfAbsent(art, a -> new Boolean[a.frames]);
+        if (missing[index] == null) {
+            missing[index] = false;
+            for (TitleArtwork.Plane p : art.layers) {
+                if (p.hidden || p.frame >= 0 && p.frame != index) continue;
+                if (missingImage(p.source) || missingImage(p.ink) || missingImage(p.mask)) {
+                    missing[index] = true;
+                    break;
+                }
+            }
+        }
+        return missing[index];
+    }
+
+    BufferedImage frame(TitleArtwork art, int index) {
+        BufferedImage[] frames = composites.computeIfAbsent(art, a -> new BufferedImage[a.frames]);
+        if (frames[index] == null) {
+            BufferedImage image = TitlePaintPanel.composite(art, this, index);
+            frames[index] = image;
+            framePixels += pixels(image);
+            Iterator<BufferedImage[]> iter = composites.values().iterator();
+            while (composites.size() > 256 || framePixels > CACHE_LIMIT / 4) {
+                for (BufferedImage old : iter.next()) framePixels -= pixels(old);
+                iter.remove();
+            }
+        }
+        return frames[index];
     }
 
     public String add(Path file) throws IOException {
@@ -270,6 +354,10 @@ public final class TitleMedia {
     }
 
     public void clear() {
+        images.clear();
+        unavailable.clear();
+        composites.clear();
+        imagePixels = framePixels = 0;
         loaded.clear();
         waves.clear();
         bytes = 0;

@@ -190,6 +190,11 @@ final class TitleCanvas {
             else work.focus(box.layer);
             if (work.multi) return;
             if (clicked == box.layer && work.now - clickAt < 320) {
+                if (box.layer.art != null && work.panel.canPaint()) {
+                    clicked = null;
+                    work.panel.paint(null, true);
+                    return;
+                }
                 work.showProperties(TitleInspector.CONTENT);
                 if (box.layer.source == TitleProject.Source.TEXT) work.studio.editFixed(box.layer);
                 clicked = null;

@@ -1,0 +1,165 @@
+package areahint.titleeditor;
+
+import areahint.data.ConfigData;
+import com.google.gson.JsonObject;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.awt.image.BufferedImage;
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.List;
+import javax.imageio.ImageIO;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 用真实的按钮、文件拖入和撤销栈验证图像工作区与主工程的交界。 */
+class TitleArtPanelTest implements TitleEditorPanel.Canvas {
+    @TempDir Path dir;
+    private TitleEditorPanel panel;
+    private TitleSound sound;
+    private int width = 427, height = 240;
+    private long now;
+
+    @BeforeEach void open() {
+        sound = new TitleSound(dir, null, null);
+        panel = new TitleEditorPanel(new ConfigData(), "Minecraft", false, s -> s.substring(s.lastIndexOf('.') + 1));
+        sound.attach(panel);
+        panel.projects(dir, () -> {});
+        click("tab_create");
+    }
+
+    @Override public void box(int x, int y, int r, int b, int color) {
+        assertTrue(x >= 0 && y >= 0 && r <= width && b <= height && r > x && b > y);
+    }
+    @Override public void text(String text, int x, int y, int color) {
+        assertTrue(x >= 0 && y >= 0 && x + width(text) <= width && y + 8 <= height, text);
+    }
+    @Override public int width(String text) { return text.length() * 4; }
+    @Override public void preview(int x, int y, int w, int h, String a, String b, TitleTiming.Frame f, long ms) {}
+
+    private Object get(Object target, String name) {
+        try {
+            Field f = target.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(target);
+        } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+    }
+
+    private void click(String... commands) {
+        for (String id : commands) {
+            panel.draw(this, width, height, 0, 0, ++now);
+            Object button = ((List<?>) get(panel, "hits")).stream().filter(i -> id.equals(get(i, "id"))).findFirst()
+                    .orElseThrow(() -> new AssertionError(id));
+            panel.press((int) get(button, "x") + 2, (int) get(button, "y") + 2, 0, now);
+            panel.release();
+        }
+    }
+
+    @Test void oneEditPreservesSelectionAndPlayheadAndTravelsToACleanLibrary() throws Exception {
+        panel.workspace.transport.seek(1765, panel.draft().style());
+        click("tab_paint", "art_gold", "art_clip");
+        assertEquals(1765, panel.workspace.transport.position());
+        assertSame(panel.draft().style().layers.get(0), panel.workspace.layer());
+        JsonObject data = panel.draft().project().toJson();
+        assertEquals(6, data.get("version").getAsInt());
+        assertEquals(1, data.getAsJsonArray("artworks").size());
+        click("undo");
+        assertEquals(1, panel.draft().project().toJson().get("version").getAsInt());
+        click("redo");
+        assertEquals(data, panel.draft().project().toJson());
+        Path file = dir.resolve("foil.areahints");
+        TitleDocument doc = new TitleDocument("金箔", panel.draft());
+        TitleArchive.write(file, doc, sound.media(), Collections.emptySet());
+        TitleMedia clean = new TitleMedia(dir.resolve("receiver"), null);
+        assertEquals(doc.json(), TitleArchive.read(file, clean).json());
+        assertEquals(1, clean.files().size());
+    }
+
+    @Test void screenshotRebindingDoesNotLeakTheReferenceOrOverwriteTheSubtitle() throws Exception {
+        BufferedImage screenshot = new BufferedImage(240, 120, BufferedImage.TYPE_INT_RGB);
+        for (int x = 80; x < 150; x++)
+            for (int y = 30; y < 45; y++) if (x % 10 < 6) screenshot.setRGB(x, y, 0xff11ffff);
+        Path reference = dir.resolve("private.png");
+        ImageIO.write(screenshot, "png", reference.toFile());
+        click("tab_paint", "art_screenshot");
+        panel.importFiles(List.of(reference));
+        click("shot_current", "shot_apply");
+        assertEquals(TitleProject.Source.CURRENT, panel.draft().style().layers.get(0).source);
+        assertEquals(TitleProject.Source.SUBTITLE, panel.draft().style().layers.get(1).source);
+        assertTrue(TitleResources.files(new TitleDocument("绑定", panel.draft())).isEmpty());
+        assertTrue(sound.media().files().isEmpty());
+        assertTrue(Files.exists(reference));
+        click("undo");
+        assertEquals(TitleProject.Source.TITLE, panel.draft().style().layers.get(0).source);
+    }
+
+    @Test void cancelReturnsToTheExactDraftInCompactMode() {
+        width = 320;
+        height = 180;
+        JsonObject before = panel.draft().project().toJson();
+        click("tab_paint", "art_new", "art_cancel");
+        assertEquals(before, panel.draft().project().toJson());
+        assertFalse(panel.canUndo());
+    }
+
+    @Test void detachingAnIdenticalCopyIsUndoableAndOnlySharedReferencesUpdateTogether() {
+        click("tab_paint", "art_gold", "art_clip", "duplicate");
+        TitleProject.Style style = panel.draft().style();
+        TitleProject.Layer original = style.layers.get(0);
+        assertSame(original.art, panel.workspace.layer().art);
+        TitleProject saved = panel.draft().project().copy();
+        click("tab_paint", "art_edit", "art_copy");
+        assertNotSame(original.art, panel.workspace.layer().art);
+        assertFalse(saved.sameAs(panel.draft().project()));
+        click("undo");
+        assertEquals(3, panel.draft().style().layers.size());
+        assertSame(panel.draft().style().layers.get(0).art, panel.workspace.layer().art);
+        click("tab_paint", "art_edit", "paint_page+", "paint_mirror_x", "art_save");
+        assertTrue(panel.draft().style().layers.get(0).art.layers.get(0).flipX);
+        assertFalse(saved.styles.get(0).layers.get(0).art.layers.get(0).flipX);
+    }
+
+    @Test void screenshotCanSupplyOnlyAnExplicitCropWhileTheFullReferenceStaysLocal() throws Exception {
+        BufferedImage screenshot = new BufferedImage(200, 120, BufferedImage.TYPE_INT_RGB);
+        for (int x = 70; x < 130; x++) for (int y = 30; y < 40; y++) screenshot.setRGB(x, y, 0xffeeee00);
+        screenshot.setRGB(150, 100, 0xff00ffff);
+        Path path = dir.resolve("private.png");
+        ImageIO.write(screenshot, "png", path.toFile());
+        click("tab_paint", "art_screenshot");
+        panel.importFiles(List.of(path));
+        click("shot_image", "shot_apply");
+        TitleArtwork crop = panel.draft().style().layers.get(2).art;
+        assertEquals(60, crop.width);
+        assertEquals(10, crop.height);
+        assertEquals(0xffeeee00, crop.frame(0, sound.media()).getRGB(20, 1));
+        assertEquals(1, sound.media().files().size());
+        assertFalse(sound.media().files().contains("private.png"));
+    }
+
+    @Test void openingFromLayersUsesThatPageSelectionEvenWithAnOlderCanvasSelection() {
+        click("tab_paint", "art_new", "art_insert", "tab_paint", "art_gold", "art_insert");
+        assertEquals(3, panel.workspace.index());
+        click("tab_layers", "select_layer_2", "image_edit", "paint_page+", "paint_mirror_x", "art_save");
+        assertTrue(panel.draft().style().layers.get(2).art.layers.get(0).flipX);
+        assertFalse(panel.draft().style().layers.get(3).art.layers.get(0).flipX);
+        assertEquals(2, panel.workspace.index());
+    }
+
+    @Test void cancellingADropDoesNotRepairAnotherProjectsMissingPicture() throws Exception {
+        TitleDocument saved = new TitleDocument("原稿缺失", panel.draft());
+        saved.images.add("Lost.png");
+        new TitleLibrary(dir, sound.media()).save(saved, null);
+        Path source = dir.resolve("lost.png");
+        ImageIO.write(new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
+        click("tab_paint");
+        panel.importFiles(List.of(source));
+        click("art_cancel");
+        assertFalse(sound.media().available("lost.png"));
+        assertTrue(sound.media().available("lost-2.png"));
+        assertFalse(panel.canUndo());
+    }
+}

@@ -164,6 +164,7 @@ public final class ClassicMenuFlow {
     }
     boolean contains(Page destination) { return destination!=null && (page==destination || history.contains(destination)); }
     public void back() {
+        if (page != null && page.titleEditor != null) ClassicClientSettings.titleFonts.releaseLayers();
         ticket=null; awaiting=null; status="";
         if (history.isEmpty()) { host.close(); return; }
         page=history.pop(); refresh();

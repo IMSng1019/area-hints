@@ -16,7 +16,7 @@ import static areahint.font.TitleFont.SIDE;
 
 /** 原版纹理管理器负责资源生命周期。预览和 HUD 各用固定槽位，防止同一帧提交的文字互相覆盖。 */
 final class TitleFontTexture {
-    private static final TitleFontTexture[] SLOTS = new TitleFontTexture[TitleFont.PAGES * 2];
+    private static final TitleFontTexture[] SLOTS = new TitleFontTexture[TitleFont.SLOTS * 2];
     private final Identifier id;
     private final DynamicTexture texture;
     private WeakReference<TitleFont.Page> uploaded = new WeakReference<>(null);
@@ -43,8 +43,12 @@ final class TitleFontTexture {
     }
 
     static void draw(GuiGraphicsExtractor context, TitleFont.Glyph glyph, float x, int color, boolean preview) {
+        draw(context, glyph, x, color, preview, true);
+    }
+
+    static void draw(GuiGraphicsExtractor context, TitleFont.Glyph glyph, float x, int color, boolean preview, boolean shade) {
         if (glyph.width == 0 || glyph.height == 0) return;
-        int slot = glyph.page.slot + (preview ? TitleFont.PAGES : 0);
+        int slot = glyph.page.slot + (preview ? TitleFont.SLOTS : 0);
         if (SLOTS[slot] == null) SLOTS[slot] = new TitleFontTexture(slot);
         TitleFontTexture atlas = SLOTS[slot];
         atlas.update(glyph.page);
@@ -52,7 +56,7 @@ final class TitleFontTexture {
         GuiMatrixCompat.translate(context, x, 0);
         GuiMatrixCompat.scale(context, 1f / SCALE, 1f / SCALE);
         int shadow = (color & 0xff000000) | ((color & 0xfcfcfc) >> 2);
-        atlas.blit(context, glyph, glyph.dx + SCALE, glyph.dy + SCALE, shadow);
+        if (shade) atlas.blit(context, glyph, glyph.dx + SCALE, glyph.dy + SCALE, shadow);
         atlas.blit(context, glyph, glyph.dx, glyph.dy, color);
         GuiMatrixCompat.pop(context);
     }

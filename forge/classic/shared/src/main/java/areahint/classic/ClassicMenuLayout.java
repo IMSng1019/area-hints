@@ -8,6 +8,7 @@ public final class ClassicMenuLayout {
     public interface Paint {
         void box(int left,int top,int right,int bottom,int color);
         void text(String value,int x,int y,int color);
+        default void plain(String value,int x,int y,int color) { text(value,x,y,color); }
         int width(String text);
         String trim(String text,int width);
         default int fontHeight() { return 9; }

@@ -7,6 +7,7 @@ import areahint.titleeditor.TitleProject;
 import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleProject.Source;
 import areahint.titleeditor.TitleTiming;
+import areahint.titleeditor.TitleUnits;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -55,6 +56,48 @@ final class ClassicHudTest {
         parentReturnTitles(vertices, root, child);
         layeredVisits(vertices);
         continuousTitles(vertices);
+        formattedText(vertices);
+    }
+
+    // 直接核验经典版渲染接口的字素、颜色与缺字回退，测试不依赖游戏或显卡。
+    private static void formattedText(String vertices) throws IOException {
+        ConfigData original = ClassicClientSettings.get().copy();
+        try {
+            ClassicEditor editor = new ClassicEditor();
+            String accent = "e\u0301", emoji = new String(Character.toChars(0x1f44b));
+            String path = "{\"level\":1,\"name\":\"Root\",\"surfacename\":\"§c" + accent + "§r" + emoji
+                    + "\",\"color\":\"FLASH_RAINBOW_CHAR\",\"subtitle\":\"甲/n乙\",\"subtitlecolor\":\"#125634\","
+                    + vertices + "}";
+            editor.load("minecraft:overworld","[" + path + "]");
+            TitleProject project = new TitleProject(TitleTiming.DEFAULT);
+            Layer main = project.styles.get(0).layers.get(0);
+            main.clips.get(0).animation.units.target = TitleUnits.Target.CHARACTER;
+            main.format.font = "minecraft";
+            main.format.shadow = false;
+            project.styles.get(0).layers.get(1).format.font = "Missing.ttf";
+            ConfigData active = original.copy();
+            active.setTitleProject(project);
+            ClassicClientSettings.save(active);
+            ClassicHud hud = new ClassicHud();
+            long now = 1_000_000_000L;
+            hud.update(editor,"Root","Wilderness","#ffffff",now);
+            TitleEditorPanel panel = new TitleEditorPanel(active,"Minecraft",true,key -> key);
+            panel.liveContext(hud.context());
+            for (int height : new int[]{240,360,540}) {
+                Trace actual = new Trace(), preview = new Trace();
+                hud.render(actual,height*2,height,now+1_000_000_000L,false);
+                new ClassicHud().drawSequence(preview,height*2,height,active.getTitleSize(),
+                        active.getSubtitleSize(),false,panel.frames(1000));
+                if (!actual.calls.equals(preview.calls) || !actual.text.equals(Arrays.asList(accent,emoji,"甲","乙")))
+                    throw new AssertionError("字素或预览与实播不符：" + actual.calls);
+                String rainbow = Integer.toHexString(ClassicClientSettings.rgb("FLASH_RAINBOW_CHAR",1000,1));
+                if (!actual.calls.get(0).endsWith(":ff5555") || !actual.calls.get(1).endsWith(":" + rainbow)
+                        || !actual.calls.get(2).endsWith(":125634") || actual.plain != 2)
+                    throw new AssertionError("格式码、闪烁色索引或阴影错误：" + actual.calls);
+            }
+        } finally {
+            ClassicClientSettings.save(original);
+        }
     }
 
     private static void layeredVisits(String vertices) throws IOException {
@@ -338,9 +381,13 @@ final class ClassicHudTest {
     private static class Trace implements ClassicHud.Painter {
         final List<String> calls = new ArrayList<>();
         final List<String> text = new ArrayList<>();
-        int boxes, alpha;
+        int boxes, alpha, plain;
         public int width(String text) { return text.length()*6; }
         public int fontHeight() { return 9; }
+        @Override public void glyph(String text,float x,float y,float scale,int argb,boolean shadow) {
+            if (!shadow) plain++;
+            text(text,x,y,scale,argb);
+        }
         public void text(String text,float x,float y,float scale,int color) {
             this.text.add(text);
             alpha = color >>> 24;

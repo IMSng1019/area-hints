@@ -145,9 +145,13 @@ final class ClassicMenuTest {
         ConfigData settings = ClassicClientSettings.get().copy();
         TitleProject project = settings.getTitleProject();
         project.styles.get(0).layers.add(new TitleProject.Layer(TitleProject.Source.TOP));
+        project.styles.get(0).layers.get(1).format.font = "Subtitle.ttf";
         settings.setTitleProject(project);
         ClassicClientSettings.save(settings);
         click(ui,"commandui.button.settings");
+        click(ui,"screen.areahint.config.font   screen.areahint.config.value.custom");
+        check(ui.page.titleEditor != null && ui.page.titleEditor.panel.draft().project().hasCustomFonts());
+        ui.back();
         click(ui,"screen.areahint.config.title_style   screen.areahint.config.value.custom");
         click(ui,"screen.areahint.config.value.custom");
         check(ui.page.titleEditor != null);
@@ -156,6 +160,7 @@ final class ClassicMenuTest {
         click(ui,"screen.areahint.config.done");
         ConfigData changed = ClassicClientSettings.get();
         check(!changed.isCustomTitleStyle() && changed.getTitleProject().hasCustomLayout());
+        check(!changed.isCustomTitleFont() && changed.getTitleProject().hasCustomFonts());
         check(changed.getTitleProject().timing().holdMs()==5000);
         // 旧指令窗口也保留恢复自定义方案的入口。
         ui.command("titlestyle");

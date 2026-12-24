@@ -5,19 +5,29 @@ import java.awt.FontFormatException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
-/** 仅保存本机的一份标题字体，不把路径写进世界文件或传给服务器。 */
+/** 公共字体保留旧文件名，独立图层只引用本机字体目录内的文件名。 */
 public final class TitleFontStore {
-    private final Path file;
+    private final Path file, library;
+    private final Map<String, TitleFont> loaded = new HashMap<>();
+    private TitleFont.Atlas atlas = new TitleFont.Atlas(TitleFont.PAGES);
     private TitleFont current;
 
     public TitleFontStore(Path directory) {
         file = directory.resolve("title-font.ttf");
+        library = directory.resolve("title-fonts");
         if (Files.isRegularFile(file)) {
             try {
                 current = decode(read(file));
@@ -43,6 +53,85 @@ public final class TitleFontStore {
         return current;
     }
 
+    // 拒绝相对路径、驱动器、备用数据流和控制符；继承与原版是两种保留值。
+    public static boolean validId(String id) {
+        if (id == null) return false;
+        if (id.isEmpty() || "minecraft".equals(id)) return true;
+        if (id.length() <= 4 || id.length() > 255 || id.startsWith(".") || !id.trim().equals(id)
+                || !id.toLowerCase(Locale.ROOT).endsWith(".ttf")) return false;
+        for (int i = 0; i < id.length(); i++) {
+            char c = id.charAt(i);
+            if (Character.isISOControl(c) || "/\\:*?\"<>|".indexOf(c) >= 0) return false;
+        }
+        return true;
+    }
+
+    public void releaseLayers() {
+        loaded.clear();
+        atlas = new TitleFont.Atlas(TitleFont.PAGES);
+    }
+
+    // 只在打开编辑器时刷新目录，允许用户在本机直接补齐或替换缺失的素材。
+    public List<String> names() {
+        releaseLayers();
+        List<String> names = new ArrayList<>();
+        if (!Files.isDirectory(library, LinkOption.NOFOLLOW_LINKS)) return names;
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(library)) {
+            for (Path path : files) {
+                String id = path.getFileName().toString();
+                if (validId(id) && !"minecraft".equals(id) && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                    names.add(id);
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // 没有列目录的权限时仍允许使用公共字体与原版字体。
+        }
+        Collections.sort(names);
+        return names;
+    }
+
+    // 失败也缓存到下次刷新，避免每次测量和逐帧预览都重复打开损坏的字体。
+    public TitleFont resolve(String id, TitleFont inherited) {
+        if (id == null || id.isEmpty()) return inherited;
+        if ("minecraft".equals(id) || !validId(id)) return null;
+        if (loaded.containsKey(id)) return loaded.get(id);
+        TitleFont font = null;
+        try {
+            Path path = library.resolve(id);
+            if (Files.isDirectory(library, LinkOption.NOFOLLOW_LINKS) && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                font = new TitleFont(Font.createFont(Font.TRUETYPE_FONT, new ByteArrayInputStream(read(path))), atlas);
+            }
+        } catch (IOException | FontFormatException | RuntimeException ignored) {
+            // 工程保留原引用，文件不可用时由游戏字体绘制。
+        }
+        loaded.put(id, font);
+        return font;
+    }
+
+    // 同名但内容不同的字体自动编号，换公共字体时不会悄悄替换旧图层。
+    private void archive(String name, byte[] bytes) throws IOException {
+        Files.createDirectories(library);
+        if (!Files.isDirectory(library, LinkOption.NOFOLLOW_LINKS)) throw new IOException("字体目录不可用");
+        String stem = validId(name) && name.length() <= 220 ? name.substring(0, name.length() - 4) : "font";
+        for (int i = 1; ; i++) {
+            String id = i == 1 && validId(name) ? name : stem + (i == 1 ? "" : "-" + i) + ".ttf";
+            Path dest = library.resolve(id);
+            if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
+                if (Files.isRegularFile(dest, LinkOption.NOFOLLOW_LINKS) && Files.size(dest) == bytes.length
+                        && Arrays.equals(bytes, read(dest))) return;
+                continue;
+            }
+            Path temp = Files.createTempFile(library, "font-", ".tmp");
+            try {
+                Files.write(temp, bytes);
+                Files.move(temp, dest);
+            } finally {
+                Files.deleteIfExists(temp);
+            }
+            break;
+        }
+    }
+
     public Draft edit() {
         return new Draft();
     }
@@ -51,6 +140,7 @@ public final class TitleFontStore {
     public final class Draft {
         private TitleFont preview = current;
         private byte[] pending;
+        private String pendingName;
 
         public TitleFont preview() {
             return preview;
@@ -79,6 +169,7 @@ public final class TitleFontStore {
                 byte[] bytes = read(path);
                 preview = decode(bytes);
                 pending = bytes;
+                pendingName = path.getFileName().toString();
                 return true;
             } catch (IOException | FontFormatException | RuntimeException invalid) {
                 return false;
@@ -97,9 +188,11 @@ public final class TitleFontStore {
             } else {
                 // 同目录写完再替换，写入失败时保留上一份字体。
                 Files.createDirectories(file.getParent());
+                if (Files.isDirectory(file)) throw new IOException("公共字体路径不可用");
                 Path temp = Files.createTempFile(file.getParent(), "title-font-", ".tmp");
                 try {
                     Files.write(temp, pending);
+                    archive(pendingName, pending);
                     try {
                         Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                     } catch (AtomicMoveNotSupportedException unsupported) {
@@ -111,6 +204,7 @@ public final class TitleFontStore {
             }
             current = preview;
             pending = null;
+            releaseLayers();
         }
     }
 }

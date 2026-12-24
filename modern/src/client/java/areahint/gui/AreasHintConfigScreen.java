@@ -200,10 +200,16 @@ public class AreasHintConfigScreen extends Screen {
     }
 
     private Component fontButtonText() {
+        if (draft.isCustomTitleFont()) return Component.literal(t("screen.areahint.config.value.custom"));
         return Component.literal(t(fontDraft.preview() == null ? "screen.areahint.config.font.drop" : "screen.areahint.config.font.reset"));
     }
 
     private void changeFont() {
+        if (draft.isCustomTitleFont()) {
+            TitleEditorScreen editor = TitleEditorScreen.fonts(this, draft);
+            areahint.util.ClientScreenCompat.setScreen(this.minecraft, editor);
+            return;
+        }
         if (fontDraft.preview() != null) {
             fontDraft.reset();
             fontStatus = null;
@@ -241,6 +247,7 @@ public class AreasHintConfigScreen extends Screen {
 
     private void importFont(List<Path> paths) {
         if (fontDraft.drop(paths)) {
+            draft.useLegacyTitleFont(true);
             fontButton.setMessage(fontButtonText());
             showFontStatus("screen.areahint.config.font.ready");
         } else {

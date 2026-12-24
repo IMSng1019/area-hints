@@ -14,7 +14,9 @@ public final class TitleAnimation {
 
     public enum Property {
         X(-4096, 4096, 0), Y(-4096, 4096, 0), SCALE(0, 10, 1),
-        ROTATION(-3600, 3600, 0), OPACITY(0, 1, 1);
+        ROTATION(-3600, 3600, 0), OPACITY(0, 1, 1),
+        SPACING(-8, 128, 0), OUTLINE(-8, 8, 0), GLOW(-8, 8, 0), BACKGROUND(-100, 100, 0),
+        REVEAL(0, 100, 100), WAVE(-128, 128, 0), BLUR(0, 8, 0), PARTICLES(0, 128, 0);
 
         public final float min, max, initial;
 
@@ -102,18 +104,37 @@ public final class TitleAnimation {
     // 一行所有文字和装饰共用同一份变换，绘制端只需叠加布局基准。
     public static final class Pose {
         public final float x, y, scale, rotation, alpha;
+        public final TitleUnits units;
+        public final TitleTiming timing;
+        public final long ms;
+        final float spacing, outline, glow, background, reveal, wave, blur, particles;
+        TitleUnits.Plan plan;
 
-        private Pose(float x, float y, float scale, float rotation, float alpha) {
+        private Pose(float x, float y, float scale, float rotation, float alpha,
+                     TitleAnimation animation, TitleTiming timing, long ms) {
             this.x = x;
             this.y = y;
             this.scale = Property.SCALE.limit(scale);
             this.rotation = rotation;
             this.alpha = Property.OPACITY.limit(alpha);
+            // 单元动画使用同一片段的源时间，实际批次由最终排版决定。
+            this.units = animation.units;
+            this.timing = timing;
+            this.ms = ms;
+            spacing = animation.value(Property.SPACING, ms);
+            outline = animation.value(Property.OUTLINE, ms);
+            glow = animation.value(Property.GLOW, ms);
+            background = animation.value(Property.BACKGROUND, ms);
+            reveal = animation.value(Property.REVEAL, ms) / 100;
+            wave = animation.value(Property.WAVE, ms);
+            blur = animation.value(Property.BLUR, ms);
+            particles = animation.value(Property.PARTICLES, ms);
         }
     }
 
     private final EnumMap<Property, List<Key>> channels = new EnumMap<>(Property.class);
     public final List<Effect> effects = new ArrayList<>();
+    public TitleUnits units = new TitleUnits();
 
     // 只在实际编辑时分配通道，读取空通道不改变工程或引入空关键帧。
     public List<Key> keys(Property property) {
@@ -125,13 +146,22 @@ public final class TitleAnimation {
     }
 
     boolean empty() {
-        if (!effects.isEmpty()) return false;
+        if (!effects.isEmpty() || !units.empty()) return false;
         for (List<Key> keys : channels.values()) if (!keys.isEmpty()) return false;
         return true;
     }
 
+    boolean typeset() {
+        if (!units.empty()) return true;
+        for (Property p : channels.keySet()) {
+            if (p.ordinal() >= Property.SPACING.ordinal() && !channels.get(p).isEmpty()) return true;
+        }
+        return false;
+    }
+
     public TitleAnimation copy() {
         TitleAnimation copy = new TitleAnimation();
+        copy.units = units.copy();
         for (Property property : channels.keySet()) {
             for (Key key : channels.get(property)) copy.keys(property).add(key.copy());
         }
@@ -140,7 +170,7 @@ public final class TitleAnimation {
     }
 
     boolean sameAs(TitleAnimation other) {
-        if (effects.size() != other.effects.size()) return false;
+        if (effects.size() != other.effects.size() || !units.sameAs(other.units)) return false;
         for (int i = 0; i < effects.size(); i++) {
             Effect a = effects.get(i), b = other.effects.get(i);
             if (a.kind != b.kind || a.enabled != b.enabled || a.amount != b.amount) return false;
@@ -194,7 +224,9 @@ public final class TitleAnimation {
         float rotation = layer.rotation + value(Property.ROTATION, ms);
         float alpha = opacity * layer.opacity * value(Property.OPACITY, ms);
         if (layer.motion != Motion.STATIC) alpha *= phase.alpha;
-        if (layer.motion == Motion.INHERIT || layer.motion == Motion.RISE) y += phase.offsetY;
+        // 从属层已随参照层移动，默认退场位移只由最上游施加一次。
+        boolean attached = layer.format.anchor == TitleFormat.Anchor.LAYER || layer.format.anchor == TitleFormat.Anchor.GROUP;
+        if (layer.motion == Motion.INHERIT && !attached || layer.motion == Motion.RISE) y += phase.offsetY;
         if (layer.motion == Motion.RISE && phase.offsetY == 0) y += (1 - phase.alpha) * 12;
 
         // 前一个动效产生的位置参与后续缩放和旋转，调序会改变运动路径。
@@ -230,6 +262,6 @@ public final class TitleAnimation {
                 case PULSE: scale *= 1 + (float) (.08 * strength * Math.sin(ms * Math.PI / 500)); break;
             }
         }
-        return new Pose(x, y, scale, rotation, alpha);
+        return new Pose(x, y, scale, rotation, alpha, this, timing, ms);
     }
 }

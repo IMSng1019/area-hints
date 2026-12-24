@@ -24,11 +24,15 @@ final class ClientPlatform {
                 && net.minecraftforge.fml.network.NetworkHooks.getConnectionType(mc.getConnection()::getNetworkManager)==net.minecraftforge.fml.network.ConnectionType.MODDED;
     }
     static void hudText(net.minecraftforge.client.event.RenderGameOverlayEvent.Post event,String value,float x,float y,float scale,int color) {
+        hudText(event,value,x,y,scale,color,true);
+    }
+    static void hudText(net.minecraftforge.client.event.RenderGameOverlayEvent.Post event,String value,float x,float y,float scale,int color,boolean shadow) {
         GL11.glPushMatrix();
         try {
             GL11.glTranslatef(x,y,0);
             GL11.glScalef(scale,scale,1);
-            Minecraft.getInstance().fontRenderer.drawStringWithShadow(value,0,0,color);
+            if (shadow) Minecraft.getInstance().fontRenderer.drawStringWithShadow(value,0,0,color);
+            else Minecraft.getInstance().fontRenderer.drawString(value,0,0,color);
         } finally { GL11.glPopMatrix(); }
     }
     static void hudBox(net.minecraftforge.client.event.RenderGameOverlayEvent.Post event,float x,float y,float w,float h,int color) {

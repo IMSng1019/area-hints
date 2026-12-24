@@ -16,6 +16,7 @@ abstract class NativeMenuScreen extends Screen implements ClassicMenuLayout.Pain
     public int width(String value) { return font.getStringWidth(value); }
     public String trim(String value,int width) { return font.trimStringToWidth(value,width); }
     public void text(String value,int x,int y,int color) { font.drawStringWithShadow(value,x,y,color); }
+    public void plain(String value,int x,int y,int color) { font.drawString(value,x,y,color); }
     public void box(int l,int t,int r,int b,int color) { fill(l,t,r,b,color); }
     @Override public void render(int mx,int my,float delta) {
         drawMenu(mx,my);

@@ -17,23 +17,28 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 
 /** 属性抽屉和宽屏工具栏共用页面。控件绑定当前草稿，不把预览文字写入组件。 */
 final class TitleInspector {
-    private static final String[] PAGES = {"transform", "content", "clip", "effects", "component", "arrange", "view"};
+    private static final String[] PAGES = {"transform", "content", "clip", "effects", "component", "arrange", "view",
+            "units", "typography", "appearance", "relative", "visual"};
     private static final String[] ALIGN = {"left", "center", "right", "distribute_x", "top", "middle", "bottom", "distribute_y"};
-    static final int CONTENT = 1;
+    static final int CONTENT = 1, UNITS = 7, TYPOGRAPHY = 8, APPEARANCE = 9, RELATIVE = 10, VISUAL = 11;
     private final TitleWorkspace work;
+    private final TitleTextInspector text;
     int page;
     private int effect, kind, component, motion;
     private int x, y, width, row;
     private Canvas c;
 
-    TitleInspector(TitleWorkspace work) { this.work = work; }
+    TitleInspector(TitleWorkspace work) {
+        this.work = work;
+        text = new TitleTextInspector(work);
+    }
     private String t(String key) { return work.t(key); }
 
     void rail(Canvas canvas, int left, int top, int w, int h) {
         int step = Math.min(28, h / PAGES.length);
         for (int i = 0; i < PAGES.length; i++) {
             final int next = i;
-            work.button(canvas, "show_" + PAGES[i], t(PAGES[i]), left, top + i * step, w, step - 2,
+            work.button(canvas, "show_" + PAGES[i], t(PAGES[i]), left, top + i * step, w, step - (step < 14 ? 1 : 2),
                     page == i, () -> work.showProperties(next));
         }
     }
@@ -65,6 +70,7 @@ final class TitleInspector {
             case 2: work.tracks.clipProperties(c, x, y, width, space); break;
             case 3: effects(); break;
             case 5: arrange(); break;
+            default: text.draw(page, layer, c, x, y, width, row);
         }
         c = null;
     }
@@ -197,6 +203,7 @@ final class TitleInspector {
         part(3, 1, 3, "canvas_fit", (int) view.zoom + "×", () -> view.zoom(1));
         part(3, 2, 3, "canvas_more", "+", () -> view.zoom(view.zoom * 2));
         if (view.zoom > 1) button(4, "pan", work.panel.panLabel(), view.pan, () -> view.pan = !view.pan);
+        work.studio.chooseSample(c, x, y + row * 5, width, row - 1);
         button(6, "restart", t("restart"), false, null);
     }
 }

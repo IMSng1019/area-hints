@@ -23,11 +23,18 @@ public final class TitleSequence {
         // 行的位置只依赖最终排版，间歇性片段开关时不挤动相邻行。
         Row sample(Style style, long elapsed, float opacity) {
             Row result = new Row(index, layer, parts);
+            result.resample(style, elapsed, opacity);
+            return result;
+        }
+
+        void resample(Style style, long elapsed, float opacity) {
+            poses.clear();
             for (TitleTimeline.Clip clip : layer.clips) {
                 if (elapsed < clip.start(style) || elapsed >= clip.end(style)) continue;
-                result.poses.add(clip.animation.pose(layer, clip.timing(style), clip.source(style, elapsed), opacity));
+                TitleAnimation.Pose pose = clip.animation.pose(layer, clip.playTiming(style), clip.source(style, elapsed), opacity);
+                if (pose.units.enabled()) pose.plan = clip.plan(style, layer.glyphs, layer.measured == null ? null : layer.measured.lines);
+                poses.add(pose);
             }
-            return result;
         }
     }
 
@@ -35,29 +42,68 @@ public final class TitleSequence {
     private static final class Entry {
         final Style style;
         final int index;
+        final boolean legacyFont;
         final List<Row> rows = new ArrayList<>();
         long start, fadeAt, fadeMs, duration;
 
-        Entry(Style style, TitleContext context, int index, long start) {
+        Entry(Style style, TitleContext context, int index, long start, boolean legacyFont) {
             this.style = style;
+            this.legacyFont = legacyFont;
             this.index = index;
             this.start = start;
             boolean solo = style.soloing();
+            boolean typography = style.typeset();
             for (int i = 0; i < style.layers.size(); i++) {
                 Layer layer = style.layers.get(i);
-                if (layer.hidden || solo && !layer.solo || layer.clips.isEmpty()) continue;
-                List<TitleContext.Part> parts = context.parts(layer);
-                if (parts.isEmpty()) continue;
-                long end = 0;
-                for (TitleTimeline.Clip item : layer.clips) {
-                    if (item.length(style) > 0) end = Math.max(end, item.end(style));
+                if (layer.hidden || solo && !layer.solo || layer.clips.isEmpty()) {
+                    layer.bind(style, Collections.emptyList(), false);
+                    continue;
                 }
-                if (end == 0) continue;
+                List<TitleContext.Part> parts = context.parts(layer);
+                if (!layer.bind(style, parts, typography) || layer.clips.stream().noneMatch(c -> c.length(style) > 0)) continue;
                 rows.add(new Row(i, layer, parts));
-                duration = Math.max(duration, end);
             }
-            // 缺失数据不延长队列；有内容时保留样式定义的整体节奏。
-            if (!rows.isEmpty()) duration = Math.max(duration, style.startMs + style.timing.totalMs());
+            // 缺失参照时连同从属层一起收起，环形引用不会参与绘制或拖长队列。
+            boolean[] present = new boolean[style.layers.size()];
+            for (Row row : rows) present[row.index] = true;
+            rows.removeIf(row -> !available(row.layer, present));
+            retime();
+        }
+
+        private boolean available(Layer layer, boolean[] present) {
+            for (int i = 0; i < present.length; i++) {
+                Layer parent = TitleFormat.parent(style.layers, layer);
+                if (parent == null) return layer.format.anchor != TitleFormat.Anchor.LAYER;
+                int index = style.layers.indexOf(parent);
+                if (index < 0 || !present[index]) return false;
+                layer = parent;
+            }
+            return false;
+        }
+
+        void retime() {
+            duration = rows.isEmpty() ? 0 : style.startMs + style.timing.totalMs();
+            for (Row row : rows) {
+                for (TitleTimeline.Clip item : row.layer.clips) {
+                    if (item.length(style) > 0) duration = Math.max(duration, item.end(style));
+                }
+            }
+        }
+
+        // 刚打开工程就定位到自动换行产生的尾段时，须先让绘制端实测，不能按未分行的长度截断。
+        boolean needsMeasurement(long ms) {
+            for (Row row : rows) {
+                if (row.layer.measured != null) continue;
+                for (TitleTimeline.Clip clip : row.layer.clips) {
+                    TitleUnits u = clip.animation.units;
+                    TitleTiming timing = clip.timing(style);
+                    if (u.target == TitleUnits.Target.LINE && u.pace == TitleUnits.Pace.INTERVAL
+                            && clip.durationMs == 0 && timing.enterMs() > 0
+                            && ms < clip.start(style) + TitleTiming.MAX_PHASE_MS + timing.holdMs() + timing.exitMs())
+                        return true;
+                }
+            }
+            return false;
         }
 
         long end() {
@@ -66,12 +112,15 @@ public final class TitleSequence {
         }
 
         boolean compatible(Entry next) {
-            return index == next.index && style.startMs == next.style.startMs
+            return index == next.index && legacyFont == next.legacyFont && style.startMs == next.style.startMs
                     && style.timing.sameAs(next.style.timing) && style.sameLayout(next.style);
         }
     }
 
     public static final class Frame {
+        private final Entry entry;
+        final Style style;
+        final boolean legacyFont;
         final List<Row> rows;
         final TitleTiming.Frame phase;
         final long elapsed;
@@ -80,6 +129,9 @@ public final class TitleSequence {
         final boolean columns;
 
         private Frame(Entry clip, long now, int gap, boolean columns) {
+            entry = clip;
+            style = clip.style;
+            legacyFont = clip.legacyFont;
             rows = new ArrayList<>(clip.rows.size());
             elapsed = now - clip.start;
             phase = clip.style.timing.at(elapsed - clip.style.startMs);
@@ -87,6 +139,12 @@ public final class TitleSequence {
             for (Row row : clip.rows) rows.add(row.sample(clip.style, elapsed, opacity));
             this.gap = gap;
             this.columns = columns;
+        }
+
+        // 自动换行可能改变按行固定间隔的真实入场时长，首帧就用新时钟重新采样。
+        void reflow() {
+            entry.retime();
+            for (Row row : rows) row.resample(style, elapsed, opacity);
         }
     }
 
@@ -100,8 +158,12 @@ public final class TitleSequence {
 
     // 直接定位与实播共用取值和帧求值，不重放触发历史。
     public static List<Frame> preview(Style style, TitleContext context, long elapsedMs) {
-        if (elapsedMs < 0 || elapsedMs >= style.totalMs()) return Collections.emptyList();
-        Entry clip = new Entry(style, context, 0, 0);
+        return preview(style, context, elapsedMs, false);
+    }
+
+    public static List<Frame> preview(Style style, TitleContext context, long elapsedMs, boolean legacyFont) {
+        Entry clip = new Entry(style, context, 0, 0, legacyFont);
+        if (elapsedMs < 0 || elapsedMs >= style.totalMs() && !clip.needsMeasurement(elapsedMs)) return Collections.emptyList();
         return Collections.singletonList(new Frame(clip, elapsedMs, -1, false));
     }
 
@@ -109,7 +171,7 @@ public final class TitleSequence {
         if (visit == null) return;
         int rule = project.match(context, visit);
         int index = rule < 0 ? 0 : project.rules.get(rule).style;
-        Entry next = new Entry(project.effectiveStyle(index).copy(), context, index, now);
+        Entry next = new Entry(project.effectiveStyle(index).copy(), context, index, now, project.legacyFont);
         if (mode != project.mode) clear();
         mode = project.mode;
         advance(now);
@@ -156,6 +218,9 @@ public final class TitleSequence {
     }
 
     public void advance(long now) {
+        if (mode == Mode.QUEUE) {
+            for (int i = 1; i < clips.size(); i++) clips.get(i).start = clips.get(i - 1).end();
+        }
         // 跳帧时按到达时间连续推进，隐藏 HUD 也不会积压过期内容。
         clips.removeIf(clip -> now >= clip.end());
     }

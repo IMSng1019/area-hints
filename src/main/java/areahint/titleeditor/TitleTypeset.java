@@ -1,0 +1,267 @@
+package areahint.titleeditor;
+
+import areahint.titleeditor.TitleAnimation.Pose;
+import areahint.titleeditor.TitleContext.Part;
+import areahint.titleeditor.TitleFormat.Fit;
+import areahint.titleeditor.TitleLayout.Painter;
+import areahint.titleeditor.TitleProject.Layer;
+import areahint.titleeditor.TitleProject.Source;
+import areahint.titleeditor.TitleUnits.Glyph;
+
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
+
+/** 排版结果以静态逻辑像素为准，动画只变换已经排好的字形。每层最多保留最近一次测量。 */
+final class TitleTypeset {
+    private final TitleFormat format;
+    private final WeakReference<Object> font;
+    private final int screenW, screenH, lineHeight;
+    private final float size, stretch;
+    private final boolean subtitle, decorated;
+    final int[] lines;
+    final float width, height, scale, inset;
+    private final List<Cell> cells = new ArrayList<>();
+
+    private static final class Cell {
+        final int index;
+        final Part text, edge;
+        final float advance;
+        float x, y, distance;
+
+        Cell(int index, Part text, String ink, float advance) {
+            this.index = index;
+            this.text = text;
+            this.edge = new Part(text.text, ink);
+            this.advance = advance;
+        }
+    }
+
+    // 字体、窗口、GUI 缩放、排版属性或绑定内容变化才需要重新断行。
+    static TitleTypeset measure(Layer layer, int width, int height, float size, int fontHeight, Painter painter) {
+        TitleTypeset old = layer.measured;
+        if (old == null || old.screenW != width || old.screenH != height || old.size != size
+                || old.lineHeight != fontHeight || old.font.get() != painter.metricsKey()
+                || old.stretch != layer.stretch || old.decorated != layer.decoration
+                || old.subtitle != (layer.source == Source.SUBTITLE) || !old.format.sameAs(layer.format)) {
+            layer.measured = new TitleTypeset(layer, width, height, size, fontHeight, painter);
+        }
+        return layer.measured;
+    }
+
+    private TitleTypeset(Layer layer, int screenW, int screenH, float size, int fontHeight, Painter painter) {
+        this.screenW = screenW;
+        this.screenH = screenH;
+        this.size = size;
+        this.stretch = layer.stretch;
+        this.lineHeight = fontHeight;
+        decorated = layer.decoration;
+        subtitle = layer.source == Source.SUBTITLE;
+        font = new WeakReference<>(painter.metricsKey());
+        TitleFormat f = format = layer.format.copy();
+        boolean vertical = f.vertical;
+        float margin = Math.min(f.padding, Math.min(screenW, screenH) / 4f);
+        float limit = Math.max(1, screenW - 2 * margin);
+        if (f.maxWidth > 0) limit = Math.min(f.maxWidth, limit);
+        else if (subtitle && f.fit == Fit.AUTO) limit *= .7f;
+        float room = Math.max(1, (screenH * .7f - 2 * margin) / stretch);
+        float extent = (vertical ? room : limit) / size;
+        List<Glyph> glyphs = layer.glyphs;
+        lines = new int[glyphs.size()];
+        boolean manual = false;
+        int count = 0;
+        for (Glyph glyph : glyphs) {
+            if (glyph.newline) manual = true;
+            else count++;
+        }
+        // 自动模式下普通标题优先单行；若需缩到六成以下，改用多行保护可读性。
+        Part[] parts = new Part[glyphs.size()];
+        float[] advances = new float[glyphs.size()];
+        float natural = 0, widest = 0;
+        int ordinal = 0;
+        for (int i = 0; i < glyphs.size(); i++) {
+            Glyph glyph = glyphs.get(i);
+            if (glyph.newline) {
+                natural = 0;
+                continue;
+            }
+            parts[i] = new Part(glyph.text, color(glyph.color, f.gradient, ordinal++, count));
+            advances[i] = Math.max(0, painter.advance(parts[i]));
+            natural += (natural == 0 ? 0 : f.spacing) + (vertical ? fontHeight : advances[i]);
+            widest = Math.max(natural, widest);
+        }
+        boolean wrap = f.fit == Fit.WRAP || f.fit == Fit.AUTO && (subtitle && !manual || widest * .6f > extent);
+
+        // 所有字素先测量再分配位置，变色、逐字出现和播放头定位均不改变换行点。
+        float length = 0, across = 0, longest = 0, breadth = fontHeight;
+        int first = 0, line = 0;
+        for (int i = 0; i <= glyphs.size(); i++) {
+            Glyph g = i == glyphs.size() ? null : glyphs.get(i);
+            boolean end = g == null || g.newline;
+            int n = cells.size();
+            float advance = end ? 0 : advances[i];
+            float step = vertical ? fontHeight : advance;
+            float offset = n == first ? 0 : Math.max(length + f.spacing,
+                    (vertical ? cells.get(n - 1).y : cells.get(n - 1).x) + .1f);
+            // 整个词能放进下一行时不从中间截断；超长单词仍然逐字素折行。
+            float required = step;
+            if (wrap && !vertical && !end && n > first && !g.space && !g.sameWord(glyphs.get(i - 1))) {
+                float word = step;
+                for (int j = i + 1; j < glyphs.size() && g.sameWord(glyphs.get(j)); j++)
+                    word += f.spacing + advances[j];
+                if (word <= extent) required = Math.max(required, word);
+            }
+            if (end || wrap && n > first && offset + required > extent) {
+                float align = f.align.ordinal() * .5f;
+                for (int j = first; j < n; j++) {
+                    Cell cell = cells.get(j);
+                    cell.distance = j - first - (n - first - 1) * align;
+                    if (vertical) {
+                        cell.x = across + (breadth - cell.advance) / 2;
+                        cell.y -= length * align;
+                    } else {
+                        cell.x -= length * align;
+                        cell.y = across;
+                    }
+                }
+                longest = Math.max(longest, length);
+                across += Math.max(1, breadth + f.leading);
+                line++;
+                first = n;
+                length = offset = 0;
+                breadth = fontHeight;
+                if (end) continue;
+            }
+            Cell cell = new Cell(i, parts[i], f.ink, advance);
+            lines[i] = line;
+            cells.add(cell);
+            if (vertical) {
+                cell.y = offset;
+                breadth = Math.max(breadth, advance);
+            } else cell.x = offset;
+            length = offset + step;
+        }
+        float cross = Math.max(fontHeight, across - f.leading);
+        float w = Math.max(.1f, vertical ? cross : longest), h = vertical ? longest : cross;
+        float fit = f.fit == Fit.MANUAL ? size : Math.min(size, Math.min(limit / w, room / Math.max(1, h)));
+        scale = fit;
+        width = Math.max(Math.min(limit, f.minWidth), w * fit);
+        height = h * fit;
+        inset = margin;
+        float align = f.align.ordinal() * .5f;
+        for (Cell cell : cells) {
+            cell.x = vertical ? width / 2 - (cell.x + cell.advance) * fit
+                    : cell.x * fit + width * (align - .5f);
+            cell.y = cell.y * fit + (vertical ? height * align : 0);
+        }
+    }
+
+    private static String color(String base, String last, int i, int count) {
+        // 保留整段和逐字闪烁色；普通 RGB 在字素之间插值，不按 UTF-16 单位分色。
+        if (last.isEmpty() || i == 0 || base.length() != 7 || base.charAt(0) != '#') return base;
+        try {
+            int a = Integer.parseInt(base.substring(1), 16), b = Integer.parseInt(last.substring(1), 16);
+            float t = i / (float) (count - 1);
+            int result = 0;
+            for (int shift = 0; shift <= 16; shift += 8)
+                result |= Math.round(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t) << shift;
+            return "#" + Integer.toHexString(result | 0x1000000).substring(1);
+        } catch (NumberFormatException invalid) {
+            return base;
+        }
+    }
+
+    // 每个单元绕自身包围盒中心变换。对称两字可同批启动，依然有各自的旋转中心。
+    void draw(Painter painter, Pose pose, float x, float y, float factor, long millis) {
+        if (pose.reveal <= 0) return;
+        float pad = inset * factor, w = width * factor, h = height * factor;
+        float background = clamp((format.background + pose.background) / 100);
+        int ink = Integer.parseInt(format.ink.substring(1), 16);
+        if (background > 0 || painter.cpu()) {
+            int rgb = background == 0 ? 0 : ink;
+            float alpha = pose.alpha * (background == 0 ? .5f : background);
+            painter.box(x - w / 2 - pad, y - pad / 2, (w + 2 * pad) * pose.reveal, h + pad,
+                    (Math.round(alpha * 255) << 24) | rgb);
+        }
+        if (decorated) painter.decoration(x - w / 2 - pad, y + h + factor, (w + 2 * pad) * pose.reveal, pose.alpha);
+        TitleUnits u = pose.units;
+        float reveal = pose.reveal * cells.size();
+        for (int first = 0; first < cells.size() && first < reveal;) {
+            Cell cell = cells.get(first);
+            float left = cell.x, right = left + cell.advance * scale, top = cell.y, bottom = top + lineHeight * scale;
+            int next = first + 1;
+            if (pose.plan != null) {
+                while (next < cells.size() && pose.plan.unit(cell.index) == pose.plan.unit(cells.get(next).index)) {
+                    Cell other = cells.get(next++);
+                    left = Math.min(left, other.x);
+                    right = Math.max(right, other.x + other.advance * scale);
+                    top = Math.min(top, other.y);
+                    bottom = Math.max(bottom, other.y + lineHeight * scale);
+                }
+            }
+            float remaining = pose.plan == null ? 0 : 1 - pose.plan.progress(cell.index, pose.ms);
+            float zoom = Math.max(0, 1 + (u.scale - 1) * remaining);
+            float angle = remaining * u.rotation;
+            float alpha = pose.alpha * clamp(1 + (u.opacity - 1) * remaining);
+            if (alpha * 255 >= 4 && zoom > 0) {
+                float cx = (left + right) / 2, cy = (top + bottom) / 2;
+                float px = x + (cx + u.x * remaining) * factor, py = y + (cy + u.y * remaining) * factor;
+                if (angle != 0) painter.begin(px, py, angle, 1);
+                try {
+                    for (int i = first; i < next && i < reveal; i++) {
+                        Cell current = cells.get(i);
+                        float wave = pose.wave == 0 ? 0 : pose.wave * (float) Math.sin(i * .8 - pose.ms * .008);
+                        float gap = pose.spacing * current.distance * scale;
+                        float dx = current.x - cx + (format.vertical ? wave : gap);
+                        float dy = current.y - cy + (format.vertical ? gap : wave);
+                        drawGlyph(painter, pose, current, i, px + dx * zoom * factor, py + dy * zoom * factor,
+                                scale * zoom * factor, alpha * Math.min(1, reveal - i), millis, factor);
+                    }
+                } finally {
+                    if (angle != 0) painter.end();
+                }
+            }
+            first = next;
+        }
+        // 粒子位置只依赖片段时钟和序号，倒拖播放头与从头播放得到相同结果。
+        for (int i = 0; i < Math.round(pose.particles); i++) {
+            double age = (pose.ms / 1300.0 + i * .61803399) % 1;
+            float px = x + (float) (Math.sin(i * 32.413) * (w / 2 + pad) + Math.sin(age * 6 + i) * 2 * factor);
+            float py = y + h - (float) (age * (h + pad));
+            int a = (int) (pose.alpha * Math.sin(Math.PI * age) * 220);
+            painter.box(px, py, factor, factor, (a << 24) | 0xffffff);
+        }
+    }
+
+    private static float clamp(float v) { return Math.max(0, Math.min(1, v)); }
+
+    private void drawGlyph(Painter painter, Pose pose, Cell cell, int i, float x, float y, float scale,
+                           float alpha, long millis, float factor) {
+        if (alpha * 255 < 4) return;
+        float glow = Math.min(8, format.glow + pose.glow), edge = Math.min(8, format.outline + pose.outline);
+        // 旧平台也支持的有限次偏移采样，开销不随效果半径平方增长。
+        if (glow > 0) {
+            ring(painter, cell.text, i, x, y, scale, alpha * .09f, millis, glow * factor);
+            ring(painter, cell.text, i, x, y, scale, alpha * .16f, millis, glow * factor * .5f);
+        }
+        if (edge > 0) ring(painter, cell.edge, i, x, y, scale, alpha, millis, edge * factor);
+        if (pose.blur > 0) {
+            float mix = Math.min(1, pose.blur);
+            ring(painter, cell.text, i, x, y, scale, alpha * mix / 8, millis, pose.blur * factor * .5f);
+            alpha *= 1 - .75f * mix;
+        }
+        if (alpha * 255 >= 4) painter.glyph(cell.text, i, x, y, scale, alpha, millis, format.shadow);
+    }
+
+    private static void ring(Painter painter, Part part, int i, float x, float y, float scale, float alpha,
+                             long millis, float radius) {
+        if (alpha * 255 < 4) return;
+        for (int a = -1; a <= 1; a++) {
+            for (int b = -1; b <= 1; b++) {
+                if (a == 0 && b == 0) continue;
+                float r = a * b == 0 ? radius : radius * .70710678f;
+                painter.glyph(part, i, x + a * r, y + b * r, scale, alpha, millis, false);
+            }
+        }
+    }
+}

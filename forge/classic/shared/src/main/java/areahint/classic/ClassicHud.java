@@ -28,6 +28,9 @@ public final class ClassicHud {
         int width(String text);
         int fontHeight();
         void text(String text, float x, float y, float scale, int argb);
+        default void glyph(String text, float x, float y, float scale, int argb, boolean shadow) {
+            text(text,x,y,scale,argb);
+        }
         void box(float x, float y, float width, float height, int argb);
 
         // 原版字形和导入字体共用同一套屏幕变换，避免分行和下划线各自旋转。
@@ -67,6 +70,7 @@ public final class ClassicHud {
 
     // 只在真正断开或更换连接时清除本次到访记录。
     public void clear() {
+        if (ClassicClientSettings.titleFonts != null) ClassicClientSettings.titleFonts.releaseLayers();
         visits.clear();
         clearDisplay();
     }
@@ -214,19 +218,39 @@ public final class ClassicHud {
                       List<TitleSequence.Frame> frames,Consumer<TitleLayout.Bounds> bounds) {
         TitleLayout.draw(frames,width,height,ConfigData.getSizeScale(titleSize),
                 ClassicClientSettings.scale(titleSize,subtitleSize),painter.fontHeight(),new TitleLayout.Painter() {
+            private TitleFont font = ClassicClientSettings.titleFonts.current();
+            @Override public void font(String id) {
+                font = ClassicClientSettings.titleFonts.resolve(id, ClassicClientSettings.titleFonts.current());
+            }
+            @Override public Object metricsKey() { return font == null ? painter : font; }
+            @Override public boolean cpu() { return cpu; }
             @Override public List<String> wrap(String text,int width,float scale) {
-                return wrapped(painter,text,width,scale);
+                return wrapped(painter,text,width,scale,font);
             }
             @Override public float width(String text) {
-                TitleFont font = ClassicClientSettings.titleFonts.current();
                 return font == null ? painter.width(text) : font.width(text,painter::width);
+            }
+            @Override public float advance(Part part) {
+                TitleFont.Glyph glyph = font == null ? null : font.cluster(part.text);
+                return glyph == null ? painter.width(part.text) : glyph.advance;
+            }
+            @Override public void glyph(Part part,int index,float x,float y,float scale,float alpha,long millis,
+                                        boolean shadow) {
+                if (alpha * 255 < 4 || scale <= 0) return;
+                int color = ((int)(alpha*255)<<24) | ClassicClientSettings.rgb(part.color,millis,index);
+                TitleFont.Glyph glyph = font == null ? null : font.cluster(part.text);
+                if (glyph == null) painter.glyph(part.text,x,y,scale,color,shadow);
+                else ClassicFontTexture.draw(glyph,x,y,scale,color,shadow);
+            }
+            @Override public void box(float left,float top,float width,float height,int argb) {
+                painter.box(left,top,width,height,argb);
             }
             @Override public void begin(float x,float y,float rotation,float stretch) {
                 painter.begin(x,y,rotation,stretch);
             }
             @Override public void end() { painter.end(); }
             @Override public void line(List<Part> parts,float x,float y,float scale,float alpha,long millis) {
-                ClassicHud.line(painter,parts,x,y,scale,(int)(alpha*255),cpu,millis);
+                ClassicHud.line(painter,parts,x,y,scale,(int)(alpha*255),cpu,millis,font);
             }
             @Override public void decoration(float left,float top,float width,float alpha) {
                 painter.box(left,top,width,1,((int)(alpha*255)<<24) | 0xffffff);
@@ -241,32 +265,32 @@ public final class ClassicHud {
         float x = width/2;
         float y = height/4 + frame.offsetY;
         float titleScale = ConfigData.getSizeScale(titleSize);
-        line(painter,path,x,y,titleScale,alpha,cpu,millis);
+        TitleFont font = ClassicClientSettings.titleFonts.current();
+        line(painter,path,x,y,titleScale,alpha,cpu,millis,font);
         if (subtitle.isEmpty()) return;
         float scale = ClassicClientSettings.scale(titleSize,subtitleSize);
         y += Math.round(painter.fontHeight()*titleScale)+4;
-        for (String text : wrapped(painter,subtitle,width,scale)) {
-            line(painter,Collections.singletonList(new Part(text,subtitleColor)),x,y,scale,alpha,cpu,millis);
+        for (String text : wrapped(painter,subtitle,width,scale,font)) {
+            line(painter,Collections.singletonList(new Part(text,subtitleColor)),x,y,scale,alpha,cpu,millis,font);
             y+=Math.max(1,Math.round((painter.fontHeight()+2)*scale));
         }
     }
 
-    private List<String> wrapped(Painter p,String text,int width,float scale) {
-        Object metrics = ClassicClientSettings.titleFonts.current()==null ? p : ClassicClientSettings.titleFonts.current();
+    private List<String> wrapped(Painter p,String text,int width,float scale,TitleFont custom) {
+        Object metrics = custom == null ? p : custom;
         if (width!=wrapWidth || scale!=wrapScale || wrapFont!=metrics || !text.equals(wrapText)) {
-            lines = wrap(p,text,width,scale);
+            lines = wrap(p,text,width,scale,custom);
             wrapWidth=width; wrapScale=scale; wrapFont=metrics; wrapText=text;
         }
         return lines;
     }
 
-    private static List<String> wrap(Painter p,String text,int width,float scale) {
+    private static List<String> wrap(Painter p,String text,int width,float scale,TitleFont custom) {
         List<String> result = new ArrayList<>();
         if (text.indexOf('\n')>=0) {
             for (String part : text.split("\\r?\\n")) if (!part.trim().isEmpty()) result.add(part.trim());
         } else {
             int limit = Math.max(80,(int)(width*.70f/scale));
-            TitleFont custom=ClassicClientSettings.titleFonts.current();
             if (custom!=null) return custom.wrap(text,limit,p::width);
             StringBuilder line = new StringBuilder();
             int used = 0;
@@ -287,8 +311,8 @@ public final class ClassicHud {
         return result;
     }
 
-    private static void line(Painter p,List<Part> parts,float center,float y,float scale,int alpha,boolean cpu,long millis) {
-        TitleFont custom=ClassicClientSettings.titleFonts.current();
+    private static void line(Painter p,List<Part> parts,float center,float y,float scale,int alpha,boolean cpu,long millis,
+                             TitleFont custom) {
         if (custom!=null) {
             float width=0;
             for (Part part:parts) width+=custom.width(part.text,p::width);

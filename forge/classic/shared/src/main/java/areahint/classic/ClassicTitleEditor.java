@@ -27,6 +27,7 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         ConfigData active = ClassicClientSettings.get();
         cpu = "CPU".equals(active.getHintRender());
         panel = new TitleEditorPanel(active,font == null ? "Minecraft" : font.name(),live,ui::t);
+        panel.fonts(ClassicClientSettings.titleFonts.names());
         if (live) panel.liveContext(hud.context());
     }
 
@@ -88,11 +89,16 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
     }
 
     @Override public void text(String value,float x,float y,float scale,int color) {
+        glyph(value,x,y,scale,color,true);
+    }
+
+    @Override public void glyph(String value,float x,float y,float scale,int color,boolean shadow) {
         GL11.glPushMatrix();
         try {
             GL11.glTranslatef(x,y,0);
             GL11.glScalef(scale,scale,1);
-            paint.text(value,0,0,color);
+            if (shadow) paint.text(value,0,0,color);
+            else paint.plain(value,0,0,color);
         } finally { GL11.glPopMatrix(); }
     }
 }

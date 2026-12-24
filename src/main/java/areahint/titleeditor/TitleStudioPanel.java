@@ -22,7 +22,8 @@ final class TitleStudioPanel {
     static final String[] MOTIONS = {"inherit", "fade", "rise", "static"};
     private static final String[] VISITS = {"any", "first", "repeat"};
     private static final String[] FILTERS = {"any", "yes", "no"};
-    private static final String[] SAMPLES = {"example", "short_name", "long_name", "surface", "missing", "no_sub", "multiline"};
+    private static final String[] SAMPLES = {"example", "short_name", "long_name", "surface", "missing", "no_sub",
+            "multiline", "wide", "one", "two", "three", "seven", "languages", "combining", "codes", "glyph"};
     private static final String[] MODES = {"replace", "smooth", "queue", "text_only", "parallel"};
 
     private final TitleEditorPanel panel;
@@ -31,6 +32,8 @@ final class TitleStudioPanel {
     private int tab, rule, layer;
     private int sampleLevel = 4;
     private Kind kind = Kind.NORMAL;
+    private boolean manualSample;
+    private String previewName, previewSubtitle = "";
     private Visit visit = Visit.FIRST;
     private TitleContext live, sample;
     private TitleSequence sequence;
@@ -71,14 +74,15 @@ final class TitleStudioPanel {
 
     TitleContext context() {
         if (panel.useLive() && live != null) return live;
-        if (sample == null) sample = TitleSamples.create(translate, sampleLevel, kind, titleStyle);
+        if (sample == null) sample = TitleSamples.create(translate, sampleLevel, kind, titleStyle,
+                manualSample ? previewName : null, previewSubtitle);
         return sample;
     }
 
     // 连续试播只由“模拟进入”追加；预览重绘、改样本和拖动播放头均不产生触发。
     List<TitleSequence.Frame> frames(long elapsedMs) {
         if (sequence != null) return sequence.frames(now);
-        return TitleSequence.preview(project().effectiveStyle(draft().styleIndex()), context(), elapsedMs);
+        return TitleSequence.preview(project().effectiveStyle(draft().styleIndex()), context(), elapsedMs, project().legacyFont);
     }
 
     private void trigger() {
@@ -118,13 +122,28 @@ final class TitleStudioPanel {
         tab = LAYERS;
     }
 
+    void openProperties(int page) {
+        if (simulating()) stop();
+        tab = CREATE;
+        panel.workspace.sync(true);
+        if (panel.workspace.layer() == null && !draft().style().layers.isEmpty())
+            panel.workspace.select(draft().style().layers.get(layer), false);
+        panel.workspace.showProperties(page);
+    }
+
     // 独立编辑同一套样式时保留暂停位置，方便比较不同内容在同一刻的效果。
     void sourceChanged() { if (followsRule()) selectMatch(); }
 
     private void sample(int level, Kind value) {
+        manualSample = false;
+        refreshSample(level, value);
+    }
+
+    private void refreshSample(int level, Kind value) {
         panel.sampleSource();
         sample = null;
         sampleLevel = level;
+        if (level == 0) manualSample = false;
         kind = value;
         sourceChanged();
     }
@@ -306,10 +325,14 @@ final class TitleStudioPanel {
                 delta -> layer = wrap(layer + delta, layers.size()));
         body.row(1).part(3, 4, 4).button("delete_layer", t("remove"), () -> {
             layers.remove(layer);
+            TitleFormat.detach(layers);
             layer = Math.max(0, Math.min(layer, layers.size() - 1));
         });
         binding(target, body.row(2).part(0, 3, 4), body.row(3));
-        move(body.row(2).part(3, 4, 4), "layer", layers, layer, index -> layer = index);
+        move(body.row(2).part(3, 4, 4), "layer", layers, layer, index -> {
+            layer = index;
+            TitleFormat.detach(layers);
+        });
         transform(body, target);
     }
 
@@ -371,17 +394,52 @@ final class TitleStudioPanel {
 
     private void simulate(Cell body) {
         String sampleLabel = (panel.useLive() ? t("example") + " · " : "") + level(sampleLevel);
-        body.row(0).number("sample_level", sampleLabel, sampleLevel, 0, Integer.MAX_VALUE, n -> sample(n, kind));
+        body.row(0).left().number("sample_level", sampleLabel, sampleLevel, 0, Integer.MAX_VALUE, n -> refreshSample(n, kind));
+        body.row(0).part(2, 3, 4).button("edit_sample", t("edit_sample"), manualSample, () -> {
+            if (simulating()) stop();
+            if (previewName == null) previewName = t("sample_4");
+            manualSample = !manualSample;
+            refreshSample(sampleLevel == 0 ? 4 : sampleLevel, kind);
+        });
+        body.row(0).part(3, 4, 4).button("sample_dimension", t("dimension"), !panel.useLive() && sampleLevel == 0, () -> sample(0, kind));
         body.row(1).left().button("first", t("first"), visit == Visit.FIRST, () -> { visit = Visit.FIRST; selectMatch(); });
         body.row(1).right().button("repeat", t("repeat"), visit == Visit.RETURN, () -> { visit = Visit.RETURN; selectMatch(); });
-        for (Kind option : Kind.values()) {
+        if (manualSample) customSample(body);
+        else for (Kind option : Kind.values()) {
             int i = option.ordinal();
-            body.row(2 + i / 2).part(i % 2, i % 2 + 1, 2).button("sample_" + SAMPLES[i], t(SAMPLES[i]),
+            body.row(2 + i / 4).part(i % 4, i % 4 + 1, 4).button("sample_" + SAMPLES[i], t(SAMPLES[i]),
                     !panel.useLive() && sampleLevel > 0 && kind == option,
                     () -> sample(sampleLevel == 0 ? 4 : sampleLevel, option));
         }
-        body.row(5).right().button("sample_dimension", t("dimension"), !panel.useLive() && sampleLevel == 0, () -> sample(0, kind));
         body.row(6).button("trigger", t("trigger") + " > " + styleName(assigned(match())), this::trigger);
+    }
+
+    // 自填内容只归模拟器持有，切换图层来源或保存组件时无法将它带入固定文字。
+    private void customSample(Cell body) {
+        body.row(2).label(t("preview_only"));
+        body.row(3).field("preview_name", t("main") + " · " + previewName, previewName, value -> {
+            validateText(value);
+            previewName = value;
+            refreshSample(sampleLevel, kind);
+        });
+        body.row(4).part(0, 4, 5).field("preview_subtitle", t("sub") + " · " + previewSubtitle, previewSubtitle, value -> {
+            validateText(value);
+            previewSubtitle = value;
+            refreshSample(sampleLevel, kind);
+        });
+        body.row(4).part(4, 5, 5).button("empty_preview_subtitle", "×", () -> {
+            previewSubtitle = "";
+            refreshSample(sampleLevel, kind);
+        });
+        body.row(5).button("preset_samples", "< " + t("example"), () -> sample(sampleLevel, kind));
+    }
+
+    private String sampleName() { return t(manualSample ? "edit_sample" : SAMPLES[kind.ordinal()]); }
+
+    // 创作页在同一播放头位置切换示例，保持正在编辑的样式与图层选择。
+    void chooseSample(Canvas c, int x, int y, int w, int h) {
+        new Cell(c, x, y, w, h).choose("sample_cycle", panel.useLive() ? t("live") : sampleName(),
+                delta -> sample(sampleLevel == 0 ? 4 : sampleLevel, Kind.values()[wrap(kind.ordinal() + delta, SAMPLES.length)]));
     }
 
     private void crossing(Cell body) {
@@ -402,7 +460,7 @@ final class TitleStudioPanel {
             body.row(2).right().button("columns", t(p.columns ? "columns" : "rows"), () -> p.columns = !p.columns);
             body.row(4).number("gap", t("gap") + " " + p.gap, p.gap, 0, 100, n -> p.gap = n);
         }
-        body.row(5).choose("example", t(SAMPLES[kind.ordinal()]), delta -> sample(sampleLevel,
+        body.row(5).choose("example", sampleName(), delta -> sample(sampleLevel,
                 Kind.values()[wrap(kind.ordinal() + delta, SAMPLES.length)]));
         body.row(6).button("trigger", t("trigger") + " > " + styleName(assigned(match())), this::trigger);
     }
@@ -487,13 +545,17 @@ final class TitleStudioPanel {
     void editFixed(Layer target) { input = new Input("fixed", target.text, value -> fixed(target, value)); }
 
     private static void fixed(Layer target, String value) {
+        validateText(value);
+        target.text = value;
+    }
+
+    private static void validateText(String value) {
         // 旧版逐个 char 交付输入，不把尚未到齐的代理对保存为乱码。
         for (int i = 0; i < value.length();) {
             int cp = value.codePointAt(i);
             if (cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE) throw new IllegalArgumentException();
             i += Character.charCount(cp);
         }
-        target.text = value;
     }
     boolean focused(String id) { return input != null && input.id.equals(id); }
     boolean invalid() { return editing() && input.invalid; }
@@ -520,7 +582,8 @@ final class TitleStudioPanel {
         if (Character.isISOControl(cp) || !Character.isValidCodePoint(cp)) return false;
         String prior = input.typed == null ? "" : input.typed;
         String next = prior + new String(Character.toChars(cp));
-        if (next.codePointCount(0, next.length()) <= (input.id.endsWith("fixed") ? 128 : 16)) input.set(next);
+        int limit = input.id.startsWith("preview_") ? 256 : input.id.endsWith("fixed") ? 128 : 16;
+        if (next.codePointCount(0, next.length()) <= limit) input.set(next);
         return true;
     }
 }

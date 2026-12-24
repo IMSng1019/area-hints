@@ -21,6 +21,8 @@ public final class TitleFont {
     public static final int SCALE = 4;
     public static final int SIDE = 512;
     public static final int PAGES = 4;
+    // 公共字体和全部独立字体各有一组槽位，延迟绘制的版本也不会串用同帧的纹理。
+    public static final int SLOTS = PAGES * 2;
     private static final FontRenderContext METRICS = new FontRenderContext(null, true, true);
     private static final int[] COLORS = {
             0x000000, 0x0000aa, 0x00aa00, 0x00aaaa, 0xaa0000, 0xaa00aa, 0xffaa00, 0xaaaaaa,
@@ -28,10 +30,16 @@ public final class TitleFont {
     };
     private final Font font;
     private final int baseline;
-    private final Map<Integer, Glyph> glyphs = new HashMap<>();
-    private Page page;
+    private final Map<Object, Glyph> glyphs = new HashMap<>();
+    private final Atlas atlas;
 
     TitleFont(Font source) {
+        this(source, new Atlas(0));
+    }
+
+    TitleFont(Font source, Atlas atlas) {
+        this.atlas = atlas;
+        atlas.members.add(glyphs);
         LineMetrics metrics = source.getLineMetrics("Aa", METRICS);
         font = source.deriveFont(9f * SCALE / (metrics.getAscent() + metrics.getDescent()));
         baseline = Math.round(font.getLineMetrics("Aa", METRICS).getAscent());
@@ -109,19 +117,47 @@ public final class TitleFont {
         Glyph cached = glyphs.get(cp);
         if (cached != null) return cached;
         if (!font.canDisplay(cp)) return null;
-        GlyphVector vector = font.createGlyphVector(METRICS, Character.toChars(cp));
+        return rasterize(cp, font.createGlyphVector(METRICS, Character.toChars(cp)));
+    }
+
+    // 已分组的字素整体塑形，缺少任一字形或带有原版文字样式时整簇交还原版绘制。
+    public Glyph cluster(String text) {
+        if (text.isEmpty() || text.indexOf('§') >= 0) return null;
+        int cp = text.codePointAt(0);
+        if (Character.charCount(cp) == text.length()) return glyph(cp);
+        Glyph cached = glyphs.get(text);
+        if (cached != null) return cached;
+        if (font.canDisplayUpTo(text) != -1) return null;
+        char[] chars = text.toCharArray();
+        return rasterize(text, font.layoutGlyphVector(METRICS, chars, 0, chars.length, Font.LAYOUT_LEFT_TO_RIGHT));
+    }
+
+    private Glyph rasterize(Object key, GlyphVector vector) {
         Rectangle bounds = vector.getPixelBounds(METRICS, 0, 0);
         float advance = (float) vector.getLogicalBounds().getWidth() / SCALE;
         if (bounds.width > SIDE || bounds.height > SIDE || !Float.isFinite(advance)) return null;
-        if (page == null || !page.fits(bounds)) {
-            // 循环复用四张图集，长时间探索新域名时限制缓存占用。
-            page = new Page(page == null ? 0 : (page.slot + 1) % PAGES);
-            glyphs.values().removeIf(old -> old.page.slot == page.slot);
-        }
+        Page page = atlas.reserve(bounds);
         Glyph result = new Glyph(page, bounds, baseline, advance);
         page.add(vector, bounds);
-        glyphs.put(cp, result);
+        glyphs.put(key, result);
         return result;
+    }
+
+    // 多个字体合用图集，每个字体保留自己的索引，换页只淘汰被替换槽位中的字形。
+    static final class Atlas {
+        private final List<Map<Object, Glyph>> members = new ArrayList<>();
+        private final int first;
+        private Page page;
+
+        Atlas(int first) { this.first = first; }
+
+        Page reserve(Rectangle bounds) {
+            if (page == null || !page.fits(bounds)) {
+                page = new Page(first + (page == null ? 0 : (page.slot + 1) % PAGES));
+                for (Map<Object, Glyph> map : members) map.values().removeIf(old -> old.page.slot == page.slot);
+            }
+            return page;
+        }
     }
 
     public static final class Glyph {

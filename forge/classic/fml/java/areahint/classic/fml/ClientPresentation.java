@@ -261,6 +261,9 @@ final class ClientPresentation {
         public int width(String value) { return Minecraft.getInstance().fontRenderer.getStringWidth(value); }
         public int fontHeight() { return Minecraft.getInstance().fontRenderer.FONT_HEIGHT; }
         public void text(String value,float x,float y,float scale,int color) { ClientPlatform.hudText(event,value,x,y,scale,color); }
+        public void glyph(String value,float x,float y,float scale,int color,boolean shadow) {
+            ClientPlatform.hudText(event,value,x,y,scale,color,shadow);
+        }
         public void box(float x,float y,float w,float h,int color) { ClientPlatform.hudBox(event,x,y,w,h,color); }
     }
 

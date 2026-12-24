@@ -34,8 +34,10 @@ final class TitleProjectCodec {
             return out;
         }
         // 仅使用等级规则、绑定或基础图层时保留第二版格式。
-        boolean timeline = p.usesTimeline();
-        out.addProperty("version", timeline ? 3 : 2);
+        boolean typography = p.usesTypography();
+        boolean timeline = typography || p.usesTimeline();
+        out.addProperty("version", typography ? 4 : timeline ? 3 : 2);
+        if (typography) out.addProperty("legacyFont", p.legacyFont);
         out.addProperty("legacyLayout", p.legacyLayout);
         out.addProperty("mode", p.mode.name());
         out.addProperty("overlapMs", p.overlapMs);
@@ -92,6 +94,7 @@ final class TitleProjectCodec {
             if (layer.color != null) row.addProperty("color", layer.color);
             row.addProperty("text", layer.text);
             row.addProperty("motion", layer.motion.name());
+            if (!layer.format.standard()) row.add("format", format(layer.format, items));
             if (timeline) {
                 row.addProperty("group", layer.group);
                 row.addProperty("locked", layer.locked);
@@ -123,17 +126,14 @@ final class TitleProjectCodec {
 
     private static JsonObject animation(TitleAnimation animation) {
         JsonObject data = new JsonObject();
+        if (!animation.units.empty()) data.add("units", units(animation.units));
         for (Property property : Property.values()) {
             JsonArray keys = new JsonArray();
             for (Key key : animation.channel(property)) {
                 JsonObject item = new JsonObject();
                 item.addProperty("ms", key.ms);
                 item.addProperty("value", key.value);
-                item.addProperty("curve", key.curve.name());
-                item.addProperty("x1", key.x1);
-                item.addProperty("y1", key.y1);
-                item.addProperty("x2", key.x2);
-                item.addProperty("y2", key.y2);
+                writeCurve(item, key);
                 keys.add(item);
             }
             if (keys.size() != 0) data.add(property.name(), keys);
@@ -154,9 +154,10 @@ final class TitleProjectCodec {
         if (raw == null || !raw.isJsonObject()) return null;
         JsonObject data = raw.getAsJsonObject();
         try {
-            int version = integer(data, "version", 1, 3);
+            int version = integer(data, "version", 1, 4);
             if (version == 1) return new TitleProject(readTiming(data));
             TitleProject p = new TitleProject(TitleTiming.DEFAULT);
+            if (version >= 4) p.legacyFont = flag(data, "legacyFont");
             p.legacyLayout = flag(data, "legacyLayout");
             p.mode = Mode.valueOf(string(data, "mode"));
             p.overlapMs = integer(data, "overlapMs", 0, 10000);
@@ -168,7 +169,7 @@ final class TitleProjectCodec {
                 JsonObject item = value.getAsJsonObject();
                 Style style = new Style();
                 style.timing = readTiming(item);
-                if (version == 3) {
+                if (version >= 3) {
                     style.startMs = integer(item, "startMs", 0, MAX_MS);
                     for (JsonElement marker : array(item, "markers", TitleTimeline.MAX_MARKERS)) {
                         if (!marker.isJsonPrimitive() || !marker.getAsJsonPrimitive().isNumber()) return null;
@@ -178,18 +179,16 @@ final class TitleProjectCodec {
                     }
                 }
                 style.layers.clear();
-                for (JsonElement row : array(item, "layers", TitleProject.MAX_LAYERS)) {
-                    style.layers.add(readLayer(row.getAsJsonObject(), version == 3));
-                }
+                readLayers(array(item, "layers", TitleProject.MAX_LAYERS), version, style.layers);
                 p.styles.add(style);
             }
             if (p.styles.isEmpty()) return null;
-            if (version == 3) {
+            if (version >= 3) {
                 for (JsonElement item : array(data, "components", TitleProject.MAX_LIBRARY)) {
                     JsonArray rows = item.getAsJsonArray();
                     if (rows.size() == 0 || rows.size() > TitleProject.MAX_LAYERS) return null;
                     List<Layer> layers = new ArrayList<>();
-                    for (JsonElement row : rows) layers.add(readLayer(row.getAsJsonObject(), true));
+                    readLayers(rows, version, layers);
                     p.components.add(layers);
                 }
                 for (JsonElement item : array(data, "animations", TitleProject.MAX_LIBRARY)) {
@@ -272,6 +271,7 @@ final class TitleProjectCodec {
 
     private static TitleAnimation readAnimation(JsonObject data) {
         TitleAnimation animation = new TitleAnimation();
+        if (data.has("units")) animation.units = readUnits(data.get("units").getAsJsonObject());
         for (Property property : Property.values()) {
             if (!data.has(property.name())) continue;
             long last = -1;
@@ -281,11 +281,7 @@ final class TitleProjectCodec {
                 if (ms <= last) throw new IllegalArgumentException("ms");
                 last = ms;
                 Key key = new Key(ms, decimal(row, "value", property.min, property.max));
-                key.curve = Curve.valueOf(string(row, "curve"));
-                key.x1 = decimal(row, "x1", 0, 1);
-                key.y1 = decimal(row, "y1", -2, 3);
-                key.x2 = decimal(row, "x2", 0, 1);
-                key.y2 = decimal(row, "y2", -2, 3);
+                readCurve(row, key);
                 animation.keys(property).add(key);
             }
         }
@@ -297,6 +293,133 @@ final class TitleProjectCodec {
             animation.effects.add(effect);
         }
         return animation;
+    }
+
+    private static void writeCurve(JsonObject row, Key key) {
+        row.addProperty("curve", key.curve.name());
+        row.addProperty("x1", key.x1);
+        row.addProperty("y1", key.y1);
+        row.addProperty("x2", key.x2);
+        row.addProperty("y2", key.y2);
+    }
+
+    private static void readCurve(JsonObject row, Key key) {
+        key.curve = Curve.valueOf(string(row, "curve"));
+        key.x1 = decimal(row, "x1", 0, 1);
+        key.y1 = decimal(row, "y1", -2, 3);
+        key.x2 = decimal(row, "x2", 0, 1);
+        key.y2 = decimal(row, "y2", -2, 3);
+    }
+
+    // 只保存相对选择器和一条单元曲线。字形、行数、批次和实测时长全部留在运行时。
+    private static JsonObject units(TitleUnits u) {
+        JsonObject row = new JsonObject();
+        row.addProperty("target", u.target.name());
+        row.addProperty("order", u.order.name());
+        row.addProperty("pace", u.pace.name());
+        row.addProperty("from", u.from);
+        row.addProperty("to", u.to);
+        row.addProperty("center", u.center);
+        row.addProperty("seed", u.seed);
+        row.addProperty("durationMs", u.durationMs);
+        row.addProperty("intervalMs", u.intervalMs);
+        row.addProperty("spaces", u.spaces);
+        row.addProperty("separators", u.separators);
+        row.addProperty("x", u.x);
+        row.addProperty("y", u.y);
+        row.addProperty("scale", u.scale);
+        row.addProperty("rotation", u.rotation);
+        row.addProperty("opacity", u.opacity);
+        writeCurve(row, u.curve);
+        return row;
+    }
+
+    private static TitleUnits readUnits(JsonObject row) {
+        TitleUnits u = new TitleUnits();
+        u.target = TitleUnits.Target.valueOf(string(row, "target"));
+        u.order = TitleUnits.Order.valueOf(string(row, "order"));
+        u.pace = TitleUnits.Pace.valueOf(string(row, "pace"));
+        u.from = integer(row, "from", 0, 100);
+        u.to = integer(row, "to", u.from, 100);
+        u.center = integer(row, "center", 0, 100);
+        u.seed = integer(row, "seed", 0, Integer.MAX_VALUE);
+        u.durationMs = integer(row, "durationMs", 0, (int) TitleTiming.MAX_PHASE_MS);
+        u.intervalMs = integer(row, "intervalMs", 0, (int) TitleTiming.MAX_PHASE_MS);
+        u.spaces = flag(row, "spaces");
+        u.separators = flag(row, "separators");
+        u.x = decimal(row, "x", Property.X.min, Property.X.max);
+        u.y = decimal(row, "y", Property.Y.min, Property.Y.max);
+        u.scale = decimal(row, "scale", Property.SCALE.min, Property.SCALE.max);
+        u.rotation = decimal(row, "rotation", Property.ROTATION.min, Property.ROTATION.max);
+        u.opacity = decimal(row, "opacity", 0, 1);
+        readCurve(row, u.curve);
+        return u;
+    }
+
+    private static JsonObject format(TitleFormat f, List<Layer> layers) {
+        JsonObject row = new JsonObject();
+        row.addProperty("font", f.font);
+        row.addProperty("ink", f.ink);
+        row.addProperty("gradient", f.gradient);
+        row.addProperty("align", f.align.name());
+        row.addProperty("fit", f.fit.name());
+        row.addProperty("anchor", f.anchor.name());
+        if (f.anchor == TitleFormat.Anchor.LAYER) row.addProperty("relative", layers.indexOf(f.relative));
+        row.addProperty("vertical", f.vertical);
+        row.addProperty("shadow", f.shadow);
+        row.addProperty("spacing", f.spacing);
+        row.addProperty("leading", f.leading);
+        row.addProperty("minWidth", f.minWidth);
+        row.addProperty("maxWidth", f.maxWidth);
+        row.addProperty("padding", f.padding);
+        row.addProperty("outline", f.outline);
+        row.addProperty("glow", f.glow);
+        row.addProperty("background", f.background);
+        row.addProperty("pivotX", f.pivotX);
+        row.addProperty("pivotY", f.pivotY);
+        return row;
+    }
+
+    private static void readLayers(JsonArray rows, int version, List<Layer> layers) {
+        for (JsonElement row : rows) layers.add(readLayer(row.getAsJsonObject(), version >= 3));
+        if (version < 4) return;
+        // 先读全体，再解析向前和向后的引用，最后校验闭环。
+        for (int i = 0; i < layers.size(); i++) {
+            JsonObject row = rows.get(i).getAsJsonObject();
+            if (row.has("format")) readFormat(row.get("format").getAsJsonObject(), layers.get(i).format, layers);
+        }
+        for (Layer layer : layers) {
+            if ((layer.format.anchor == TitleFormat.Anchor.LAYER || layer.format.anchor == TitleFormat.Anchor.GROUP)
+                    && !TitleFormat.accepts(layers, layer, TitleFormat.parent(layers, layer)))
+                throw new IllegalArgumentException("relative");
+        }
+    }
+
+    private static void readFormat(JsonObject row, TitleFormat f, List<Layer> layers) {
+        f.font = string(row, "font");
+        if (!areahint.font.TitleFontStore.validId(f.font))
+            throw new IllegalArgumentException("font");
+        f.ink = string(row, "ink");
+        f.gradient = string(row, "gradient");
+        if (!f.ink.matches("#[0-9a-fA-F]{6}") || !f.gradient.isEmpty() && !f.gradient.matches("#[0-9a-fA-F]{6}"))
+            throw new IllegalArgumentException("color");
+        f.align = TitleFormat.Align.valueOf(string(row, "align"));
+        f.fit = TitleFormat.Fit.valueOf(string(row, "fit"));
+        f.anchor = TitleFormat.Anchor.valueOf(string(row, "anchor"));
+        if (f.anchor == TitleFormat.Anchor.LAYER) f.relative = layers.get(integer(row, "relative", 0, layers.size() - 1));
+        f.vertical = flag(row, "vertical");
+        f.shadow = flag(row, "shadow");
+        f.spacing = integer(row, "spacing", -8, 128);
+        f.leading = integer(row, "leading", -8, 128);
+        f.minWidth = integer(row, "minWidth", 0, 4096);
+        f.maxWidth = integer(row, "maxWidth", 0, 4096);
+        if (f.maxWidth > 0 && f.maxWidth < f.minWidth) throw new IllegalArgumentException("maxWidth");
+        f.padding = integer(row, "padding", 0, 256);
+        f.outline = integer(row, "outline", 0, 8);
+        f.glow = integer(row, "glow", 0, 8);
+        f.background = integer(row, "background", 0, 100);
+        f.pivotX = integer(row, "pivotX", 0, 100);
+        f.pivotY = integer(row, "pivotY", 0, 100);
     }
 
     private static float decimal(JsonObject data, String key, float min, float max) {

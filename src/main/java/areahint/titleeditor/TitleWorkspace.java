@@ -140,6 +140,7 @@ final class TitleWorkspace {
         if (!editable() || !separate && selected.size() < 2) return;
         int id = separate ? 0 : nextGroup();
         for (Layer layer : selected) layer.group = id;
+        TitleFormat.detach(style().layers);
         if (separate) select(primary, false);
     }
 
@@ -147,6 +148,7 @@ final class TitleWorkspace {
         if (!editable()) return;
         int i = index();
         style().layers.removeAll(selected);
+        TitleFormat.detach(style().layers);
         select(style().layers.isEmpty() ? null : style().layers.get(Math.min(i, style().layers.size() - 1)), false);
     }
 
@@ -171,8 +173,8 @@ final class TitleWorkspace {
 
     List<Layer> copies() {
         List<Layer> result = new ArrayList<>();
-        for (Layer item : style().layers) if (selected.contains(item)) result.add(item.copy());
-        return result;
+        for (Layer item : style().layers) if (selected.contains(item)) result.add(item);
+        return TitleFormat.copies(result);
     }
 
     // 组件实例保留动态来源、相对排版和关键帧。副本分配新组号，避免与原组联动。
@@ -181,13 +183,12 @@ final class TitleWorkspace {
         int id = nextGroup();
         selected.clear();
         java.util.Map<Integer, Integer> groups = new java.util.HashMap<>();
-        for (Layer template : source) {
-            Layer item = template.copy();
+        for (Layer item : TitleFormat.copies(source)) {
             item.locked = false;
             if (component) item.group = source.size() > 1 ? id : 0;
             else {
                 if (item.group != 0) item.group = groups.computeIfAbsent(item.group, k -> nextGroup());
-                if (item.floating) {
+                if (item.floating && TitleFormat.parent(source, item) == null) {
                     item.x = TitleCanvas.limit(item.x + 8);
                     item.y = TitleCanvas.limit(item.y + 8);
                 }
@@ -195,6 +196,7 @@ final class TitleWorkspace {
             style().layers.add(item);
             selected.add(item);
         }
+        TitleFormat.detach(style().layers);
         focus(selected.iterator().next());
     }
 
@@ -241,7 +243,7 @@ final class TitleWorkspace {
         studio.field(c, id, label, original, x, y, w, h, update);
     }
 
-    private boolean compact;
+    boolean compact;
 
     void draw(Canvas c, int width, int height, int mx, int my, long time, boolean hasLive, boolean failed) {
         sync(false);

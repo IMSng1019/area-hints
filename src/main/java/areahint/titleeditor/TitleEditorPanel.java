@@ -36,9 +36,10 @@ public final class TitleEditorPanel {
     private final Function<String, String> translate;
     private final boolean hasLive;
     private final String fontInfo, titleStyle, sound, levels;
+    final List<String> fonts = new ArrayList<>();
     private final List<Hit> hits = new ArrayList<>();
     private Hit dragging;
-    private boolean live, expanded, failed;
+    private boolean live, expanded, failed, openFonts;
     private int mouseX, mouseY;
     private int editing = -1;
     private String input;
@@ -73,6 +74,13 @@ public final class TitleEditorPanel {
     public void bounds(TitleLayout.Bounds box) { if (studio.creating() && !expanded) workspace.canvas.bounds(box); }
     public void liveContext(TitleContext context) { studio.liveContext(context); }
     public void openLayers() { if (draft.canEditTiming()) studio.openLayers(); }
+    public void openFonts() { openFonts = draft.canEditTiming(); }
+
+    // 字体目录由宿主在打开界面时提供，逐帧绘制只查内存快照。
+    public void fonts(List<String> names) {
+        fonts.clear();
+        fonts.addAll(names);
+    }
     public List<TitleSequence.Frame> frames(long elapsedMs) { return studio.frames(elapsedMs); }
     void sampleSource() { live = false; }
     void still() { transport.showStill(draft.style()); }
@@ -87,6 +95,12 @@ public final class TitleEditorPanel {
         this.mouseY = mouseY;
         tooltip = null;
         hits.clear();
+        workspace.compact = height < 236;
+        // 从旧字体入口直接打开时，到第一帧才知道是否需收起时间轴以展开属性抽屉。
+        if (openFonts) {
+            studio.openProperties(TitleInspector.TYPOGRAPHY);
+            openFonts = false;
+        }
         studio.now(nowMs);
         transport.advance(nowMs, draft.style());
         if (studio.creating() && !expanded) {
@@ -145,29 +159,38 @@ public final class TitleEditorPanel {
         c.box(px - 1, py - 1, px + pw + 1, py + ph + 1, 0xff486076);
         c.box(px, py, px + pw, py + ph, 0xff213346);
         c.preview(px, py, pw, ph, draft.titleSize(), draft.subtitleSize(), draft.timing().at(ms), ms);
-        int actionW = Math.min(94, (w - 16) / 3);
+        int actionW = Math.min(94, (w - 16) / (quick && draft.canEditTiming() ? 4 : 3));
         if (quick) {
             if (details == 39) {
                 label(c, sound, x + 5, baseline - 23, room - 9, MUTED);
                 label(c, levels, x + 5, baseline - 11, room - 9, MUTED);
             }
             int infoY = baseline - details;
-            if (studio.legacy() || draft.project().hasCustomLayout()) {
-                int fontWidth = Math.min(room / 3, c.width(fontInfo) + 12);
-                label(c, fontInfo, x + 5, infoY + 4, fontWidth - 8, MUTED);
+            boolean customLayout = studio.legacy() || draft.project().hasCustomLayout();
+            String custom = translate.apply("screen.areahint.config.value.custom");
+            boolean customFonts = !studio.legacy() && !draft.project().legacyFont && draft.project().hasCustomFonts();
+            String font = customFonts ? t("font") + " " + custom : fontInfo;
+            int fontWidth = Math.min(room / (customLayout ? 3 : 2), c.width(font) + 12);
+            if (draft.canEditTiming()) {
+                option(c, "quick_font", font, x, infoY + 1, fontWidth - 2, 14, customFonts, this::openFonts);
+            } else label(c, font, x + 5, infoY + 4, fontWidth - 8, MUTED);
+            if (customLayout) {
                 if (studio.legacy()) studio.restore(c, x + fontWidth, infoY + 1, room - fontWidth, 14);
                 else {
-                    String custom = translate.apply("screen.areahint.config.value.custom");
                     option(c, "legacy", t("style") + " " + custom + " > " + t("legacy"),
                             x + fontWidth, infoY + 1, room - fontWidth, 14, false, () -> {
                                 draft.project().legacyLayout = true;
                                 still();
                             });
                 }
-            } else label(c, fontInfo + "   " + t("style") + " " + titleStyle, x + 5, infoY + 4, room - 9, MUTED);
+            } else label(c, t("style") + " " + titleStyle, x + fontWidth + 4, infoY + 4, room - fontWidth - 7, MUTED);
             properties(c, split, top, sidebar, baseline - top);
             controls(c, x, baseline + 1, w);
-            if (draft.canEditTiming()) button(c, "reset", t("reset"), x, bottom - 20, actionW, 20);
+            if (draft.canEditTiming()) {
+                button(c, "reset", t("reset"), x, bottom - 20, actionW, 20);
+                option(c, "quick_units", t("units"), x + actionW + 5, bottom - 20, actionW, 20, false,
+                        () -> studio.openProperties(TitleInspector.UNITS));
+            }
             else label(c, t("unreadable"), x + 4, bottom - 14, w - 2 * actionW - 15, MUTED);
         } else {
             studio.details(c, x, baseline - details, room, details);

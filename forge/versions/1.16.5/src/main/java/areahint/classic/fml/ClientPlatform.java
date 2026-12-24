@@ -19,12 +19,16 @@ final class ClientPlatform {
         return mc.getConnection()!=null && (mc.isIntegratedServerRunning() || EditorChannel.CHANNEL.isRemotePresent(mc.getConnection().getNetworkManager()));
     }
     static void hudText(net.minecraftforge.client.event.RenderGameOverlayEvent.Post event,String value,float x,float y,float scale,int color) {
+        hudText(event,value,x,y,scale,color,true);
+    }
+    static void hudText(net.minecraftforge.client.event.RenderGameOverlayEvent.Post event,String value,float x,float y,float scale,int color,boolean shadow) {
         com.mojang.blaze3d.matrix.MatrixStack stack=event.getMatrixStack();
         stack.push();
         try {
             stack.translate(x,y,0);
             stack.scale(scale,scale,1);
-            Minecraft.getInstance().fontRenderer.drawStringWithShadow(stack,value,0,0,color);
+            if (shadow) Minecraft.getInstance().fontRenderer.drawStringWithShadow(stack,value,0,0,color);
+            else Minecraft.getInstance().fontRenderer.drawString(stack,value,0,0,color);
         } finally { stack.pop(); }
     }
     static void hudBox(net.minecraftforge.client.event.RenderGameOverlayEvent.Post event,float x,float y,float w,float h,int color) {

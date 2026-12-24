@@ -111,7 +111,8 @@ final class ClassicMenuSettings {
                     : t("commandui.titlestyle."+draft.getTitleStyle());
             case "hideParentTitleOnReturn": return on(draft.shouldHideParentTitleOnReturn());
             case "titlesize": return size(draft.getTitleSize());
-            case "font": return t(fontDraft.preview()!=null ? "screen.areahint.config.font.reset" :
+            case "font": return draft.isCustomTitleFont() ? t("screen.areahint.config.value.custom")
+                    : t(fontDraft.preview()!=null ? "screen.areahint.config.font.reset" :
                     ui.host.supportsFontDrop() ? "screen.areahint.config.font.drop" : "screen.areahint.config.font.path");
             case "replacesubtitlesize": return size(draft.getSubtitleSize());
             case "replacesoundevent": return "none".equals(draft.getSoundEvent()) ? t("commandui.common.none") : draft.getSoundEvent()+" ×"+draft.getSoundPitch();
@@ -145,6 +146,7 @@ final class ClassicMenuSettings {
     void dropFont(List<java.nio.file.Path> paths) {
         if (ui.page==null || ui.page!=form) return;
         if (fontDraft.drop(paths)) {
+            draft.useLegacyTitleFont(true);
             ui.refresh();
             ui.status=t("screen.areahint.config.font.ready");
         } else ui.showError("screen.areahint.config.font.invalid");
@@ -153,6 +155,11 @@ final class ClassicMenuSettings {
     private void select(String op) {
         switch (op) {
             case "font":
+                if (draft.isCustomTitleFont()) {
+                    openEditor(false);
+                    ui.page.titleEditor.panel.openFonts();
+                    return;
+                }
                 if (fontDraft.preview()!=null) {
                     fontDraft.reset();
                     ui.status="";

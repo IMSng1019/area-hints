@@ -271,6 +271,27 @@ public final class TitleRenderHelper {
         GuiMatrixCompat.pop(drawContext);
     }
 
+    // 同一字素的组合标记、描边和本体共用最终位置与闪烁索引，不额外绘制 CPU 底纹。
+    static void drawGlyph(GuiGraphicsExtractor context, Font renderer, TitleFont font, Part part, int index, float x, float y,
+                          float scale, float alpha, long millis, boolean preview, boolean shadow) {
+        String color = part.color;
+        int rgb = FlashColorHelper.isPerCharMode(color) ? FlashColorHelper.getCharColor(color, millis, index)
+                : FlashColorHelper.isFlashMode(color) ? FlashColorHelper.getWholeColor(color, millis) : parseHexColor(color);
+        int argb = getAlphaColor(rgb, alpha);
+        if ((argb >>> 24) < 4 || scale <= 0) return;
+        TitleFont.Glyph glyph = font == null ? null : font.cluster(part.text);
+        GuiMatrixCompat.push(context);
+        try {
+            GuiMatrixCompat.translate(context, x, y);
+            GuiMatrixCompat.scale(context, scale, scale);
+            if (glyph != null) TitleFontTexture.draw(context, glyph, 0, argb, preview, shadow);
+            else if (shadow) context.text(renderer, Component.literal(part.text), 0, 0, argb);
+            else context.text(renderer, Component.literal(part.text), 0, 0, argb, false);
+        } finally {
+            GuiMatrixCompat.pop(context);
+        }
+    }
+
     // 路径用各级自己的颜色与闪烁模式，整行只绘制一个背景。
     static void drawParts(GuiGraphicsExtractor context, Font renderer, List<Part> parts, float scale,
                           float alpha, boolean cpu, TitleFont font, long millis, boolean preview) {

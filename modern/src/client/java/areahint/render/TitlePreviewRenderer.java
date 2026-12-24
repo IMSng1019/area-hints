@@ -1,6 +1,7 @@
 package areahint.render;
 
 import areahint.data.ConfigData;
+import areahint.config.ClientConfig;
 import areahint.font.TitleFont;
 import areahint.titleeditor.TitlePlayback;
 import areahint.titleeditor.TitleTiming;
@@ -30,12 +31,36 @@ public final class TitlePreviewRenderer {
         var renderer = Minecraft.getInstance().font;
         TitleLayout.draw(frames, width, height, ConfigData.getSizeScale(titleSize),
                 TitleRenderHelper.getSubtitleScale(titleSize, subtitleSize), renderer.lineHeight, new TitleLayout.Painter() {
+            private TitleFont selected = font;
+
+            @Override public void font(String id) {
+                selected = ClientConfig.titleFonts().resolve(id, font);
+            }
+
+            @Override public Object metricsKey() { return selected == null ? renderer : selected; }
+
+            @Override public boolean cpu() { return cpu; }
+
             @Override public List<String> wrap(String text, int available, float scale) {
-                return TitleRenderHelper.buildSubtitleLinesNormalized(text, renderer, available, scale, font);
+                return TitleRenderHelper.buildSubtitleLinesNormalized(text, renderer, available, scale, selected);
             }
 
             @Override public float width(String text) {
-                return font == null ? renderer.width(text) : font.width(text, renderer::width);
+                return selected == null ? renderer.width(text) : selected.width(text, renderer::width);
+            }
+
+            @Override public float advance(Part part) {
+                TitleFont.Glyph glyph = selected == null ? null : selected.cluster(part.text);
+                return glyph == null ? renderer.width(part.text) : glyph.advance;
+            }
+
+            @Override public void glyph(Part part, int index, float x, float y, float scale, float alpha, long millis,
+                                        boolean shadow) {
+                TitleRenderHelper.drawGlyph(context, renderer, selected, part, index, x, y, scale, alpha, millis, preview, shadow);
+            }
+
+            @Override public void box(float left, float top, float width, float height, int argb) {
+                context.fill(Math.round(left), Math.round(top), Math.round(left + width), Math.round(top + height), argb);
             }
 
             @Override public void begin(float x, float y, float rotation, float stretch) {
@@ -52,7 +77,7 @@ public final class TitlePreviewRenderer {
                 GuiMatrixCompat.push(context);
                 try {
                     GuiMatrixCompat.translate(context, x, y);
-                    TitleRenderHelper.drawParts(context, renderer, parts, scale, alpha, cpu, font, millis, preview);
+                    TitleRenderHelper.drawParts(context, renderer, parts, scale, alpha, cpu, selected, millis, preview);
                 } finally {
                     GuiMatrixCompat.pop(context);
                 }

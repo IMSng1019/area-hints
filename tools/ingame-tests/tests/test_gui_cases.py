@@ -32,8 +32,41 @@ class GuiContractTest(unittest.TestCase):
                                                       "title.rule-union"))
             workspace = by_id(loader, mc)["gui.title-workspace"]
             self.assertEqual(workspace.player_states, ("title.canvas", "title.curve", "title.transformed"))
+            typography = by_id(loader, mc)["gui.title-typography"]
+            self.assertTrue(typography.visual)
+            self.assertEqual(typography.player_states, ("title.first-unit", "title.all-units", "title.combining",
+                                                       "title.reopened-unit", "title.units-hud", "title.missing-hud"))
         self.assertNotIn("gui.title-editor-rules", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-workspace", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-typography", by_id("forge", "1.7.10"))
+
+    def test_title_reveal_needs_one_then_two_complete_letters_in_place(self):
+        glyph = dict(width=10, height=14, crossbar=True)
+        first = dict(bounds=[100, 40, 110, 54], glyphs=[glyph])
+        both = dict(bounds=[100, 40, 122, 54], glyphs=[glyph, glyph])
+        frame = dict(title=[first], subtitle=[])
+        complete = dict(title=[both], subtitle=[])
+        gui_cases._check_title_reveal(frame, complete)
+        for invalid in (complete, dict(frame, subtitle=[first]), dict(frame, title=[]),
+                        dict(frame, title=[dict(first, bounds=[106, 40, 116, 54])]),
+                        dict(frame, title=[dict(first, glyphs=[dict(glyph, crossbar=False)])])):
+            with self.assertRaises(AssertionError):
+                gui_cases._check_title_reveal(invalid, complete)
+
+    def test_typography_samples_reject_clipping_missing_lines_and_overlap(self):
+        title = dict(bounds=[2, 20, 318, 32])
+        first = dict(bounds=[90, 40, 230, 52])
+        second = dict(bounds=[110, 56, 210, 68])
+        frame = dict(title=[title], subtitle=[first, second])
+        gui_cases._check_title_sample("multiline", frame, 320)
+        gui_cases._check_title_sample("no_sub", dict(frame, subtitle=[]), 320)
+        for sample, invalid in (("multiline", dict(frame, subtitle=[first])),
+                                ("multiline", dict(frame, subtitle=[second, first])),
+                                ("no_sub", frame), ("languages", dict(frame, title=[])),
+                                ("combining", dict(frame, subtitle=[title])),
+                                ("wide", dict(frame, title=[dict(bounds=[0, 20, 320, 32])]))):
+            with self.assertRaises(AssertionError):
+                gui_cases._check_title_sample(sample, invalid, 320)
 
     def test_title_rule_images_detect_missing_wrong_or_overlapping_layers(self):
         import base64

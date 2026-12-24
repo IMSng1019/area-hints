@@ -14,8 +14,9 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 
 /** 关键帧存源时间，界面只显示工程时刻。裁切或拉伸后仍能修改原来的属性曲线。 */
 final class TitleKeyPanel {
-    private static final String[] CURVES = {"linear", "step", "ease", "bezier", "elastic"};
-    private static final String[] PROPERTIES = {"X", "Y", "scale", "rotation", "opacity"};
+    static final String[] CURVES = {"linear", "step", "ease", "bezier", "elastic"};
+    private static final String[] PROPERTIES = {"X", "Y", "scale", "rotation", "opacity",
+            "spacing", "outline", "glow", "background", "reveal", "wave", "blur", "particles"};
     private final TitleWorkspace work;
     private final TitleTracksPanel tracks;
     private Key selected;
@@ -30,7 +31,8 @@ final class TitleKeyPanel {
 
     private String name(Property p) {
         String id = PROPERTIES[p.ordinal()];
-        return p == Property.X || p == Property.Y ? id : work.t(id);
+        if (p == Property.X || p == Property.Y) return id;
+        return work.t(id) + (p == Property.BACKGROUND || p == Property.REVEAL ? " %" : "");
     }
 
     private static String number(float value) {
@@ -171,6 +173,8 @@ final class TitleKeyPanel {
         });
         if (work.mouseX >= x + cell * 6 && work.mouseX < x + w && work.mouseY >= y && work.mouseY < y + 15) {
             String operator = property == Property.SCALE || property == Property.OPACITY ? " × " : " + ";
+            if (property == Property.REVEAL || property == Property.WAVE || property == Property.BLUR
+                    || property == Property.PARTICLES) operator = " = ";
             work.hint(name(property) + operator + value + "  [" + number(property.min) + ", " + number(property.max) + "]");
         }
     }
@@ -237,9 +241,6 @@ final class TitleKeyPanel {
             return;
         }
         int controls = Math.min(206, w / 2);
-        int plot = x + controls + 7;
-        int right = x + w - 7;
-        int top = y + 4, bottom = y + h - 5;
         int step = Math.min(22, h / 3);
         int index = list().indexOf(key);
         work.button(c, "curve_prev", "<", x, y, 18, step - 1, false, () -> skip(-1));
@@ -247,6 +248,16 @@ final class TitleKeyPanel {
         if (index + 1 < list().size()) caption += " → " + number(list().get(index + 1).value);
         work.panel.label(c, caption, x + 21, y + (step - 8) / 2, controls - 42, WHITE);
         work.button(c, "curve_next", ">", x + controls - 18, y, 18, step - 1, false, () -> skip(1));
+        graph(work, c, x, y, w, h, key, editable(), "");
+    }
+
+    // 逐字单元和多轨关键帧共用取样曲线、控制点拖动和数值范围。
+    static void graph(TitleWorkspace work, Canvas c, int x, int y, int w, int h, Key key, boolean editable, String prefix) {
+        int controls = Math.min(206, w / 2);
+        int plot = x + controls + 7;
+        int right = x + w - 7;
+        int top = y + 4, bottom = y + h - 5;
+        int step = Math.min(22, h / 3);
         boolean bezier = key.curve == Curve.BEZIER;
         double low = bezier ? Math.min(-.2, Math.min(key.y1, key.y2)) : -.2;
         double high = bezier ? Math.max(1.2, Math.max(key.y1, key.y2)) : 1.5;
@@ -280,8 +291,8 @@ final class TitleKeyPanel {
                     c.box(dx, dy, dx + 1, dy + 1, color);
                 }
                 c.box(px - 3, py - 3, px + 4, py + 4, color);
-                if (!editable()) continue;
-                work.region("handle_" + i, px - 4, py - 4, 9, 9, () -> work.drag((mx, my) -> {
+                if (!editable) continue;
+                work.region(prefix + "handle_" + i, px - 4, py - 4, 9, 9, () -> work.drag((mx, my) -> {
                     float tx = Math.max(0, Math.min(1, (mx - plot) / (float) (right - plot)));
                     float ty = (float) Math.max(-2, Math.min(3, high - (my - top) / scale));
                     if (first) {
@@ -295,21 +306,21 @@ final class TitleKeyPanel {
                 int row = y + step * (1 + i);
                 int cell = controls / 2;
                 c.box(x, row, x + 2, row + step - 1, color);
-                work.field(c, "curve_x" + i, "X" + (i + 1) + " " + number(hx), number(hx),
+                work.field(c, prefix + "curve_x" + i, "X" + (i + 1) + " " + number(hx), number(hx),
                         x + 3, row, cell - 4, step - 1, raw -> {
                             float value = parse(raw, 0, 1);
                             if (first) key.x1 = value;
                             else key.x2 = value;
                         });
-                work.field(c, "curve_y" + i, "Y" + (i + 1) + " " + number(hy), number(hy),
+                work.field(c, prefix + "curve_y" + i, "Y" + (i + 1) + " " + number(hy), number(hy),
                         x + cell, row, cell, step - 1, raw -> {
                             float value = parse(raw, -2, 3);
                             if (first) key.y1 = value;
                             else key.y2 = value;
                         });
             }
-        } else if (editable()) {
-            work.button(c, "to_bezier", work.t("bezier"), x, y + step, controls, step - 1, false,
+        } else if (editable) {
+            work.button(c, prefix + "to_bezier", work.t("bezier"), x, y + step, controls, step - 1, false,
                     () -> key.curve = Curve.BEZIER);
         }
     }

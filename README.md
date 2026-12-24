@@ -739,7 +739,21 @@ Custom layouts appear as **Custom** in title style settings. Choosing an origina
 5. Click ◇ beside a property, move the playhead and add a second keyframe. Enter its value beside `=`. Positions and angles are offsets. Scale and opacity are multipliers. Drag diamonds to move keys. The left key controls the curve to the next key. Drag Bézier handles or enter their coordinates. **Effects** lets you stack, adjust, toggle and reorder motions.
 6. **Component** saves selected layers or a clip's animation. Insert independent copies, ungroup them and update the stored template when ready. Applying a motion replaces the clip's effects and keyframes. Press Ctrl+A to select all, Ctrl+G to group and Ctrl+Shift+G to ungroup. Ctrl+D and Delete act on keys in the keyframe and curve views and on layers in the track view. Undo with Ctrl+Z and redo with Ctrl+Y or Ctrl+Shift+Z.
 
-New editing features use local project format 3. Projects using only the earlier features retain format 1 or 2. The timeline currently edits visual tracks. Sounds still use the existing settings and real area entry events.
+#### Animate a title of any length
+
+1. Open **Quick → Text animation** and enable **Visible characters**, or select a clip in **Create** first. Each clip can use its own selector. Set the layer's base motion to **Static** to see just the text animation.
+2. Animate the entire block, characters, words, laid-out lines or individual levels of a path. Choose a percentage range, direction, center or random seed. Spaces and separators can count as beats. Formatting codes and line breaks take none. With a centered outward animation, the middle two characters of an even-length title start together.
+3. In **Pace**, start with a 10-tick entrance and a 4-tick unit. With fixed duration, 2, 3 and 7 characters start 6, 3 and 1 ticks apart respectively. Adaptive spacing shortens the interval as needed. Fixed spacing can delay this clip's hold and exit without moving other clips. The entrance is capped at 9999 ticks. Trimming, splitting or stretching preserves the edited length. Compact readouts show the unit sequence, entrance and clip lengths in that order.
+4. Set initial position, scale, rotation and opacity and edit the easing curve. Save the animation or component and try different samples in **Test**. Choose **Type** to preview your own area and subtitle. Use `/n` for subtitle breaks. Samples stay in the editor.
+
+#### Layer fonts, appearance and positioning
+
+- Saving a `.ttf` in settings also stores a copy under `areas-hint/title-fonts/` in the game directory. You can place more fonts there and reopen the editor. Click the font in **Quick** or go to **Create → Typography**. Choose the common font, Minecraft or a local file per layer. Missing files, unsupported clusters and styled Minecraft text fall back to the game font. The original selection is retained.
+- Set writing direction, alignment, letter and line spacing. Auto fit shrinks long titles and wraps very long ones. You can also choose shrink, wrap or manual breaks. **Appearance** controls shadow, outline, glow, gradient, background, padding and underline. Padding of 20 extends the underline 20 GUI pixels on each side.
+- In **Relative layout**, set minimum and maximum text width, with 0 for no extra constraint. Screen percentages align the object's edges or center with the screen. Layer and group anchors place the object outside the reference at 0% and 100%. For example, choose a layer, set X to 100% and Y to 50%, then add an X offset of 8 in **Transform**. The object stays 8 pixels to the right of its reference. A missing subtitle also hides layers attached to it.
+- Click ◇ to animate letter spacing, outline, glow or background relative to their base values. **Visual effects** adds keyframes for character reveal, wave, blur and particles. Glow and blur use multiple offset glyph draws, which cost more on long passages.
+
+These text features use local project format 4. Projects using only earlier features retain format 1, 2 or 3. Projects reference fonts by local filename. The timeline edits visual tracks. Sounds still use the existing settings and real area entry events.
 
 #### Switching areas
 

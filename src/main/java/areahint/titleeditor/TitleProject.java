@@ -28,7 +28,44 @@ public final class TitleProject {
         public int group;
         public boolean locked, hidden, solo, floating;
         public float rotation, opacity = 1, stretch = 1;
+        public TitleFormat format = new TitleFormat();
         public final List<TitleTimeline.Clip> clips = new ArrayList<>();
+        // 排版缓存随草稿或 HUD 快照释放，不跟随工程复制、撤销与导出。
+        transient TitleTypeset measured;
+        transient List<TitleContext.Part> bound;
+        transient List<TitleUnits.Glyph> glyphs;
+
+        boolean typeset() {
+            if (!format.standard()) return true;
+            for (TitleTimeline.Clip clip : clips) if (clip.animation.typeset()) return true;
+            return false;
+        }
+
+        boolean bind(Style style, List<TitleContext.Part> parts, boolean typography) {
+            if (!typography || parts.isEmpty()) {
+                if (bound != null) {
+                    measured = null;
+                    bound = null;
+                    glyphs = null;
+                    for (TitleTimeline.Clip clip : clips) clip.clearPlan();
+                }
+                return !parts.isEmpty();
+            }
+            if (!parts.equals(bound)) {
+                bound = parts;
+                glyphs = TitleUnits.split(parts);
+                measured = null;
+            }
+            boolean visible = false;
+            for (TitleUnits.Glyph glyph : glyphs) {
+                if (!glyph.newline && !glyph.space) { visible = true; break; }
+            }
+            for (TitleTimeline.Clip clip : clips) {
+                if (!visible || !clip.animation.units.enabled()) clip.clearPlan();
+                else clip.plan(style, glyphs, measured == null ? null : measured.lines);
+            }
+            return visible;
+        }
 
         public Layer(Source source) {
             this.source = Objects.requireNonNull(source);
@@ -54,13 +91,14 @@ public final class TitleProject {
             copy.rotation = rotation;
             copy.opacity = opacity;
             copy.stretch = stretch;
+            copy.format = format.copy();
             copy.clips.clear();
             for (TitleTimeline.Clip clip : clips) copy.clips.add(clip.copy());
             return copy;
         }
 
         boolean usesTimeline() {
-            return group != 0 || locked || hidden || solo || floating || rotation != 0 || opacity != 1
+            return !format.standard() || group != 0 || locked || hidden || solo || floating || rotation != 0 || opacity != 1
                     || stretch != 1 || clips.size() != 1 || !clips.get(0).inherited();
         }
 
@@ -70,7 +108,7 @@ public final class TitleProject {
             for (int i = 0; i < clips.size(); i++) {
                 if (!clips.get(i).sameAs(other.clips.get(i))) return false;
             }
-            return source == other.source && n == other.n && x == other.x && y == other.y
+            return format.sameAs(other.format) && source == other.source && n == other.n && x == other.x && y == other.y
                     && real == other.real && decoration == other.decoration && scale == other.scale
                     && hidden == other.hidden && solo == other.solo && floating == other.floating
                     && rotation == other.rotation && opacity == other.opacity && stretch == other.stretch
@@ -78,7 +116,8 @@ public final class TitleProject {
         }
 
         boolean sameAs(Layer other) {
-            return group == other.group && locked == other.locked && sameAppearance(other);
+            return group == other.group && locked == other.locked && format.font.equals(other.format.font)
+                    && sameAppearance(other);
         }
     }
 
@@ -99,14 +138,21 @@ public final class TitleProject {
             copy.startMs = startMs;
             copy.markers.addAll(markers);
             copy.layers.clear();
-            for (Layer layer : layers) copy.layers.add(layer.copy());
+            copy.layers.addAll(TitleFormat.copies(layers));
             return copy;
         }
 
         boolean sameLayout(Style other) {
+            return sameLayout(other, true);
+        }
+
+        private boolean sameLayout(Style other, boolean compareFonts) {
             if (layers.size() != other.layers.size()) return false;
             for (int i = 0; i < layers.size(); i++) {
-                if (!layers.get(i).sameAppearance(other.layers.get(i))) return false;
+                Layer a = layers.get(i), b = other.layers.get(i);
+                if (!a.sameAppearance(b) || compareFonts && !a.format.font.equals(b.format.font)
+                        || layers.indexOf(TitleFormat.parent(layers, a))
+                        != other.layers.indexOf(TitleFormat.parent(other.layers, b))) return false;
             }
             return true;
         }
@@ -117,6 +163,11 @@ public final class TitleProject {
         }
 
         public boolean visible(Layer layer) { return !layer.hidden && (layer.solo || !soloing()); }
+
+        boolean typeset() {
+            for (Layer layer : layers) if (layer.typeset()) return true;
+            return false;
+        }
 
         // 整体三段时长定义绑定基准，延迟或独立定时的片段可在退场后继续播放。
         public long totalMs() {
@@ -149,7 +200,7 @@ public final class TitleProject {
     public final List<TitleAnimation> animations = new ArrayList<>();
     public Mode mode = Mode.REPLACE;
     public int overlapMs = 300, limit = 4, gap = 8;
-    public boolean columns, legacyLayout;
+    public boolean columns, legacyLayout, legacyFont;
 
     public TitleProject(TitleTiming timing) {
         Style base = new Style();
@@ -179,10 +230,9 @@ public final class TitleProject {
         next.overlapMs = overlapMs;
         next.columns = columns;
         next.legacyLayout = legacyLayout;
+        next.legacyFont = legacyFont;
         for (List<Layer> component : components) {
-            List<Layer> copy = new ArrayList<>();
-            for (Layer layer : component) copy.add(layer.copy());
-            next.components.add(copy);
+            next.components.add(TitleFormat.copies(component));
         }
         for (TitleAnimation animation : animations) next.animations.add(animation.copy());
         return next;
@@ -190,14 +240,18 @@ public final class TitleProject {
 
     private static boolean sameLayers(List<Layer> first, List<Layer> second) {
         if (first.size() != second.size()) return false;
-        for (int i = 0; i < first.size(); i++) if (!first.get(i).sameAs(second.get(i))) return false;
+        for (int i = 0; i < first.size(); i++) {
+            Layer a = first.get(i), b = second.get(i);
+            if (!a.sameAs(b) || a.format.anchor == TitleFormat.Anchor.LAYER
+                    && first.indexOf(a.format.relative) != second.indexOf(b.format.relative)) return false;
+        }
         return true;
     }
 
     // 历史记录比较创作数据，不含画布选择、时间轴缩放和播放头位置。
     boolean sameAs(TitleProject other) {
         if (mode != other.mode || gap != other.gap || limit != other.limit || overlapMs != other.overlapMs
-                || columns != other.columns || legacyLayout != other.legacyLayout
+                || columns != other.columns || legacyLayout != other.legacyLayout || legacyFont != other.legacyFont
                 || styles.size() != other.styles.size() || rules.size() != other.rules.size()
                 || components.size() != other.components.size() || animations.size() != other.animations.size()) return false;
         for (int i = 0; i < styles.size(); i++) {
@@ -237,7 +291,30 @@ public final class TitleProject {
 
     public boolean hasCustomLayout() {
         Style defaults = new Style();
-        for (Style style : styles) if (!style.sameLayout(defaults)) return true;
+        for (Style style : styles) if (!style.sameLayout(defaults, false)) return true;
+        return false;
+    }
+
+    public boolean hasCustomFonts() {
+        for (Style style : styles) {
+            for (Layer layer : style.layers) if (!layer.format.font.isEmpty()) return true;
+        }
+        return false;
+    }
+
+    boolean usesTypography() {
+        if (legacyFont) return true;
+        for (Style style : styles) if (formatted(style.layers)) return true;
+        for (List<Layer> component : components) if (formatted(component)) return true;
+        for (TitleAnimation animation : animations) if (animation.typeset()) return true;
+        return false;
+    }
+
+    private static boolean formatted(List<Layer> layers) {
+        for (Layer layer : layers) {
+            if (!layer.format.standard()) return true;
+            for (TitleTimeline.Clip clip : layer.clips) if (clip.animation.typeset()) return true;
+        }
         return false;
     }
 

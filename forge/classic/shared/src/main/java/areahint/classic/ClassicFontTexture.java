@@ -2,6 +2,7 @@ package areahint.classic;
 
 import areahint.font.TitleFont;
 import org.lwjgl.opengl.GL11;
+import java.lang.ref.WeakReference;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -11,13 +12,17 @@ import static areahint.font.TitleFont.SIDE;
 
 /** 经典 Forge 使用固定管线绘制相同的字形图集，离开时恢复原版纹理、颜色和混合状态。 */
 final class ClassicFontTexture {
-    private static final ClassicFontTexture[] SLOTS = new ClassicFontTexture[TitleFont.PAGES];
+    private static final ClassicFontTexture[] SLOTS = new ClassicFontTexture[TitleFont.SLOTS];
     private static final IntBuffer BUFFER = ByteBuffer.allocateDirect(SIDE * SIDE * 4).order(ByteOrder.nativeOrder()).asIntBuffer();
     private final int id = GL11.glGenTextures();
-    private TitleFont.Page page;
+    private WeakReference<TitleFont.Page> page = new WeakReference<>(null);
     private int revision;
 
     static void draw(TitleFont.Glyph glyph, float x, float y, float scale, int argb) {
+        draw(glyph,x,y,scale,argb,true);
+    }
+
+    static void draw(TitleFont.Glyph glyph, float x, float y, float scale, int argb, boolean shade) {
         if (glyph.width == 0 || glyph.height == 0) return;
         int slot = glyph.page.slot;
         if (SLOTS[slot] == null) SLOTS[slot] = new ClassicFontTexture();
@@ -28,7 +33,7 @@ final class ClassicFontTexture {
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             SLOTS[slot].bind(glyph.page);
             int shadow = (argb & 0xff000000) | ((argb & 0xfcfcfc) >> 2);
-            quad(glyph, x + scale, y + scale, scale / TitleFont.SCALE, shadow);
+            if (shade) quad(glyph, x + scale, y + scale, scale / TitleFont.SCALE, shadow);
             quad(glyph, x, y, scale / TitleFont.SCALE, argb);
         } finally {
             GL11.glPopAttrib();
@@ -37,14 +42,14 @@ final class ClassicFontTexture {
 
     private void bind(TitleFont.Page next) {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
-        if (page == next && revision == next.revision()) return;
+        if (page.get() == next && revision == next.revision()) return;
         BUFFER.clear();
         BUFFER.put(next.pixels());
         BUFFER.flip();
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
         GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, SIDE, SIDE, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, BUFFER);
-        page = next;
+        page = new WeakReference<>(next);
         revision = next.revision();
     }
 

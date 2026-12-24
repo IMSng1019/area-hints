@@ -2,6 +2,7 @@ package areahint.titleeditor;
 
 import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleProject.Style;
+import java.util.List;
 
 /** 工程时间轴统一用毫秒，定位与剪辑均以触发瞬间为原点，与渲染帧率无关。 */
 public final class TitleTimeline {
@@ -20,6 +21,42 @@ public final class TitleTimeline {
         public double ratio;
         public TitleTiming timing;
         public TitleAnimation animation = new TitleAnimation();
+
+        // 测量结果只属于本次内容，不写入工程。裁切、分割和变速保留用户指定的播放长度。
+        private transient TitleUnits.Plan plan;
+        private transient TitleUnits selector;
+        private transient List<TitleUnits.Glyph> glyphs;
+        private transient int[] lines;
+        private transient long enter;
+
+        TitleUnits.Plan plan(Style style, List<TitleUnits.Glyph> text, int[] lineNumbers) {
+            TitleUnits units = animation.units;
+            long base = timing(style).enterMs();
+            if (selector == null || glyphs != text || lines != lineNumbers || enter != base || !units.sameAs(selector)) {
+                glyphs = text;
+                lines = lineNumbers;
+                enter = base;
+                selector = units.copy();
+                plan = units.plan(text, lines, base);
+            }
+            return plan;
+        }
+
+        long unitDurationMs() { return plan == null ? 0 : plan.totalMs; }
+
+        void clearPlan() {
+            glyphs = null;
+            lines = null;
+            plan = null;
+            selector = null;
+        }
+
+        public TitleTiming playTiming(Style style) {
+            TitleTiming base = timing(style);
+            if (plan == null || animation.units.pace != TitleUnits.Pace.INTERVAL || !animation.units.enabled()
+                    || enter != base.enterMs() || plan.totalMs <= enter || !animation.units.sameAs(selector)) return base;
+            return new TitleTiming(plan.totalMs, base.holdMs(), base.exitMs());
+        }
 
         // 播放长度为整数毫秒，左右裁掉的素材保留变速后的小数余量，避免压缩再展开时改变源区间。
         long durationMs;
@@ -80,7 +117,7 @@ public final class TitleTimeline {
         public long start(Style style) { return bound(base(style) + offsetMs, 0, latestStart(style)); }
         public long end(Style style) { return start(style) + length(style); }
         private double full(Style style) { return length(style) + headMs + tailMs; }
-        public long length(Style style) { return durationMs > 0 ? durationMs : timing(style).totalMs(); }
+        public long length(Style style) { return durationMs > 0 ? durationMs : playTiming(style).totalMs(); }
 
         public void move(Style style, long targetStart) {
             long target = bound(targetStart, 0, latestStart(style));
@@ -100,11 +137,11 @@ public final class TitleTimeline {
         // 左闭右开，右端点仅供编辑器绘制。整段拉伸之后分割也保留毫秒级采样位置。
         public long source(Style style, long absoluteMs) {
             double local = absoluteMs - start(style) + headMs;
-            return (long) Math.floor(local * timing(style).totalMs() / Math.max(1, full(style)) + EPSILON);
+            return (long) Math.floor(local * playTiming(style).totalMs() / Math.max(1, full(style)) + EPSILON);
         }
 
         public long absolute(Style style, long localMs) {
-            long total = Math.max(1, timing(style).totalMs());
+            long total = Math.max(1, playTiming(style).totalMs());
             return start(style) + (long) Math.ceil(localMs * full(style) / total - headMs - EPSILON);
         }
 
@@ -149,6 +186,7 @@ public final class TitleTimeline {
         if (layer.locked || index < 0 || layer.clips.size() >= MAX_CLIPS
                 || ms <= clip.start(style) || ms >= clip.end(style)) return null;
         Clip right = clip.copy();
+        if (clip.plan != null) right.plan(style, clip.glyphs, clip.lines);
         right.trim(style, ms, clip.end(style));
         clip.trim(style, clip.start(style), ms);
         layer.clips.add(index + 1, right);

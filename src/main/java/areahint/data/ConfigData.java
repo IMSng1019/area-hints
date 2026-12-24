@@ -76,6 +76,20 @@ public class ConfigData {
         return project != null && !project.legacyLayout && project.hasCustomLayout();
     }
 
+    // 字体覆盖和旧标题样式各自切换，恢复公共字体时保留每一层引用。
+    public boolean isCustomTitleFont() {
+        TitleProject project = getTitleProject();
+        return project != null && !project.legacyLayout && !project.legacyFont && project.hasCustomFonts();
+    }
+
+    public void useLegacyTitleFont(boolean legacy) {
+        TitleProject project = getTitleProject();
+        if (project != null && project.hasCustomFonts()) {
+            project.legacyFont = legacy;
+            setTitleProject(project);
+        }
+    }
+
     public void useLegacyTitleStyle(boolean legacy) {
         TitleProject project = getTitleProject();
         if (project != null && project.hasCustomLayout()) {

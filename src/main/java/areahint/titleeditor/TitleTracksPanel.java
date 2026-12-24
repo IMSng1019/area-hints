@@ -321,6 +321,7 @@ final class TitleTracksPanel {
                 if (target != layers.indexOf(layer)) {
                     layers.remove(layer);
                     layers.add(target, layer);
+                    TitleFormat.detach(layers);
                     work.studio.layerIndex(work.index());
                 }
             });
@@ -344,7 +345,7 @@ final class TitleTracksPanel {
         int l = Math.max(axis.x, left), r = Math.min(axis.right + 1, Math.max(left + 1, right));
         if (r <= l) return;
         c.box(l, y, r, y + h, dim ? 0xff3b4250 : selected ? 0xff245f63 : 0xff315071);
-        TitleTiming timing = clip.timing(s);
+        TitleTiming timing = clip.playTiming(s);
         long a = clip.start(s), b = clip.end(s);
         long enter = Math.max(a, Math.min(b, clip.absolute(s, timing.enterMs())));
         long exit = Math.max(a, Math.min(b, clip.absolute(s, timing.exitStartMs())));

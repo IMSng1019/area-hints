@@ -30,7 +30,14 @@ public final class TitleEditorScreen extends Screen {
         this.settings = settings;
         panel = new TitleEditorPanel(ClientConfig.copy(), titleFont == null ? "Minecraft" : titleFont.name(),
                 live != null, I18nManager::translate);
+        panel.fonts(ClientConfig.titleFonts().names());
         if (live != null) panel.liveContext(live.context());
+    }
+
+    public static TitleEditorScreen fonts(Screen parent, ConfigData settings) {
+        TitleEditorScreen screen = new TitleEditorScreen(parent, settings);
+        screen.panel.openFonts();
+        return screen;
     }
 
     public static TitleEditorScreen layers(Screen parent, ConfigData settings) {
@@ -43,6 +50,7 @@ public final class TitleEditorScreen extends Screen {
 
     @Override
     public void close() {
+        ClientConfig.titleFonts().releaseLayers();
         client.setScreen(parent);
     }
 

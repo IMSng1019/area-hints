@@ -1,5 +1,8 @@
 package areahint.font;
 
+import areahint.data.ConfigData;
+import areahint.titleeditor.TitleProject;
+import areahint.titleeditor.TitleTiming;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,7 +27,7 @@ class TitleFontTest {
         assertNull(new TitleFontStore(dir).current());
     }
 
-    @Test void droppingPreviewsAndSavingCopiesOnlyOneFont() throws Exception {
+    @Test void droppingPreviewsAndSavingReplacesThePublicFont() throws Exception {
         TitleFontStore store = new TitleFontStore(dir);
         Path source = sampleFont();
         var draft = store.edit();
@@ -113,6 +116,85 @@ class TitleFontTest {
         assertEquals(a + 11, width, .01f);
         assertEquals(List.of("A", missing, "A"), font.wrap("A" + missing + "A", 11, s -> 11));
         assertEquals(width, font.width("A" + missing, s -> 11), .01f);
+    }
+
+    @Test void independentFontsUseASeparateAtlasAndFallBackAsWholeClusters() throws Exception {
+        TitleFontStore store = new TitleFontStore(dir);
+        var draft = store.edit();
+        Path source = sampleFont();
+        assertTrue(draft.drop(List.of(source)));
+        assertTrue(store.names().isEmpty());
+        assertFalse(Files.exists(dir.resolve("title-fonts")));
+        draft.save();
+        Path second = Files.copy(source, dir.resolve("title-fonts/Second.ttf"));
+        assertEquals(List.of("Second.ttf", "测试.TTF"), store.names());
+        TitleFont first = store.resolve("测试.TTF", store.current());
+        TitleFont other = store.resolve("Second.ttf", store.current());
+        assertSame(first, store.resolve("测试.TTF", null));
+        assertNotSame(first, other);
+        assertSame(store.current(), store.resolve("", store.current()));
+        assertNull(store.resolve("minecraft", first));
+        assertNotNull(first.cluster("e\u0301"));
+        assertSame(first.cluster("e\u0301"), first.cluster("e\u0301"));
+        String missing = new String(Character.toChars(0x10fffd));
+        assertNull(first.cluster("e" + missing));
+        assertNull(first.cluster("§lA"));
+        TitleFont.Glyph a = first.cluster("A"), b = other.cluster("A");
+        assertNotSame(a, b);
+        assertSame(a.page, b.page);
+        assertTrue(a.u != b.u || a.v != b.v);
+        assertNotEquals(store.current().cluster("A").page.slot, a.page.slot);
+        Files.delete(second);
+        assertSame(other, store.resolve("Second.ttf", null));
+        store.releaseLayers();
+        assertNull(store.resolve("Second.ttf", store.current()));
+        var reset = store.edit();
+        reset.reset();
+        reset.save();
+        assertNull(store.current());
+        assertNotNull(new TitleFontStore(dir).resolve("测试.TTF", null));
+    }
+
+    @Test void collisionsKeepPreviousResourcesAndBrokenFilesRetryOnlyAfterRefresh() throws Exception {
+        TitleFontStore store = new TitleFontStore(dir);
+        Path source = sampleFont();
+        Path library = Files.createDirectory(dir.resolve("title-fonts"));
+        Path broken = Files.writeString(library.resolve("测试.TTF"), "broken");
+        for (int i = 0; i < 2; i++) {
+            var draft = store.edit();
+            assertTrue(draft.drop(List.of(source)));
+            draft.save();
+        }
+        assertEquals(List.of("测试-2.ttf", "测试.TTF"), store.names());
+        assertEquals("broken", Files.readString(broken));
+        assertNull(store.resolve("测试.TTF", store.current()));
+        Files.write(broken, Files.readAllBytes(source));
+        assertNull(store.resolve("测试.TTF", null));
+        store.names();
+        assertNotNull(store.resolve("测试.TTF", null));
+        for (String invalid : List.of("../测试.TTF", "..\\测试.TTF", "L:\\x.ttf", "x.ttf:ads.ttf", "test.otf",
+                "folder/x.ttf", "bad\n.ttf", ".hidden.ttf", "x".repeat(256) + ".ttf")) {
+            assertFalse(TitleFontStore.validId(invalid), invalid);
+            assertNull(store.resolve(invalid, store.current()));
+        }
+    }
+
+    @Test void legacyFontCanBeSwitchedWithoutResettingLayerReferencesOrTitleStyle() {
+        ConfigData config = new ConfigData();
+        TitleProject project = new TitleProject(TitleTiming.DEFAULT);
+        project.styles.get(0).layers.get(0).format.font = "测试.TTF";
+        project.styles.get(0).layers.get(1).format.font = "minecraft";
+        config.setTitleProject(project);
+        assertTrue(config.isCustomTitleFont());
+        assertFalse(config.isCustomTitleStyle());
+        config.useLegacyTitleFont(true);
+        ConfigData copy = config.copy();
+        assertFalse(copy.isCustomTitleFont());
+        copy.useLegacyTitleFont(false);
+        assertTrue(copy.isCustomTitleFont());
+        assertFalse(copy.isCustomTitleStyle());
+        assertEquals("测试.TTF", copy.getTitleProject().styles.get(0).layers.get(0).format.font);
+        assertEquals("minecraft", copy.getTitleProject().styles.get(0).layers.get(1).format.font);
     }
 
     private Path sampleFont() throws Exception {

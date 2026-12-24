@@ -106,6 +106,7 @@ class LegacyMenuScreen extends GuiScreen implements ClassicMenuFlow.Host, Classi
     @Override public boolean personal() { return LegacyPersonal.local(); }
     public void box(int l,int t,int r,int b,int color) { drawRect(l,t,r,b,color); }
     public void text(String value,int x,int y,int color) { LegacyClientEvents.font().drawStringWithShadow(value,x,y,color); }
+    public void plain(String value,int x,int y,int color) { LegacyClientEvents.font().drawString(value,x,y,color); }
     public int width(String value) { return LegacyClientEvents.font().getStringWidth(value); }
     public String trim(String value,int w) { return LegacyClientEvents.font().trimStringToWidth(value,w); }
     public String translate(String key) { return LegacyPersonal.tr(key); }

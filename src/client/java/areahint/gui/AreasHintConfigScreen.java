@@ -198,10 +198,16 @@ public class AreasHintConfigScreen extends Screen {
     }
 
     private Text fontButtonText() {
+        if (draft.isCustomTitleFont()) return Text.literal(t("screen.areahint.config.value.custom"));
         return Text.literal(t(fontDraft.preview() == null ? "screen.areahint.config.font.drop" : "screen.areahint.config.font.reset"));
     }
 
     private void changeFont() {
+        if (draft.isCustomTitleFont()) {
+            TitleEditorScreen editor = TitleEditorScreen.fonts(this, draft);
+            this.client.setScreen(editor);
+            return;
+        }
         if (fontDraft.preview() != null) {
             fontDraft.reset();
             fontStatus = null;
@@ -230,6 +236,7 @@ public class AreasHintConfigScreen extends Screen {
 
     private void importFont(List<Path> paths) {
         if (fontDraft.drop(paths)) {
+            draft.useLegacyTitleFont(true);
             fontButton.setMessage(fontButtonText());
             showFontStatus("screen.areahint.config.font.ready");
         } else {

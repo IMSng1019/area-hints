@@ -1074,6 +1074,188 @@ def title_workspace(ctx):
                 assert not game.config().get("titleProject")
 
 
+def _check_title_reveal(first, complete):
+    """用两个相同的 H 检查第一批、第二批及首字最终位置，全程只读取截图笔画。"""
+    a, b = first["title"], complete["title"]
+    assert len(a) == len(b) == 1, "逐字试播未得到唯一主行"
+    assert len(a[0]["glyphs"]) == 1 and len(b[0]["glyphs"]) == 2, "第 5 刻应仅显示左边的 H，第 10 刻显示两个 H"
+    assert all(g["crossbar"] for line in (a[0], b[0]) for g in line["glyphs"]), "H 缺少横画"
+    assert a[0]["bounds"][:2] == b[0]["bounds"][:2], "逐字出现时第一个字发生了位移"
+    assert a[0]["glyphs"][0] == b[0]["glyphs"][0], "首字完成入场后仍在变形"
+    assert not first["subtitle"] and not complete["subtitle"], "未绑定副字幕的域名出现了副行"
+
+
+def _check_title_sample(sample, masks, width):
+    title = [line["bounds"] for line in masks["title"]]
+    sub = [line["bounds"] for line in masks["subtitle"]]
+    assert title and all(0 < left < right < width for left, _, right, _ in title), f"{sample} 主行缺失或越界 {title}"
+    if sample == "no_sub":
+        assert not sub, f"无副字幕样本出现副行 {sub}"
+    elif sample == "multiline":
+        assert len(sub) == 2 and sub[0][3] < sub[1][1], f"多行副字幕行数不符或重叠 {sub}"
+    else:
+        assert sub, f"{sample} 副字幕未绘制"
+    assert not sub or title[-1][3] < sub[0][1], f"{sample} 主副行重叠"
+    return dict(title=title, subtitle=sub)
+
+
+def title_typography(ctx):
+    import time
+    from hud_cases import _capture, _set_option
+    from player_text import MISSING, _match, _unpack
+
+    with session(ctx) as ui:
+        game = ui.game
+        original = game.config()
+        assert not original.get("titleProject"), "逐字测试需要无工程的隔离实例"
+        settings = (("titlesize", "titleSize", original.get("titleSize", "medium")),
+                    ("replacesubtitlesize", "subtitlesize", original.get("subtitlesize", "auto")))
+        scale = round(ctx.viewport["guiScale"])
+        missing = "H" + MISSING + "H"
+
+        def click(*names):
+            for name in names:
+                ui.click(_title_control(ui, name))
+
+        def enter(name, text):
+            click(name)
+            ui.call("text", text=text)
+            ui.call("enter")
+
+        def finish(name):
+            click(name)
+            ui.screen("AreasHintConfigScreen")
+            ui.leave()
+
+        def enter_area(area, x):
+            game.place(x, 16.5)
+            game.wait(lambda: game.state().get("area") == area, "实际命中 " + area)
+            game.call("hud", action="clear-chat")
+            game.ticks(14)
+
+        def snapshot(label, tick):
+            track = _title_control(ui, "track")
+            x = track["x"] + round((track["width"] - 1) * tick / 76)
+            assert ui.call("drag-title-head", start=track["x"], end=x, y=track["clickY"])
+            view = ui.snapshot()
+            assert not view["playing"] and view["positionMs"] == tick * 50, f"试播未停在第 {tick} 刻"
+            return [ui.capture(f"{label}-{i}", view)[:-4] for i in (1, 2)]
+
+        def measure(label, frames):
+            ink = ctx.call("hud", action="measure", frames=frames)
+            ui.evidence[label] = ink
+            return ink
+
+        try:
+            for command, key, _ in settings:
+                _set_option(game, command, key, "small")
+            game.close()
+            game.place(304.5, 16.5)
+            game.call("look", yaw=0.0, pitch=85.0)
+            game.add(rectangle("QaTypography", 308, 12, 8, surfacename="HH"))
+            game.add(rectangle("QaMissing", 320, 12, 8, surfacename=missing))
+            enter_area("QaTypography", 311.5)
+            _open_title_editor(ui)
+            # 固定主层不额外渐显，颜色用来独立分离主副字幕。每个字仍由同一个选择器控制。
+            click("tab_rules", "add_rule", "tab_layers", "motion-")
+            enter("color", "55FFFF")
+            click("layer+")
+            enter("color", "FF55FF")
+            click("layer-", "tab_quick", "quick_units", "enable_units")
+            _title_control(ui, "unit_order")
+            ui.validate(ui.snapshot())
+            ui.capture("selector", ui.snapshot())
+            click("prop_next", "layer_font", "prop_next")
+            enter("outline", "1")
+            click("expand")
+            early = snapshot("first", 5)
+            full = snapshot("complete", 10)
+            ended = snapshot("ended", 76)
+            first = measure("first", early + ended)
+            complete = measure("complete", full + ended)
+            _check_title_reveal(first, complete)
+            ctx.record_player_state("title.first-unit", early[0] + ".png")
+            ctx.record_player_state("title.all-units", full[0] + ".png")
+            ui.evidence["checks"].append("同一逐字片段在第 5、10 刻显示一字、两字，首字位置不变")
+
+            # 联跑字体用例时，公共字体已恢复原版。只更改主层，核对入库字体实际改变字形。
+            library = Path(ctx.game_dir) / "areas-hint" / "title-fonts"
+            if (library / "title-sample.ttf").is_file():
+                click("collapse", "prop_prev", "layer_font", "expand")
+                ttf = snapshot("layer-font", 10)
+                drawn = measure("layer-font", ttf + ended)
+                assert drawn["title"] and drawn["title"] != complete["title"], "切换独立图层 TTF 后字形未变化"
+                click("collapse", "layer_font-", "expand")
+                ui.evidence["checks"].append("仅切换主层为已入库 TTF，验证字形变化后切回原版")
+
+            click("collapse", "tab_simulate")
+            enter("sample_level", "1")
+            samples = ui.evidence["samples"] = {}
+            for sample in ("one", "two", "three", "seven", "wide", "languages", "combining", "codes", "glyph",
+                           "no_sub", "multiline"):
+                click("sample_" + sample, "expand")
+                frames = snapshot(sample, 10)
+                masks = ctx.call("hud", action="text-ink", frames=frames + ended, references=[], scale=scale)
+                samples[sample] = _check_title_sample(sample, masks, ctx.viewport["framebufferWidth"])
+                samples[sample]["frames"] = frames
+                click("collapse")
+            assert samples["one"]["title"] != samples["seven"]["title"], "切换单字和七字示例后主行边界不变"
+            ctx.record_player_state("title.combining", samples["combining"]["frames"][0] + ".png")
+            ui.evidence["checks"].append("同一工程切换 11 种文字样本，检查主行边界、空副行与多行副字幕")
+            assert not game.config().get("titleProject"), "试播提前写盘"
+            finish("apply")
+            project = game.config()["titleProject"]
+            assert project["version"] == 4
+            layers = project["styles"][1]["layers"]
+            assert [layer["source"] for layer in layers] == ["TITLE", "SUBTITLE"]
+            assert all(not layer["text"] and len(layer["clips"]) == 1 for layer in layers)
+            units = layers[0]["clips"][0]["animation"]["units"]
+            assert (units["target"], units["pace"], units["durationMs"]) == ("CHARACTER", "TOTAL", 200), units
+            assert layers[0]["format"]["font"] == "minecraft" and layers[0]["format"]["outline"] == 1
+            _open_title_editor(ui)
+            click("quick_units")
+            _title_control(ui, "unit_order")
+            click("expand")
+            reopened = snapshot("reopened", 5)
+            assert measure("reopened", reopened + ended)["title"] == first["title"], "重开后首字笔画或位置不同"
+            ctx.record_player_state("title.reopened-unit", reopened[0] + ".png")
+            click("collapse")
+            finish("cancel")
+
+            game.place(304.5, 16.5)
+            game.wait(lambda: game.state().get("area") is None, "离开逐字测试域名")
+            enter_area("QaTypography", 311.5)
+            actual = [_capture(ctx, f"typography-{i}") for i in (1, 2)]
+            enter_area("QaMissing", 323.5)
+            fallback = [_capture(ctx, f"missing-{i}") for i in (1, 2)]
+            deadline = time.monotonic() + 4
+            game.wait(lambda: time.monotonic() >= deadline, "等待逐字标题结束")
+            faded = [_capture(ctx, f"typography-idle-{i}") for i in (1, 2)]
+            hud = measure("hud", actual + faded)
+            assert hud["title"] == complete["title"] and not hud["subtitle"], "实播与完整预览的字形或位置不一致"
+            ctx.record_player_state("title.units-hud", actual[0] + ".png")
+            game.call("hud", action="text-reference", text=missing)
+            game.ticks(3)
+            reference = _capture(ctx, "missing-reference")
+            masks = ctx.call("hud", action="text-ink", frames=fallback + faded, references=[reference], scale=scale)
+            assert len(masks["title"]) == len(masks["references"][0]) == 1
+            score = _match(_unpack(masks["references"][0][0]), _unpack(masks["title"][0]), 1)[0]
+            ui.evidence["missingGlyphScore"] = score
+            assert score >= .88, f"缺字及两侧定位字与原版动作栏笔画交并比仅为 {score:.3f}"
+            ctx.record_player_state("title.missing-hud", fallback[0] + ".png")
+            ui.evidence["checks"].append("逐字设置应用并重开，实播与全屏试播一致，缺字位置与原版动作栏比较")
+        finally:
+            ui.leave()
+            game.call("hud", action="text-reference", text="")
+            if game.config().get("titleProject"):
+                _open_title_editor(ui)
+                click("tab_rules", "delete_rule", "tab_layers", "style+", "delete_style", "tab_quick", "reset")
+                finish("apply")
+                assert not game.config().get("titleProject"), "删除逐字样式和规则后未能恢复初始配置"
+            for command, key, old in settings:
+                _set_option(game, command, key, old)
+
+
 def panel_navigation(ctx):
     with session(ctx) as ui:
         view = ui.menu() if ui.classic else ui.panel()
@@ -1132,4 +1314,8 @@ def scenarios(target):
         cases.append(Scenario("gui.title-workspace", "创作画布拖移、编排、关键帧曲线及 HUD 位移",
                               title_workspace, visual=True,
                               player_states=("title.canvas", "title.curve", "title.transformed")))
+        cases.append(Scenario("gui.title-typography", "逐字动画、字体外观、动态样本及真实 HUD 缺字对照",
+                              title_typography, visual=True,
+                              player_states=("title.first-unit", "title.all-units", "title.combining",
+                                             "title.reopened-unit", "title.units-hud", "title.missing-hud")))
     return cases

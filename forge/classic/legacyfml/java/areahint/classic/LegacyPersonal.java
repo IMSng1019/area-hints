@@ -284,11 +284,15 @@ final class LegacyPersonal {
             net.minecraft.client.gui.Gui.drawRect(Math.round(x),Math.round(y),Math.round(x+w),Math.round(y+h),color);
         }
         public void text(String text,float x,float y,float scale,int color) {
+            glyph(text,x,y,scale,color,true);
+        }
+        public void glyph(String text,float x,float y,float scale,int color,boolean shadow) {
             GL11.glPushMatrix();
             try {
                 GL11.glTranslatef(x,y,0);
                 GL11.glScalef(scale,scale,1);
-                LegacyClientEvents.font().drawStringWithShadow(text,0,0,color);
+                if (shadow) LegacyClientEvents.font().drawStringWithShadow(text,0,0,color);
+                else LegacyClientEvents.font().drawString(text,0,0,color);
             } finally { GL11.glPopMatrix(); }
         }
     };

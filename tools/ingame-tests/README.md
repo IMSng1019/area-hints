@@ -62,6 +62,10 @@ $testPython = '.\.deps\ingame-test-venv\Scripts\python.exe'
 
 用 `--case gui.title-workspace` 复测创作页。脚本从设置新建当前等级规则，用实际鼠标事件拖动标题和片段、撤销重做、设置两个 X 关键帧和贝塞尔曲线。保存后检查工程字段，再次进入测试域名，按画布拖动距离和末关键帧偏移核对 HUD 字形。报告保留 `title.canvas`、`title.curve` 和 `title.transformed`，结束时移除本轮样式和规则。
 
+用 `--case gui.title-typography` 复测逐字选择器。脚本从快捷页打开逐字属性，为主层独立选择 Minecraft 字体和描边，入场 10 刻、每字 4 刻。第 5 刻应只见第一个 H，第 10 刻应见两个 H，首字始终在相同位置。再以同一方案试播单字、2 字、3 字、7 字、超长域名、多语言、组合字符、颜色码、罕见字符、空副字幕和多行副字幕，核对主行边界及副行收起与分隔。保存并重开后比较首字笔画、完整预览与真实 HUD，并用夹在两个 H 之间的未分配码位和原版动作栏比对缺字表现。报告保留 `title.first-unit`、`title.all-units`、`title.combining`、`title.reopened-unit`、`title.units-hud`、`title.missing-hud` 及各样本的截图和边界。
+
+同时指定 `--case gui.title-font --case gui.title-typography`，可在公共字体恢复默认后单独切换主层为入库的 TTF，对比切换前后的实际字形。
+
 ```powershell
 & $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-editor-rules
 ```

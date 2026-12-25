@@ -8,8 +8,12 @@ import areahint.titleeditor.TitleProject.Style;
 import areahint.titleeditor.TitleTimeline.Clip;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -141,8 +145,25 @@ final class TitleWorkspace {
     private void group(boolean separate) {
         if (!editable() || !separate && selected.size() < 2) return;
         int id = separate ? 0 : nextGroup();
+        // 解组或合并多个组时，旧参照若不再是组首，就转成直接引用以保留原布局。
+        List<Layer> rows = style().layers;
+        Map<Layer, Layer> parents = new HashMap<>();
+        for (Layer layer : rows) {
+            if (layer.format.anchor == TitleFormat.Anchor.GROUP) parents.put(layer, TitleFormat.groupParent(rows, layer));
+        }
         for (Layer layer : selected) layer.group = id;
-        TitleFormat.detach(style().layers);
+        // 直接引用也可成为新的组首，先确定受影响的整组，再统一转换，避免依赖遍历次序。
+        Set<Integer> changed = new HashSet<>();
+        parents.forEach((layer, parent) -> {
+            if (TitleFormat.groupParent(rows, layer) != parent) changed.add(layer.group);
+        });
+        parents.forEach((layer, parent) -> {
+            if (parent != null && changed.contains(layer.group)) {
+                layer.format.anchor = TitleFormat.Anchor.LAYER;
+                layer.format.relative = parent;
+            }
+        });
+        TitleFormat.detach(rows);
         if (separate) select(primary, false);
     }
 
@@ -176,24 +197,39 @@ final class TitleWorkspace {
     List<Layer> copies() {
         List<Layer> result = new ArrayList<>();
         for (Layer item : style().layers) if (selected.contains(item)) result.add(item);
-        return TitleFormat.copies(result);
+        List<Layer> copies = TitleFormat.copies(result);
+        // 框选可能跳过锁定的组首。缺少原参照时按独立层复制，不能改挂另一成员。
+        for (int i = 0; i < result.size(); i++) {
+            Layer layer = result.get(i);
+            if (layer.format.anchor == TitleFormat.Anchor.GROUP
+                    && !selected.contains(TitleFormat.groupParent(style().layers, layer)))
+                copies.get(i).format.anchor = TitleFormat.Anchor.FLOW;
+        }
+        return copies;
     }
 
     // 组件实例保留动态来源、相对排版和关键帧。副本分配新组号，避免与原组联动。
     void insert(List<Layer> source, boolean component) {
         if (source.isEmpty() || style().layers.size() + source.size() > TitleProject.MAX_LAYERS) return;
-        int id = nextGroup();
+        boolean grouped = false;
+        for (Layer item : source) {
+            if (item.group != 0) grouped = true;
+            Layer parent = TitleFormat.parent(source, item);
+            if (parent != null && source.contains(parent) && !TitleFormat.accepts(source, item, parent)) return;
+        }
+        // 原本没有分组的多层组件沿用整组插入；已有的每个组各自换号，独立层仍然独立。
+        int wrapper = component && !grouped && source.size() > 1 ? nextGroup() : 0;
         selected.clear();
-        java.util.Map<Integer, Integer> groups = new java.util.HashMap<>();
-        for (Layer item : TitleFormat.copies(source)) {
+        Map<Integer, Integer> groups = new HashMap<>();
+        List<Layer> copies = TitleFormat.copies(source);
+        for (int i = 0; i < copies.size(); i++) {
+            Layer item = copies.get(i);
             item.locked = false;
-            if (component) item.group = source.size() > 1 ? id : 0;
-            else {
-                if (item.group != 0) item.group = groups.computeIfAbsent(item.group, k -> nextGroup());
-                if (item.floating && TitleFormat.parent(source, item) == null) {
-                    item.x = TitleCanvas.limit(item.x + 8);
-                    item.y = TitleCanvas.limit(item.y + 8);
-                }
+            item.group = item.group == 0 ? wrapper : groups.computeIfAbsent(item.group, k -> nextGroup());
+            // 必须用原组号解析原引用；已换号的附属层会随根层移动，不能再加一次偏移。
+            if (!component && item.floating && TitleFormat.parent(source, source.get(i)) == null) {
+                item.x = TitleCanvas.limit(item.x + 8);
+                item.y = TitleCanvas.limit(item.y + 8);
             }
             style().layers.add(item);
             selected.add(item);

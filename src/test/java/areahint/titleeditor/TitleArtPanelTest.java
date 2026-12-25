@@ -203,6 +203,74 @@ class TitleArtPanelTest implements TitleEditorPanel.Canvas {
         assertEquals("#11FFFF", rows.get(3).color);
     }
 
+    private void enter(String id, String value) {
+        click(id);
+        value.codePoints().forEach(cp -> assertTrue(panel.type(cp)));
+        assertTrue(panel.key(257, ++now));
+    }
+
+    private static TitleContext domain(String name) {
+        return TitleContext.create("A", "主世界", null, "simple",
+                new TitleContext.Node(name, 1, null, null, null, null, null), n -> null);
+    }
+
+    @Test void cornerAndLowerCaptionsCanBeCorrectedReboundAndReopenedWithoutSharingTheScreenshot() throws Exception {
+        width = 320;
+        height = 180;
+        for (int start : new int[]{248, 134}) {
+            panel = new TitleEditorPanel(new ConfigData(), "Minecraft", true, s -> s.substring(s.lastIndexOf('.') + 1));
+            sound.attach(panel);
+            panel.projects(dir, () -> {});
+            panel.liveContext(domain("南渡"));
+            panel.fonts(List.of("harbor.ttf"));
+            BufferedImage scene = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            for (int y = 132; y < 146; y++) for (int dx = 0; dx < 53; dx++)
+                if (dx % 8 < 5) scene.setRGB(start + dx, y, 0xffe6b852);
+            Path png = dir.resolve("private-" + start + ".png");
+            ImageIO.write(scene, "png", png.toFile());
+            click("tab_create", "tab_paint", "art_screenshot");
+            panel.importFiles(List.of(png));
+            click("shot_current", "shot_split_x", "shot_undo", "shot_correct");
+            enter("shot_x", Integer.toString(start + 24));
+            enter("shot_y", "128");
+            enter("shot_size", "14");
+            enter("shot_color", "#fFc456");
+            enter("shot_spacing", "4");
+            enter("shot_outline", "2");
+            click("shot_shadow", "shot_font", "shot_back", "shot_apply", "play");
+            assertTrue(panel.workspace.transport.playing());
+            Layer main = panel.draft().style().layers.get(0);
+            assertEquals(Source.CURRENT, main.source);
+            assertEquals("南渡", panel.frames(850).get(0).rows.get(0).parts.get(0).text);
+            assertEquals(start + 24 - width / 2, main.x);
+            assertEquals(83, main.y);
+            assertEquals(14 / (7 * panel.textScale(false)), main.scale, .001);
+            assertEquals("#FFC456", main.color);
+            assertEquals(2, main.format.spacing);
+            assertEquals(2, main.format.outline);
+            assertTrue(main.format.shadow);
+            assertEquals("harbor.ttf", main.format.font);
+            click("play");
+            // 字体候选名独立测试。分享时改回继承，不要求本机真的安装测试字体。
+            main.format.font = "";
+            TitleLibrary library = new TitleLibrary(dir, sound.media());
+            TitleLibrary.Saved saved = library.save(new TitleDocument("位置" + start, panel.draft()), null);
+            TitleDocument reopened = library.open(saved.id).doc;
+            panel.load(new TitleDraft(reopened, saved.id));
+            panel.liveContext(domain("石桥"));
+            assertEquals("石桥", panel.frames(850).get(0).rows.get(0).parts.get(0).text);
+            assertEquals(83, panel.draft().style().layers.get(0).y);
+            Path archive = dir.resolve("handoff-" + start + ".areahints");
+            TitleArchive.write(archive, reopened, sound.media(), Collections.emptySet());
+            TitleMedia clean = new TitleMedia(dir.resolve("receiver"), null);
+            TitleDocument imported = TitleArchive.read(archive, clean);
+            assertTrue(TitleResources.files(imported).isEmpty());
+            assertTrue(clean.files().isEmpty());
+            assertFalse(imported.json().toString().contains("private-"));
+            assertFalse(imported.project.toJson().has("artworks"));
+        }
+    }
+
     @Test void cancelReturnsToTheExactDraftInCompactMode() {
         width = 320;
         height = 180;

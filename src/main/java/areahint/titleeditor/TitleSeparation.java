@@ -2,6 +2,7 @@ package areahint.titleeditor;
 
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -15,13 +16,13 @@ final class TitleSeparation {
     final int width, height;
     final List<Part> parts = new ArrayList<>();
     private final int[] histogram = new int[4096];
-    private final int[] palette = new int[4096];
+    private final ArrayDeque<List<Part>> history = new ArrayDeque<>();
 
     TitleSeparation(BufferedImage image) {
         this.image = image;
         width = image.getWidth();
         height = image.getHeight();
-        analyze(new Rectangle(width / 10, height / 9, width - 2 * (width / 10), Math.max(1, height * 4 / 9)));
+        locate(new Rectangle(0, 0, width, height), true);
     }
 
     static int distance(int a, int b) {
@@ -30,7 +31,7 @@ final class TitleSeparation {
         return Math.max(r, Math.max(g, Math.abs((a & 255) - (b & 255))));
     }
 
-    private static int bin(int rgb) {
+    static int bin(int rgb) {
         return (rgb >> 12 & 0xf00) | (rgb >> 8 & 0xf0) | (rgb >> 4 & 15);
     }
 
@@ -38,100 +39,115 @@ final class TitleSeparation {
         return Math.max(rgb >> 16 & 255, Math.max(rgb >> 8 & 255, rgb & 255));
     }
 
-    // 在图像内保留原始坐标。重新分析仅在拖框结束后发生，绘制和 HUD 不会重跑识别。
-    void analyze(Rectangle box) {
-        parts.clear();
-        int l = box.x, t = box.y, r = l + box.width, b = t + box.height;
-        int[] votes = new int[4096], area = new int[4096], last = new int[4096], lines = new int[4096];
-        for (int y = t; y < b; y++) {
-            for (int x = l; x < r; x++) {
-                int rgb = image.getRGB(x, y), key = bin(rgb);
-                area[key]++;
-                if (last[key] != y + 1) {
-                    last[key] = y + 1;
-                    lines[key]++;
-                }
-                if ((rgb >>> 24) < 80) continue;
-                int contrast = Math.max(x == l ? 0 : distance(rgb, image.getRGB(x - 1, y)),
-                        y == t ? 0 : distance(rgb, image.getRGB(x, y - 1)));
-                if (contrast < 56) continue;
-                int weight = light(rgb) >= 170 ? 4 : 1;
-                if (Math.abs(x - width / 2) < width / 5) weight *= 2;
-                votes[key] += weight;
-                palette[key] = rgb;
-            }
-        }
-        // 石砖、天空等大面积色块会同时占据许多行，即使有强边缘也不应吞掉中间的文字。
-        int peak = 0;
-        for (int i = 0; i < votes.length; i++) {
-            if (lines[i] > box.height * .82 && area[i] > box.width * box.height * .04
-                    || area[i] > box.width * box.height * .35) votes[i] = 0;
-            if (light(palette[i]) >= 170) peak = Math.max(peak, votes[i]);
-        }
-        boolean[] keep = new boolean[4096];
-        int first = 0;
-        for (int n = 0; n < 10; n++) {
-            int best = -1, score = 0;
-            for (int i = 0; i < votes.length; i++) {
-                if (peak > 24 && light(palette[i]) < 140) continue;
-                if (votes[i] > score) {
-                    score = votes[i];
-                    best = i;
-                }
-            }
-            if (best < 0 || score < Math.max(6, first / 10)) break;
-            if (n == 0) first = score;
-            keep[best] = true;
-            votes[best] = 0;
-        }
-        int[] rows = new int[height];
-        for (int y = t; y < b; y++) {
-            for (int x = l; x < r; x++) if (keep[bin(image.getRGB(x, y))]) rows[y]++;
-        }
-        int start = -1;
-        for (int y = t; y <= b && parts.size() < LIMIT; y++) {
-            if (y < b && rows[y] >= Math.max(2, box.width / 180)) {
-                if (start == -1) start = y;
-            } else if (start >= 0) {
-                columns(l, start, r, y, keep);
-                start = -1;
-            }
-        }
-        // 没有稳定轮廓时保留整框，仍允许人工拆分、取色、改绑和抠图。
-        if (parts.isEmpty()) parts.add(new Part(box, null));
+    // 结构操作替换候选对象，历史里只保留原候选列表，不复制整张截图。
+    private void record() {
+        if (history.size() == 12) history.removeFirst();
+        List<Part> before = new ArrayList<>();
+        for (Part part : parts) before.add(new Part(part));
+        history.addLast(before);
     }
 
-    private void columns(int left, int top, int right, int bottom, boolean[] keep) {
-        int start = -1, last = -1, gap = Math.max(4, (bottom - top) * 2 / 3);
-        for (int x = left; x <= right && parts.size() < LIMIT; x++) {
-            boolean occupied = false;
-            if (x < right) for (int y = top; y < bottom; y++) {
-                if (keep[bin(image.getRGB(x, y))]) { occupied = true; break; }
+    boolean canUndo() { return !history.isEmpty(); }
+
+    void undo() {
+        if (history.isEmpty()) return;
+        parts.clear();
+        parts.addAll(history.removeLast());
+    }
+
+    private void locate(Rectangle region, boolean automatic) {
+        BufferedImage area = image.getSubimage(region.x, region.y, region.width, region.height);
+        for (TitleLocator.Candidate candidate : new TitleLocator(area, automatic).locate()) {
+            boolean[] keep = new boolean[4096];
+            keep[candidate.key] = true;
+            candidate.box.translate(region.x, region.y);
+            Part part = new Part(candidate.box, keep, candidate.vertical);
+            part.score = candidate.score;
+            parts.add(part);
+        }
+        // 容纳文字的整片底色单独作为底纹，不把它与上面的字合并成一层。
+        for (Part p : parts) {
+            for (Part child : parts) {
+                if (p != child && p.kind != Kind.ICON && child.kind == Kind.TEXT && p.box.contains(child.box)
+                        && p.box.width * p.box.height > 1.5 * child.box.width * child.box.height) {
+                    p.kind = Kind.BACKING;
+                    break;
+                }
             }
-            if (occupied) {
-                if (start < 0) start = x;
-                last = x;
-            } else if (start >= 0 && (x == right || x - last > gap)) {
-                if ((last - start + 1) * (bottom - top) >= 6)
-                    parts.add(new Part(new Rectangle(start, top, last - start + 1, bottom - top), keep));
-                start = -1;
+        }
+        parts.sort((a, b) -> Boolean.compare(b.kind == Kind.TEXT, a.kind == Kind.TEXT));
+        if (parts.isEmpty()) {
+            if (!automatic) parts.add(new Part(region, null));
+            return;
+        }
+        Part main = parts.get(0);
+        for (Part p : parts) if (p.kind == Kind.TEXT && p.score > main.score) main = p;
+        for (Part p : parts) {
+            p.subtitle = p != main && p.kind == Kind.TEXT && p.size <= main.size && (main.vertical
+                    ? p.box.x > main.box.x && Math.abs(p.box.getCenterY() - main.box.getCenterY()) < main.box.height
+                    : p.box.y > main.box.y && Math.abs(p.box.getCenterX() - main.box.getCenterX()) < main.box.width);
+        }
+    }
+
+    // 重框后只向重叠度足够的候选传递文字绑定。图片选区只要变化就必须重新确认。
+    void analyze(Rectangle box) {
+        record();
+        parts.clear();
+        locate(box, false);
+        for (Part old : history.getLast()) {
+            if (old.binding == TitleProject.Source.IMAGE || !old.edited()) continue;
+            Part match = null;
+            double best = .3;
+            for (Part candidate : parts) {
+                if (candidate.edited()) continue;
+                Rectangle overlap = old.box.intersection(candidate.box);
+                if (overlap.isEmpty()) continue;
+                double area = overlap.width * overlap.height;
+                double score = area / (old.box.width * old.box.height + candidate.box.width * candidate.box.height - area);
+                if (score > best) {
+                    best = score;
+                    match = candidate;
+                }
             }
+            if (match != null) match.inherit(old);
         }
     }
 
     final class Part {
         final Rectangle box;
-        final Kind kind;
+        Kind kind;
         final boolean[] foreground;
-        int rgb, spacing;
-        boolean outline, shadow, blocky, style, raw;
-        String text = "";
+        int rgb, spacing, size, x, y, outline;
+        double score;
+        boolean shadow, blocky, style, raw, vertical, subtitle, corrected;
+        String text = "", ink, font;
         TitleProject.Source binding;
         // 对照页打开期间时间轴不变，负数表示插入新层。
         int target = -1;
 
         Part(Rectangle box, boolean[] keep) {
+            this(box, keep, false);
+        }
+
+        // 截图、边界和前景掩码不变，候选上的文字、目标层和校正参数必须各自独立。
+        Part(Part original) {
+            box = original.box;
+            kind = original.kind;
+            foreground = original.foreground;
+            rgb = original.rgb;
+            blocky = original.blocky;
+            raw = original.raw;
+            subtitle = original.subtitle;
+            score = original.score;
+            copySettings(original);
+        }
+
+        Part(Rectangle box, boolean[] keep, boolean vertical) {
+            this.vertical = vertical;
             this.box = box;
+            this.x = (int) Math.round(box.getCenterX());
+            this.y = box.y;
+            size = vertical ? box.width : box.height;
             int l = box.x, t = box.y, w = box.width, h = box.height;
             Arrays.fill(histogram, 0);
             int best = 0;
@@ -146,12 +162,14 @@ final class TitleSeparation {
             foreground = new boolean[4096];
             if (keep == null) foreground[bin(rgb)] = true;
             else for (int i = 0; i < keep.length; i++) foreground[i] = keep[i] && histogram[i] > 0;
-            int gaps = 0, count = 0, previous = -1, step = 0, hard = 0, up = 0, down = 0;
+            int gaps = 0, count = 0, previous = -1, step = 0, hard = 0, up = 0, down = 0, ends = 0;
+            boolean[] rows = vertical ? new boolean[h] : null;
             for (int x = l; x < l + w; x++) {
-                boolean on = false;
+                int occupied = 0;
                 for (int y = t; y < t + h; y++) {
                     if (!matches(x, y)) continue;
-                    on = true;
+                    occupied++;
+                    if (vertical) rows[y - t] = true;
                     if (y > 0 && !matches(x, y - 1)) {
                         int next = image.getRGB(x, y - 1);
                         if (distance(next, rgb) > 90) hard++;
@@ -160,19 +178,56 @@ final class TitleSeparation {
                     }
                     if (y + 1 < height && !matches(x, y + 1) && light(image.getRGB(x, y + 1)) < 85) down++;
                 }
-                if (on) {
+                if ((x == l || x == l + w - 1) && occupied >= h * .9) ends++;
+                if (!vertical && occupied > 0) {
                     if (previous >= 0 && x > previous + 1) { gaps += x - previous - 1; count++; }
                     previous = x;
                 }
             }
+            if (vertical) for (int y = 0; y < h; y++) {
+                if (!rows[y]) continue;
+                if (previous >= 0 && y > previous + 1) { gaps += y - previous - 1; count++; }
+                previous = y;
+            }
             spacing = count == 0 ? 0 : gaps / count;
-            outline = up > step * .6 && down > step * .6;
+            outline = up > step * .6 && down > step * .6 ? 1 : 0;
             shadow = down > up * 1.25 && down > step * .25;
             blocky = step > 0 && hard > step * .75;
-            kind = w >= 5 * h && h <= Math.max(4, height / 80) ? Kind.LINE
-                    : best > w * h * .85 && w > h * 2 ? Kind.BACKING
-                    : count > 0 || w > h * 2 ? Kind.TEXT
+            ink = color();
+            kind = Math.max(w, h) >= 5 * Math.min(w, h) && Math.min(w, h) <= Math.max(4, height / 80) ? Kind.LINE
+                    : best > w * h * .78 && Math.max(w, h) > 2 * Math.min(w, h) ? Kind.BACKING
+                    : !vertical && w > h * 4 && count < 2 && h < height / 25 ? Kind.PATTERN
+                    : vertical || count > 0 || w > h * 2 || ends == 2 && best < w * h * .65 ? Kind.TEXT
                     : w >= .55 * h && w < h * 1.6 ? Kind.ICON : Kind.PATTERN;
+        }
+
+        boolean edited() { return binding != null || !text.isEmpty() || style || corrected; }
+
+        void inherit(Part original) {
+            if (original.binding == TitleProject.Source.IMAGE) return;
+            if (original.corrected) copySettings(original);
+            else copyBinding(original);
+        }
+
+        private void copyBinding(Part original) {
+            binding = original.binding;
+            target = original.target;
+            text = original.text;
+            style = original.style;
+        }
+
+        private void copySettings(Part original) {
+            copyBinding(original);
+            corrected = original.corrected;
+            x = original.x;
+            y = original.y;
+            size = original.size;
+            spacing = original.spacing;
+            outline = original.outline;
+            shadow = original.shadow;
+            ink = original.ink;
+            font = original.font;
+            vertical = original.vertical;
         }
 
         String color() { return String.format(Locale.ROOT, "#%06X", rgb & 0xffffff); }
@@ -196,28 +251,33 @@ final class TitleSeparation {
 
     void merge(int index) {
         if (index + 1 >= parts.size()) return;
+        record();
         Part first = parts.get(index), second = parts.remove(index + 1);
         boolean[] colors = first.foreground.clone();
         for (int i = 0; i < colors.length; i++) colors[i] |= second.foreground[i];
         Part merged = new Part(first.box.union(second.box), colors);
         merged.raw = first.raw && second.raw;
+        merged.inherit(first.edited() ? first : second);
         parts.set(index, merged);
     }
 
     void split(int index, boolean horizontal) {
         Rectangle a = new Rectangle(parts.get(index).box), b = new Rectangle(a);
         if (parts.size() >= LIMIT || (horizontal ? a.height : a.width) < 2) return;
+        record();
         if (horizontal) { a.height /= 2; b.y += a.height; b.height -= a.height; }
         else { a.width /= 2; b.x += a.width; b.width -= a.width; }
         Part original = parts.get(index);
         Part left = new Part(a, original.foreground), right = new Part(b, original.foreground);
         left.raw = right.raw = original.raw;
+        left.inherit(original);
         parts.set(index, left);
         parts.add(index + 1, right);
     }
 
     void crop(Rectangle box) {
         if (parts.size() < LIMIT) {
+            record();
             Part part = new Part(box, null);
             part.raw = true;
             parts.add(part);

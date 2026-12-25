@@ -10,16 +10,18 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.IntConsumer;
 
 import static areahint.titleeditor.TitleEditorPanel.*;
 
 /** 识别结果先留在本地对照页。只有勾选的图块和确认的绑定进入时间轴，文字不会带走截图像素。 */
 final class TitleScreenshotPanel {
-    private static final String[] KINDS = {"text", "shot_icon", "line", "shot_pattern", "shot_backing", "background"};
+    private static final String[] KINDS = {"main", "shot_icon", "line", "shot_pattern", "shot_backing", "background"};
     private final TitleArtPanel parent;
     private final TitleWorkspace work;
     private final TitleSeparation shot;
-    private boolean original = true, append;
+    private boolean original = true, append, correcting;
     private int selected, left, top, w, h, screenWidth, screenHeight, targetPage = -1;
     private Rectangle drag;
 
@@ -72,10 +74,17 @@ final class TitleScreenshotPanel {
             }
         }
         for (Part part : shot.parts) outline(c, part.box, part.binding == null ? 0xff90a5bd : ACCENT);
-        Part active = shot.parts.get(selected);
-        outline(c, active.box, 0xffffc359);
-        // 细小文字在整屏缩略图上可能只剩几行，额外给出原始像素的局部放大图。
-        if (drag == null) magnify(c, active, room, height);
+        if (!shot.parts.isEmpty()) {
+            Part active = shot.parts.get(selected);
+            outline(c, active.box, 0xffffc359);
+            if (correcting) {
+                int x = left + active.x * w / shot.width, y = top + active.y * h / shot.height;
+                c.box(x - 3, y, x + 4, y + 1, ACCENT);
+                c.box(x, y - 3, x + 1, y + 4, ACCENT);
+            }
+            // 细小文字在整屏缩略图上可能只剩几行，额外给出原始像素的局部放大图。
+            if (drag == null) magnify(c, active, room, height);
+        }
         if (drag != null) outline(c, drag, WHITE);
         work.region("shot_canvas", left, top, w, h, () -> {
             int sx = u(work.mouseX), sy = v(work.mouseY);
@@ -120,6 +129,7 @@ final class TitleScreenshotPanel {
     void release() {
         if (drag == null) return;
         if (drag.width > 1 && drag.height > 1) {
+            correcting = false;
             if (append) {
                 shot.crop(drag);
                 selected = shot.parts.size() - 1;
@@ -129,6 +139,71 @@ final class TitleScreenshotPanel {
             }
         }
         drag = null;
+    }
+
+    private String font(Part p) {
+        if (p.font != null) return p.font;
+        if (p.blocky) return "minecraft";
+        String current = work.panel.draft().fontId();
+        if (work.panel.fonts.contains(current)) return current;
+        return work.panel.fonts.isEmpty() ? "" : work.panel.fonts.get(0);
+    }
+
+    private String fontName(Part p) {
+        String id = font(p);
+        return "minecraft".equals(id) ? "Minecraft" : id.isEmpty() ? t("inherit") : id;
+    }
+
+    private void number(Canvas c, Part part, String id, String label, int value, int min, int max,
+                        int x, int y, int width, int height, IntConsumer set) {
+        work.field(c, "shot_" + id, label + "  " + value, Integer.toString(value), x, y, width, height, raw -> {
+            int n = Integer.parseInt(raw);
+            if (n < min || n > max) throw new IllegalArgumentException();
+            set.accept(n);
+            part.style = part.corrected = true;
+        });
+    }
+
+    // 手工校正只更改排版建议，不改变抠图颜色、截图坐标或最终导出的图片范围。
+    private void appearance(Canvas c, Part p, int x, int y, int panel, int row) {
+        int bh = row - 1;
+        work.button(c, "shot_back", "< " + t("project_back"), x, y, panel, bh, false, () -> correcting = false);
+        y += row;
+        number(c, p, "x", "X · px", p.x, 0, shot.width, x, y, panel, bh, n -> p.x = n);
+        y += row;
+        number(c, p, "y", "Y · px", p.y, 0, shot.height, x, y, panel, bh, n -> p.y = n);
+        y += row;
+        number(c, p, "size", t("font") + " · px", p.size, 1, 4096, x, y, panel, bh, n -> p.size = n);
+        y += row;
+        work.field(c, "shot_color", t("color") + " " + p.ink, p.ink, x, y, panel, bh, value -> {
+            if (!value.matches("#?[a-fA-F0-9]{6}")) throw new IllegalArgumentException();
+            p.ink = "#" + value.replace("#", "").toUpperCase(Locale.ROOT);
+            p.style = p.corrected = true;
+        });
+        y += row;
+        number(c, p, "spacing", t("spacing") + " · px", p.spacing, -4096, 4096, x, y, panel, bh, n -> p.spacing = n);
+        y += row;
+        number(c, p, "outline", t("outline"), p.outline, 0, 8, x, y, panel, bh, n -> p.outline = n);
+        y += row;
+        work.button(c, "shot_shadow", t("shadow"), x, y, panel, bh, p.shadow, () -> {
+            p.shadow = !p.shadow;
+            p.style = p.corrected = true;
+        });
+        y += row;
+        work.button(c, "shot_vertical", t(p.vertical ? "vertical" : "horizontal"), x, y, panel, bh, p.vertical, () -> {
+            p.vertical = !p.vertical;
+            p.style = p.corrected = true;
+        });
+        y += row;
+        work.button(c, "shot_font", t("font") + " · " + fontName(p) + (p.font == null ? " ?" : ""),
+                x, y, panel, bh, p.font != null, () -> {
+                    List<String> names = work.panel.fonts;
+                    String id = font(p);
+                    int index = id.isEmpty() ? 0 : "minecraft".equals(id) ? 1 : names.indexOf(id) + 2;
+                    int next = (index + 1) % (names.size() + 2);
+                    p.font = next == 0 ? "" : next == 1 ? "minecraft" : names.get(next - 2);
+                    p.style = p.corrected = true;
+                });
     }
 
     private void bind(Part part, Source source) {
@@ -204,12 +279,27 @@ final class TitleScreenshotPanel {
         work.button(c, "shot_original", t("shot_original"), 3 + slot, 2, slot - 1, 17, original, () -> original = !original);
         work.button(c, "shot_mode", t(append ? "shot_add" : "shot_reselect"), 3 + 2 * slot, 2, slot - 1, 17, append, () -> append = !append);
         work.button(c, "shot_apply", t("tracks") + " >", 3 + 3 * slot, 2, slot - 1, 17, true, this::submit);
-        work.panel.label(c, t("shot_review"), 4, height - 14, x - 10, 0xffffc359);
+        int undo = shot.canUndo() ? Math.min(70, x / 3) : 0;
+        work.panel.label(c, t("shot_review"), 4, height - 14, x - 10 - undo, 0xffffc359);
+        if (undo > 0) work.button(c, "shot_undo", t("undo"), x - undo - 3, height - 19, undo, 16, false, () -> {
+            shot.undo();
+            selected = Math.max(0, Math.min(selected, shot.parts.size() - 1));
+            correcting = false;
+        });
 
         int row = Math.min(21, (height - 25) / 12), bh = row - 1;
         int count = shot.parts.size(), visible = Math.max(2, (height - 25) / row - 10);
         int first = Math.max(0, Math.min(count - visible, selected - visible / 2));
         int y = 22;
+        if (count == 0) {
+            work.panel.label(c, t("layers") + " 0 · " + t("shot_reselect"), x, y + 4, panel, WHITE);
+            work.panel.label(c, t("shot_private"), x, y + row + 4, panel, MUTED);
+            return;
+        }
+        if (correcting) {
+            appearance(c, shot.parts.get(selected), x, y, panel, Math.min(22, (height - 25) / 10));
+            return;
+        }
         work.button(c, "shot_prev", "<", x, y, 18, bh, false, () -> selected = Math.floorMod(selected - 1, count));
         work.panel.label(c, t("layers") + "  " + (selected + 1) + " / " + count, x + 22, y + (bh - 8) / 2, panel - 44, WHITE);
         work.button(c, "shot_next", ">", x + panel - 18, y, 18, bh, false, () -> selected = (selected + 1) % count);
@@ -217,7 +307,7 @@ final class TitleScreenshotPanel {
         for (int i = first; i < Math.min(first + visible, count); i++) {
             Part item = shot.parts.get(i);
             int index = i;
-            String name = item.raw ? t("background") : t(KINDS[item.kind.ordinal()]) + " ?";
+            String name = item.raw ? t("background") : t(item.subtitle ? "sub" : KINDS[item.kind.ordinal()]) + " ?";
             if (item.binding != null) name = "> " + t(TitleStudioPanel.SOURCES[item.binding.ordinal()]);
             if (item.binding != null) name += item.target < 0 ? " +" : " → " + (item.target + 1);
             work.button(c, "shot_row_" + i, (i + 1) + " · " + name + "  " + item.box.width + "×" + item.box.height,
@@ -225,11 +315,11 @@ final class TitleScreenshotPanel {
         }
         y += visible * row;
         Part p = shot.parts.get(selected);
-        String detail = p.color() + " · " + (p.blocky ? "Minecraft" : "TTF") + " ?  " + p.box.height + " px";
-        c.box(x, y + 2, x + 9, y + bh - 2, p.rgb);
-        work.panel.label(c, detail, x + 12, y + (bh - 8) / 2, panel - 12, WHITE);
+        String detail = t("appearance") + " > " + p.ink + " · " + fontName(p) + " ?  " + p.size + " px";
+        c.box(x, y + 2, x + 9, y + bh - 2, 0xff000000 | Integer.parseInt(p.ink.substring(1), 16));
+        work.button(c, "shot_correct", detail, x + 12, y, panel - 12, bh, p.corrected, () -> correcting = true);
         y += row;
-        work.panel.label(c, t("spacing") + " " + p.spacing + " px · " + t("outline") + (p.outline ? " +" : " –")
+        work.panel.label(c, t("spacing") + " " + p.spacing + " px · " + t("outline") + " " + p.outline
                 + " · " + t("shadow") + (p.shadow ? " +" : " –"), x, y + (bh - 8) / 2, panel, MUTED);
         y += row;
         if (selected + 1 < count) work.button(c, "shot_merge", t("paint_merge"), x, y, half - 1, bh, false, () -> shot.merge(selected));
@@ -270,16 +360,19 @@ final class TitleScreenshotPanel {
             layer.scale = bound(factor * part.box.width / pixels.getWidth());
         } else if (part.style) {
             float base = work.panel.textScale(part.binding == Source.SUBTITLE);
-            layer.scale = bound(factor * part.box.height / (7 * base));
-            layer.color = part.color();
-            layer.format.outline = part.outline ? 1 : 0;
+            layer.scale = bound(factor * part.size / (7 * base));
+            layer.color = part.ink;
+            layer.format.outline = part.outline;
             layer.format.shadow = part.shadow;
-            layer.format.spacing = Math.min(128, (int) Math.round(part.spacing * 7.0 / part.box.height));
-            if (part.blocky) layer.format.font = "minecraft";
+            layer.format.spacing = Math.max(-8, Math.min(128, (int) Math.round(part.spacing * 7.0 / part.size)));
+            layer.format.vertical = part.vertical;
+            layer.format.font = font(part);
         }
         layer.floating = true;
-        layer.x = TitleCanvas.limit((float) (factor * (part.box.getCenterX() - shot.width / 2.0)));
-        layer.y = TitleCanvas.limit((float) ((part.box.y / (double) shot.height - .25) * screenHeight));
+        boolean corrected = part.binding != Source.IMAGE && part.style && part.corrected;
+        double x = corrected ? part.x : part.box.getCenterX(), y = corrected ? part.y : part.box.y;
+        layer.x = TitleCanvas.limit((float) (factor * (x - shot.width / 2.0)));
+        layer.y = TitleCanvas.limit((float) ((y / shot.height - .25) * screenHeight));
         return layer;
     }
 
@@ -292,6 +385,7 @@ final class TitleScreenshotPanel {
         try {
             for (Part p : shot.parts) if (p.binding != null) {
                 if (p.binding == Source.TEXT && p.text.trim().isEmpty()) { parent.error("invalid"); return; }
+                if (p.target >= 0 && !available(p, p.target)) { parent.error("shot_review"); return; }
                 layers.add(make(p));
                 parts.add(p);
             }

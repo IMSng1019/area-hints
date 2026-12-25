@@ -395,6 +395,8 @@ final class TitleStudioPanel {
         source.named(t("binding")).choose("layer_source", t(SOURCES[target.source.ordinal()]).replace("%s", "N"),
                 delta -> {
                     target.source = Source.values()[wrap(target.source.ordinal() + delta, count)];
+                    if (target.source == Source.IMAGE) target.format.backdrop.glyphCrop = false;
+                    else target.format.backdrop.union = target.format.backdrop.nineSlice = false;
                     if (target.source != Source.IMAGE && target.format.fit == TitleFormat.Fit.MATCH_WIDTH)
                         target.format.fit = TitleFormat.Fit.AUTO;
                 });

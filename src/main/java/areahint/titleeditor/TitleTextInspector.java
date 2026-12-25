@@ -28,6 +28,8 @@ final class TitleTextInspector {
     private static final String[] TARGETS = {"off", "all_text", "character", "word", "line", "level"};
     private final TitleWorkspace work;
     private int section;
+    private int imagePage, targetIndex;
+    private Layer imageOwner;
     private Canvas canvas;
     private int x, top, width, row;
 
@@ -185,11 +187,31 @@ final class TitleTextInspector {
 
     private void typography(Layer layer, TitleFormat f) {
         if (layer.source == TitleProject.Source.IMAGE) {
+            if (imageOwner != layer) {
+                imagePage = targetIndex = 0;
+                imageOwner = layer;
+            }
+            if (imagePage != 0) {
+                backdrop(layer, f.backdrop);
+                return;
+            }
             // 图片横向跟随参照宽度，垂直尺寸仍由原稿、倍率与拉伸控制。
-            choose(0, "fit", t(FIT[f.fit.ordinal()]), delta ->
-                    f.fit = TitleFormat.Fit.values()[Math.floorMod(f.fit.ordinal() + delta, FIT.length)]);
-            integer(1, "padding", t("padding"), f.padding, 0, 256, n -> f.padding = n);
+            if (f.backdrop.union) {
+                integer(0, "union_min_width", t("min_width"), f.minWidth, 0, f.maxWidth == 0 ? 4096 : f.maxWidth, n -> f.minWidth = n);
+                integer(1, "union_max_width", t("max_width"), f.maxWidth, 0, 4096, n -> {
+                    if (n > 0 && n < f.minWidth) throw new IllegalArgumentException();
+                    f.maxWidth = n;
+                });
+            } else {
+                choose(0, "fit", t(FIT[f.fit.ordinal()]), delta ->
+                        f.fit = TitleFormat.Fit.values()[Math.floorMod(f.fit.ordinal() + delta, FIT.length)]);
+                integer(1, "padding", t("padding"), f.padding, 0, 256, n -> f.padding = n);
+            }
             button(2, "image_relative", t("relative"), false, () -> work.showProperties(TitleInspector.RELATIVE));
+            button(3, "nine_slice", t("nine_slice"), f.backdrop.nineSlice, () -> imagePage = 1);
+            button(4, "frame_union", t("frame_union") + " · " + f.backdrop.targets.size(), f.backdrop.union, () -> imagePage = 2);
+            button(5, "frame_padding", t("frame_padding"), false, () -> imagePage = 3);
+            button(6, "frame_reset", t("clear") + " · " + t("frame_union"), false, () -> f.backdrop = new TitleBackdrop());
             return;
         }
         List<String> names = work.panel.fonts;
@@ -213,6 +235,70 @@ final class TitleTextInspector {
         integer(4, "spacing", t("spacing"), f.spacing, -8, 128, n -> f.spacing = n, Property.SPACING);
         integer(5, "leading", t("leading"), f.leading, -8, 128, n -> f.leading = n);
         work.studio.chooseSample(canvas, x, y(6), width, row - 1);
+    }
+
+    private void backdrop(Layer layer, TitleBackdrop box) {
+        String[] sides = {"left", "top", "right", "bottom"};
+        button(6, "frame_back", t("project_back"), false, () -> imagePage = 0);
+        if (imagePage == 1) {
+            button(0, "slice_toggle", t("nine_slice"), box.nineSlice, () -> {
+                box.nineSlice = !box.nineSlice;
+                if (box.nineSlice && box.slice[0] + box.slice[1] + box.slice[2] + box.slice[3] == 0) {
+                    box.slice[0] = box.slice[2] = layer.art.width / 4;
+                    box.slice[1] = box.slice[3] = layer.art.height / 4;
+                }
+            });
+            for (int i = 0; i < 4; i++) {
+                int edge = i;
+                int size = (i & 1) == 0 ? layer.art.width : layer.art.height;
+                integer(i + 1, "slice_" + sides[i], t(sides[i]), box.slice[i], 0, 512, value -> {
+                    if (value > 0 && value + box.slice[edge ^ 2] >= size) throw new IllegalArgumentException();
+                    box.slice[edge] = value;
+                });
+            }
+            label(5, layer.art.width + " × " + layer.art.height + " px", MUTED);
+        } else if (imagePage == 2) {
+            button(0, "union_toggle", t("frame_union") + " · " + box.targets.size(), box.union, () -> box.union = !box.union);
+            List<Layer> layers = work.style().layers;
+            List<Layer> options = new java.util.ArrayList<>();
+            for (Layer item : layers) if (TitleFormat.accepts(layers, layer, item)) options.add(item);
+            if (options.isEmpty()) {
+                label(1, t("missing"), MUTED);
+                return;
+            }
+            targetIndex = Math.floorMod(targetIndex, options.size());
+            Layer item = options.get(targetIndex);
+            String name = (layers.indexOf(item) + 1) + " · " + t(TitleStudioPanel.SOURCES[item.source.ordinal()])
+                    .replace("%s", Integer.toString(item.n));
+            choose(1, "union_target", name, delta -> targetIndex = Math.floorMod(targetIndex + delta, options.size()));
+            boolean chosen = box.targets.contains(item);
+            button(2, "union_select", t(chosen ? "remove" : "insert") + " · " + name, chosen, () -> {
+                if (chosen) box.targets.remove(item);
+                else {
+                    box.targets.add(item);
+                    box.union = true;
+                }
+            });
+            if (item.group != 0) button(3, "union_group", t("frame_add_group") + " #" + item.group, false, () -> {
+                for (Layer peer : options) if (item.group == peer.group && !box.targets.contains(peer)) box.targets.add(peer);
+                box.union = true;
+            });
+            StringBuilder list = new StringBuilder(t("frame_targets"));
+            for (Layer target : box.targets) list.append(' ').append(layers.indexOf(target) + 1);
+            label(4, list.toString(), ACCENT);
+            button(5, "union_clear", t("clear"), false, box.targets::clear);
+        } else {
+            for (int i = 0; i < 4; i++) {
+                int edge = i;
+                integer(i, "pad_" + sides[i], t(sides[i]), box.padding[i], 0, 1024, value -> box.padding[edge] = value);
+            }
+            integer(4, "min_height", t("min_height"), box.minHeight, 0, box.maxHeight == 0 ? 4096 : box.maxHeight,
+                    n -> box.minHeight = n);
+            integer(5, "max_height", t("max_height"), box.maxHeight, 0, 4096, n -> {
+                if (n > 0 && n < box.minHeight) throw new IllegalArgumentException();
+                box.maxHeight = n;
+            });
+        }
     }
 
     private void color(int i, String id, String value, boolean optional, Consumer<String> update) {
@@ -249,7 +335,13 @@ final class TitleTextInspector {
         TitleProject.Style style = work.style();
         long head = Math.max(clip.start(style), Math.min(work.transport.position(), clip.end(style)));
         long ms = clip.source(style, head);
-        label(0, t("keys") + " · " + work.tracks.format(head) + " " + work.tracks.unit(), MUTED);
+        String clock = t("keys") + " · " + work.tracks.format(head) + " " + work.tracks.unit();
+        if (work.layer().source == TitleProject.Source.IMAGE) label(0, clock, MUTED);
+        else {
+            TitleBackdrop box = work.layer().format.backdrop;
+            work.panel.label(canvas, clock, x + 2, y(0) + (row - 8) / 2, width / 2 - 4, MUTED);
+            part(0, 1, 2, "glyph_crop", t("glyph_crop"), box.glyphCrop, () -> box.glyphCrop = !box.glyphCrop);
+        }
         Property[] effects = work.layer().source == TitleProject.Source.IMAGE
                 ? new Property[]{Property.REVEAL, Property.APERTURE}
                 : new Property[]{Property.REVEAL, Property.WAVE, Property.BLUR, Property.PARTICLES, Property.APERTURE};

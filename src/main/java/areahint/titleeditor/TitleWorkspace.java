@@ -243,7 +243,7 @@ final class TitleWorkspace {
             item.locked = false;
             item.group = item.group == 0 ? wrapper : groups.computeIfAbsent(item.group, k -> nextGroup());
             // 必须用原组号解析原引用；已换号的附属层会随根层移动，不能再加一次偏移。
-            if (!component && item.floating && TitleFormat.parent(source, source.get(i)) == null) {
+            if (!component && item.floating && !TitleFormat.followsSelection(source, source.get(i), source)) {
                 item.x = TitleCanvas.limit(item.x + 8);
                 item.y = TitleCanvas.limit(item.y + 8);
             }

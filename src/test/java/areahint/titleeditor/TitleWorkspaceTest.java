@@ -310,6 +310,33 @@ class TitleWorkspaceTest implements TitleEditorPanel.Canvas {
         assertEquals(1, panel.draft().project().toJson().get("version").getAsInt());
     }
 
+    @Test void movingOrDuplicatingAllUnionMembersAppliesTheOffsetOnlyOnce() {
+        click("create");
+        Layer plate = new Layer(TitleProject.Source.IMAGE);
+        plate.art = new TitleArtwork(20, 10);
+        plate.art.layers.add(new TitleArtwork.Plane());
+        plate.floating = true;
+        plate.format.backdrop.union = true;
+        plate.format.backdrop.targets.add(layer(0));
+        layer(0).floating = true;
+        panel.draft().style().layers.add(plate);
+        panel.key(65, time, true, false);
+        panel.workspace.canvas.guides = false;
+        draw();
+        float edge = bounds.get(plate).left;
+        move(0, 26, 0);
+        draw();
+        assertEquals(Math.round(26f * width / w), layer(0).x);
+        assertEquals(0, plate.x);
+        assertEquals(edge + layer(0).x, bounds.get(plate).left, .001);
+        panel.key(68, time, true, false);
+        draw();
+        assertSame(layer(3), layer(5).format.backdrop.targets.get(0));
+        assertEquals(8, bounds.get(layer(5)).left - bounds.get(plate).left, .001);
+        click("undo");
+        assertEquals(3, panel.draft().style().layers.size());
+    }
+
     @Test void smallViewportAndDoubleClickEditOnlyFixedText() {
         click("create");
         Layer layer = layer(0);

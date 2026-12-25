@@ -284,7 +284,7 @@ final class TitleCanvas {
                 Box rect = initial.get(layer);
                 if (handle == -1) {
                     // 同选的参照层已带动子层移动，不能把拖动位移再加一遍。
-                    if (before.containsKey(TitleFormat.parent(work.style().layers, layer))) continue;
+                    if (TitleFormat.followsSelection(work.style().layers, layer, before.keySet())) continue;
                     layer.x = limit(start.x + dx);
                     layer.y = limit(start.y + dy);
                 } else if (rect != null && handle == 9) {

@@ -122,4 +122,36 @@ class TitleCreationPanelTest extends TitleControls {
         point("asset_0");
         assertTrue(labels.stream().anyMatch(s -> s.contains("港口")));
     }
+
+    @Test void translatedDrawersKeepTheirHitTargetsAcrossCompactAndWideWindows() throws Exception {
+        Path root = Path.of("").toAbsolutePath();
+        while (root != null && !Files.isDirectory(root.resolve("src/main/resources/assets/areas-hint/lang"))) root = root.getParent();
+        assertNotNull(root);
+        try (var languages = Files.list(root.resolve("src/main/resources/assets/areas-hint/lang"))) {
+            for (Path path : languages.filter(p -> p.toString().endsWith(".json")).toList()) {
+                var strings = com.google.gson.JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+                open(new ConfigData(), key -> strings.has(key) ? strings.get(key).getAsString() : key);
+                sound.attach(panel);
+                panel.projects(dir, () -> {});
+                width = 320;
+                height = 180;
+                click("tab_create");
+                panel.importFiles(List.of(png));
+                point("asset_0");
+                click("library_details");
+                point("audio_search");
+                point("asset_filter");
+                click("asset_place");
+                assertEquals(Source.IMAGE, panel.workspace.layer().source);
+                for (var size : List.of(new int[]{320,180}, new int[]{427,240}, new int[]{720,450})) {
+                    width = size[0];
+                    height = size[1];
+                    click("image_fit", "nine_slice", "slice_toggle", "frame_back", "frame_union", "frame_back");
+                    click("show_library", "fold_ribbon", "fold_ribbon", "show_library");
+                    click("prop_prev", "prop_prev", "prop_prev", "prop_prev", "prop_prev", "prop_prev");
+                    point("image_paint");
+                }
+            }
+        }
+    }
 }

@@ -305,6 +305,10 @@ public final class TitleAnimation {
     Pose pose(Layer layer, TitleTiming timing, long ms, float opacity) {
         TitleTiming.Frame phase = timing.at(ms);
         float x = value(Property.X, ms, timing), y = value(Property.Y, ms, timing);
+        if (layer.art != null) {
+            x += layer.art.motion(ms, timing.totalMs(), false);
+            y += layer.art.motion(ms, timing.totalMs(), true);
+        }
         float scale = value(Property.SCALE, ms, timing);
         float rotation = layer.rotation + value(Property.ROTATION, ms, timing);
         float alpha = opacity * layer.opacity * value(Property.OPACITY, ms, timing);

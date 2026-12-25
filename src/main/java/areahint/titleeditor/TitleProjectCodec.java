@@ -75,12 +75,14 @@ final class TitleProjectCodec {
         p.eachLayer(layer -> {
             if (layer.art != null && !art.contains(layer.art)) art.add(layer.art);
         });
-        boolean bound = needsVersion8(p);
+        int extension = extensionVersion(p, art);
+        boolean bound = extension > 0 || needsVersion8(p);
         boolean expanded = bound || needsVersion7(p);
         boolean audio = expanded || !art.isEmpty() || p.hasCustomSound();
         boolean typography = audio || p.usesTypography();
         boolean timeline = typography || p.usesTimeline();
-        out.addProperty("version", bound ? 8 : expanded ? 7 : !art.isEmpty() ? 6 : audio ? 5 : typography ? 4 : timeline ? 3 : 2);
+        out.addProperty("version", extension > 0 ? extension : bound ? 8 : expanded ? 7
+                : !art.isEmpty() ? 6 : audio ? 5 : typography ? 4 : timeline ? 3 : 2);
         if (expanded || !art.isEmpty()) {
             JsonArray originals = new JsonArray();
             for (TitleArtwork artwork : art) originals.add(artwork.json());
@@ -105,7 +107,7 @@ final class TitleProjectCodec {
                 item.add("markers", markers);
             }
             item.add("layers", layers(style.layers, timeline, art));
-            if (audio) item.add("audio", tracks(style.audio));
+            if (audio) item.add("audio", tracks(style));
             styles.add(item);
         }
         out.add("styles", styles);
@@ -161,7 +163,7 @@ final class TitleProjectCodec {
                 row.addProperty("opacity", layer.opacity);
                 JsonArray clips = new JsonArray();
                 for (Clip clip : layer.clips) {
-                    clips.add(clip(clip));
+                    clips.add(clip(clip, items));
                 }
                 row.add("clips", clips);
             }
@@ -170,8 +172,9 @@ final class TitleProjectCodec {
         return layers;
     }
 
-    private static JsonObject clip(Clip clip) {
+    private static JsonObject clip(Clip clip, List<Layer> layers) {
         JsonObject item = new JsonObject();
+        if (clip.linked) item.addProperty("follow", clip.target == null ? -1 : layers.indexOf(clip.target));
         item.addProperty("anchor", clip.anchor.name());
         item.addProperty("offsetMs", clip.offsetMs);
         item.addProperty("ratio", clip.ratio);
@@ -183,9 +186,9 @@ final class TitleProjectCodec {
         return item;
     }
 
-    private static JsonArray tracks(List<TitleAudio.Track> audio) {
+    private static JsonArray tracks(Style style) {
         JsonArray tracks = new JsonArray();
-        for (TitleAudio.Track track : audio) {
+        for (TitleAudio.Track track : style.audio) {
             JsonObject row = new JsonObject();
             row.addProperty("locked", track.locked);
             row.addProperty("muted", track.muted);
@@ -193,7 +196,7 @@ final class TitleProjectCodec {
             row.addProperty("volume", track.volume);
             JsonArray clips = new JsonArray();
             for (TitleAudio.Clip segment : track.clips) {
-                JsonObject item = clip(segment.time);
+                JsonObject item = clip(segment.time, style.layers);
                 item.addProperty("id", segment.id);
                 item.addProperty("pitch", segment.pitch);
                 item.addProperty("volume", segment.volume);
@@ -208,6 +211,13 @@ final class TitleProjectCodec {
             tracks.add(row);
         }
         return tracks;
+    }
+
+    // 读写共用能力判定。原稿历史、组件和未启用样式中的高级功能同样需要保留。
+    private static int extensionVersion(TitleProject project, List<TitleArtwork> art) {
+        if (TitleBackdrop.used(project)) return 11;
+        for (TitleArtwork original : art) if (original.hasPaths()) return 10;
+        return TitleFollow.used(project) ? 9 : 0;
     }
 
     private static JsonObject animation(TitleAnimation animation) {
@@ -245,7 +255,7 @@ final class TitleProjectCodec {
         if (raw == null || !raw.isJsonObject()) return null;
         JsonObject data = raw.getAsJsonObject();
         try {
-            int version = integer(data, "version", 1, 8);
+            int version = integer(data, "version", 1, 11);
             if (version == 1) return new TitleProject(readTiming(data));
             List<TitleArtwork> art = new ArrayList<>();
             if (version >= 6) {
@@ -276,9 +286,9 @@ final class TitleProjectCodec {
                         style.markers.add(ms);
                     }
                 }
-                if (version >= 5) readTracks(item, style);
                 style.layers.clear();
                 readLayers(array(item, "layers", TitleProject.MAX_LAYERS), version, style.layers, art);
+                if (version >= 5) readTracks(item, style);
                 p.styles.add(style);
             }
             if (p.styles.isEmpty()) return null;
@@ -304,10 +314,12 @@ final class TitleProjectCodec {
                 rule.surface = Filter.valueOf(string(row, "surface"));
                 p.rules.add(rule);
             }
+            int extension = extensionVersion(p, art);
             if (!art.isEmpty()) {
                 p.eachLayer(layer -> art.remove(layer.art));
                 if (!art.isEmpty()) return null;
             }
+            if (extension > 0) return version == extension ? p : null;
             if (needsVersion8(p)) return version == 8 ? p : null;
             return version < 8 && (version == 7) == needsVersion7(p) ? p : null;
         } catch (IllegalArgumentException | IllegalStateException invalid) {
@@ -329,6 +341,7 @@ final class TitleProjectCodec {
                 String id = string(item, "id");
                 if (!TitleMedia.validAudio(id) && !TitleSound.validEvent(id)) throw new IllegalArgumentException("id");
                 Clip time = readClip(item);
+                readTarget(item, time, style.layers);
                 if (time.timing == null || time.timing.enterMs() != 0 || time.timing.exitMs() != 0
                         || !time.animation.effects.isEmpty() || !time.animation.units.empty())
                     throw new IllegalArgumentException("audio");
@@ -526,6 +539,7 @@ final class TitleProjectCodec {
         row.addProperty("background", f.background);
         row.addProperty("pivotX", f.pivotX);
         row.addProperty("pivotY", f.pivotY);
+        if (f.backdrop.used()) row.add("backdrop", TitleBackdropCodec.write(f.backdrop, layers));
         return row;
     }
 
@@ -539,19 +553,35 @@ final class TitleProjectCodec {
             } else if (layer.source == Source.IMAGE || row.has("textureSpeed")) throw new IllegalArgumentException("art");
             layers.add(layer);
         }
-        if (version < 4) return;
+        if (version < 3) return;
         // 先读全体，再解析向前和向后的引用，最后校验闭环。
         for (int i = 0; i < layers.size(); i++) {
             JsonObject row = rows.get(i).getAsJsonObject();
-            if (row.has("format")) readFormat(row.get("format").getAsJsonObject(), layers.get(i).format, layers);
+            Layer layer = layers.get(i);
+            if (version >= 4 && row.has("format")) readFormat(row.get("format").getAsJsonObject(), layer.format, layers);
+            for (int j = 0; j < layer.clips.size(); j++) {
+                readTarget(row.getAsJsonArray("clips").get(j).getAsJsonObject(), layer.clips.get(j), layers);
+            }
         }
         for (Layer layer : layers) {
+            layer.format.backdrop.validate(layer, layers);
+            for (Clip clip : layer.clips) {
+                if (clip.linked && clip.target != null && !TitleFollow.accepts(layers, layer, clip.target))
+                    throw new IllegalArgumentException("follow");
+            }
             if (layer.format.fit == TitleFormat.Fit.MATCH_WIDTH && layer.source != Source.IMAGE)
                 throw new IllegalArgumentException("fit");
             if ((layer.format.anchor == TitleFormat.Anchor.LAYER || layer.format.anchor == TitleFormat.Anchor.GROUP)
                     && !TitleFormat.accepts(layers, layer, TitleFormat.parent(layers, layer)))
                 throw new IllegalArgumentException("relative");
         }
+    }
+
+    private static void readTarget(JsonObject row, Clip clip, List<Layer> layers) {
+        if (!row.has("follow")) return;
+        int index = integer(row, "follow", -1, layers.size() - 1);
+        clip.linked = true;
+        clip.target = index < 0 ? null : layers.get(index);
     }
 
     private static void readFormat(JsonObject row, TitleFormat f, List<Layer> layers) {
@@ -579,6 +609,7 @@ final class TitleProjectCodec {
         f.background = integer(row, "background", 0, 100);
         f.pivotX = integer(row, "pivotX", 0, 100);
         f.pivotY = integer(row, "pivotY", 0, 100);
+        if (row.has("backdrop")) f.backdrop = TitleBackdropCodec.read(row.getAsJsonObject("backdrop"), layers);
     }
 
     private static float decimal(JsonObject data, String key, float min, float max) {

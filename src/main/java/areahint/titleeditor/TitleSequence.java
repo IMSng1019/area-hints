@@ -30,7 +30,7 @@ public final class TitleSequence {
         void resample(Style style, long elapsed, float opacity) {
             poses.clear();
             for (TitleTimeline.Clip clip : layer.clips) {
-                if (elapsed < clip.start(style) || elapsed >= clip.end(style)) continue;
+                if (!clip.available(style) || elapsed < clip.start(style) || elapsed >= clip.end(style)) continue;
                 TitleAnimation.Pose pose = clip.animation.pose(layer, clip.playTiming(style), clip.source(style, elapsed), opacity);
                 if (pose.units.enabled() && layer.glyphs != null)
                     pose.plan = clip.plan(style, layer.glyphs, layer.measured == null ? null : layer.measured.lines);
@@ -58,6 +58,7 @@ public final class TitleSequence {
             typography = style.typeset(solo);
             for (int i = 0; i < style.layers.size(); i++) {
                 Layer layer = style.layers.get(i);
+                layer.absent = true;
                 if (layer.hidden || solo && !layer.solo || layer.clips.isEmpty()) {
                     layer.bind(style, Collections.emptyList(), false);
                     continue;
@@ -79,6 +80,8 @@ public final class TitleSequence {
             byte[] status = new byte[style.layers.size()];
             for (Row row : rows) status[row.index] = 1;
             rows.removeIf(row -> !available(row.index, status));
+            // 内容存在与否只看绑定和显隐，动画某帧的透明度为零不能重启提示音。
+            for (Row row : rows) row.layer.absent = false;
             retime();
         }
 
@@ -100,10 +103,22 @@ public final class TitleSequence {
             status[index] = 0;
             Layer layer = style.layers.get(index);
             Layer parent = TitleFormat.parent(style.layers, layer);
-            if (parent == null ? layer.format.anchor == TitleFormat.Anchor.LAYER
+            if (layer.format.backdrop.union) {
+                // 空副字幕不占间距，只有所有参照都为空才收起联合底纹。
+                boolean any = false;
+                for (Layer target : layer.format.backdrop.targets) {
+                    if (available(style.layers.indexOf(target), status)) { any = true; break; }
+                }
+                if (!any) return false;
+            } else if (parent == null ? layer.format.anchor == TitleFormat.Anchor.LAYER
                     : !available(style.layers.indexOf(parent), status)) return false;
-            status[index] = 2;
-            return true;
+            for (TitleTimeline.Clip clip : layer.clips) {
+                if (clip.length(style) <= 0) continue;
+                if (clip.linked && !available(style.layers.indexOf(clip.target), status)) continue;
+                status[index] = 2;
+                return true;
+            }
+            return false;
         }
 
         void retime() {
@@ -112,7 +127,7 @@ public final class TitleSequence {
             for (Row row : rows) {
                 Source source = row.layer.source;
                 for (TitleTimeline.Clip item : row.layer.clips) {
-                    if (item.length(style) <= 0) continue;
+                    if (!item.available(style) || item.length(style) <= 0) continue;
                     long end = item.end(style);
                     visualEnd = Math.max(visualEnd, end);
                     if (source == Source.SUBTITLE) subtitleEnd = Math.max(subtitleEnd, end);
@@ -155,7 +170,7 @@ public final class TitleSequence {
         boolean compatible(Entry next) {
             return index == next.index && legacyFont == next.legacyFont && style.startMs == next.style.startMs
                     && style.timing.sameAs(next.style.timing) && style.sameLayout(next.style)
-                    && TitleAudio.same(soundStyle.audio, next.soundStyle.audio);
+                    && TitleFollow.sameAudio(soundStyle, next.soundStyle);
         }
     }
 
@@ -204,6 +219,11 @@ public final class TitleSequence {
     public void clear() { clips.clear(); }
     public boolean active() { return !clips.isEmpty(); }
 
+    // 编辑器第一帧先提交声音再绘制，需在此绑定本次样本文字，避免沿用上个样本的副字幕状态。
+    static void prepareAudio(Style style, TitleContext context) {
+        if (TitleFollow.audio(style)) new Entry(style, context, 0, 0, false);
+    }
+
     // 直接定位与实播共用取值和帧求值，不重放触发历史。
     public static List<Frame> preview(Style style, TitleContext context, long elapsedMs) {
         return preview(style, context, elapsedMs, false);
@@ -243,6 +263,7 @@ public final class TitleSequence {
                         // 复用同一播放实例，换字时不重启正在响的片段。
                         next.soundStyle.audio.clear();
                         next.soundStyle.audio.addAll(last.soundStyle.audio);
+                        TitleFollow.remapAudio(last.soundStyle.layers, next.soundStyle);
                     }
                     clear();
                     break;

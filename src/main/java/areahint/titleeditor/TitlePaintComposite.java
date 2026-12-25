@@ -43,6 +43,17 @@ final class TitlePaintComposite {
         return pixels;
     }
 
+    // 与 Mapping.source 互逆。控制柄、路径运动和原稿像素用相同的镜像、透视、旋转顺序。
+    static double target(Plane plane, int width, int height, double x, double y, boolean vertical) {
+        double u = (x - (width - 1) * .5) * (plane.flipX ? -1 : 1);
+        double v = (y - (height - 1) * .5) * (plane.flipY ? -1 : 1);
+        u *= (1 + v * plane.perspective / (50.0 * height)) * plane.scaleX / 100;
+        v *= plane.scaleY / 100.0;
+        double angle = Math.toRadians(plane.rotation);
+        return vertical ? plane.y + (height - 1) * .5 + u * Math.sin(angle) + v * Math.cos(angle)
+                : plane.x + (width - 1) * .5 + u * Math.cos(angle) - v * Math.sin(angle);
+    }
+
     // 逆变换同时用于绘图采样和鼠标命中，先按像素中心定位，再做最近邻采样。
     final class Mapping {
         private final Plane plane;
@@ -150,12 +161,29 @@ final class TitlePaintComposite {
     }
 
     int[] raw(Plane plane) {
-        int[] pixels = read(plane.source, 0);
+        return marks(plane, read(plane.source, 0));
+    }
+
+    int[] marks(Plane plane, int[] pixels) {
+        if (plane.path != null && plane.path.mode == TitlePath.Mode.DRAW) {
+            int[] path = plane.path.raster(width, height);
+            for (int i = 0; i < pixels.length; i++) pixels[i] = over(pixels[i], path[i], 0);
+        }
         if (!plane.ink.isEmpty()) {
             int[] ink = read(plane.ink, 0);
             for (int i = 0; i < pixels.length; i++) pixels[i] = over(pixels[i], ink[i], 0);
         }
         return pixels;
+    }
+
+    int[] mask(Plane plane) {
+        int[] pixels = plane.mask.isEmpty() ? null : read(plane.mask, -1);
+        if (plane.path == null || plane.path.mode != TitlePath.Mode.MASK) return pixels;
+        int[] shape = plane.path.raster(width, height);
+        if (pixels != null) {
+            for (int i = 0; i < shape.length; i++) shape[i] = alpha(shape[i], coverage(pixels[i]));
+        }
+        return shape;
     }
 
     private int[] stylize(Plane plane, int[] pixels) {
@@ -185,7 +213,7 @@ final class TitlePaintComposite {
                 continue;
             }
             Mapping map = new Mapping(plane);
-            int[] mask = plane.mask.isEmpty() ? null : read(plane.mask, -1);
+            int[] mask = mask(plane);
             int opacity = (plane.opacity * 255 + 50) / 100;
             if (plane.adjustment) {
                 int[] filtered = blur(output, plane.blur);

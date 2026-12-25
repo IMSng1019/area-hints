@@ -35,6 +35,7 @@ public final class TitleProject {
         public final List<TitleTimeline.Clip> clips = new ArrayList<>();
         // 排版缓存随草稿或 HUD 快照释放，不跟随工程复制、撤销与导出。
         transient TitleTypeset measured;
+        transient boolean absent;
         transient List<TitleContext.Part> bound;
         transient List<TitleUnits.Glyph> glyphs;
 
@@ -148,6 +149,7 @@ public final class TitleProject {
             for (TitleAudio.Track track : audio) copy.audio.add(track.copy());
             copy.layers.clear();
             copy.layers.addAll(TitleFormat.copies(layers));
+            TitleFollow.remapAudio(layers, copy);
             return copy;
         }
 
@@ -159,7 +161,8 @@ public final class TitleProject {
             if (layers.size() != other.layers.size()) return false;
             for (int i = 0; i < layers.size(); i++) {
                 Layer a = layers.get(i), b = other.layers.get(i);
-                if (!a.sameAppearance(b) || compareFonts && !a.format.font.equals(b.format.font)
+                if (!a.sameAppearance(b) || !TitleFollow.same(layers, other.layers, a, b)
+                        || compareFonts && !a.format.font.equals(b.format.font)
                         || layers.indexOf(TitleFormat.parent(layers, a))
                         != other.layers.indexOf(TitleFormat.parent(other.layers, b))) return false;
             }
@@ -255,7 +258,7 @@ public final class TitleProject {
         if (first.size() != second.size()) return false;
         for (int i = 0; i < first.size(); i++) {
             Layer a = first.get(i), b = second.get(i);
-            if (!a.sameAs(b) || a.format.anchor == TitleFormat.Anchor.LAYER
+            if (!a.sameAs(b) || !TitleFollow.same(first, second, a, b) || a.format.anchor == TitleFormat.Anchor.LAYER
                     && first.indexOf(a.format.relative) != second.indexOf(b.format.relative)) return false;
         }
         return true;
@@ -270,7 +273,7 @@ public final class TitleProject {
         for (int i = 0; i < styles.size(); i++) {
             Style a = styles.get(i), b = other.styles.get(i);
             if (a.startMs != b.startMs || !a.timing.sameAs(b.timing) || !a.markers.equals(b.markers)
-                    || !TitleAudio.same(a.audio, b.audio) || !sameLayers(a.layers, b.layers)) return false;
+                    || !TitleFollow.sameAudio(a, b) || !sameLayers(a.layers, b.layers)) return false;
         }
         for (int i = 0; i < rules.size(); i++) {
             Rule a = rules.get(i), b = other.rules.get(i);
@@ -386,15 +389,25 @@ public final class TitleProject {
             effective.layers.clear();
             effective.layers.addAll(style.layers);
         } else {
+            Layer originalMain = null, originalSub = null;
             for (Layer layer : style.layers) {
-                if (layer.source != Source.SUBTITLE) continue;
+                if (originalMain == null && (layer.source == Source.TITLE || layer.source == Source.CURRENT)) originalMain = layer;
+                if (layer.source != Source.SUBTITLE || originalSub != null) continue;
+                originalSub = layer;
                 Layer subtitle = layer.copy();
                 if (TitleFormat.parent(style.layers, layer) != null) {
                     subtitle.format.anchor = TitleFormat.Anchor.LAYER;
                     subtitle.format.relative = effective.layers.get(0);
                 }
                 effective.layers.set(1, subtitle);
-                break;
+            }
+            // 旧主副行只代表原工程中的这两层，引用其他图层的片段保留为缺失绑定。
+            List<Layer> origins = java.util.Arrays.asList(originalMain, originalSub);
+            for (TitleTimeline.Clip clip : effective.layers.get(1).clips) TitleFollow.remap(clip, origins, effective.layers);
+            if (!legacySound && TitleFollow.audio(style)) {
+                for (TitleAudio.Track track : style.audio) effective.audio.add(track.copy());
+                TitleFollow.remapAudio(origins, effective);
+                return effective;
             }
         }
         if (!legacySound) effective.audio.addAll(style.audio);

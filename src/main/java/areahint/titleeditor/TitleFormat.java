@@ -19,6 +19,7 @@ public final class TitleFormat {
     public int spacing, leading = 2, minWidth, maxWidth, padding = 6;
     public int outline, glow, background, pivotX = 50, pivotY = 50;
     public Layer relative;
+    public TitleBackdrop backdrop = new TitleBackdrop();
 
     private static final TitleFormat DEFAULT = new TitleFormat();
 
@@ -43,6 +44,7 @@ public final class TitleFormat {
         f.pivotX = pivotX;
         f.pivotY = pivotY;
         f.relative = relative;
+        f.backdrop = backdrop.copy();
         return f;
     }
 
@@ -54,11 +56,12 @@ public final class TitleFormat {
                 && anchor == f.anchor && vertical == f.vertical && shadow == f.shadow && spacing == f.spacing
                 && leading == f.leading && minWidth == f.minWidth && maxWidth == f.maxWidth && padding == f.padding
                 && outline == f.outline && glow == f.glow && background == f.background
-                && pivotX == f.pivotX && pivotY == f.pivotY;
+                && pivotX == f.pivotX && pivotY == f.pivotY && backdrop.sameAs(f.backdrop);
     }
 
     // 使用对象引用，重新排列轨道不会改绑；仅在写入工程和组件时转换为局部下标。
     static boolean accepts(List<Layer> layers, Layer owner, Layer candidate) {
+        if (!TitleFollow.accepts(layers, owner, candidate)) return false;
         for (int i = 0; candidate != null && i < layers.size(); i++) {
             if (candidate == owner) return false;
             candidate = parent(layers, candidate);
@@ -73,6 +76,16 @@ public final class TitleFormat {
         return null;
     }
 
+    // 同时移动参照与装饰时只改动根层；联合底纹的位置已经由它引用的成员重新计算。
+    static boolean followsSelection(List<Layer> layers, Layer layer, java.util.Collection<Layer> selected) {
+        if (layer.format.backdrop.union) {
+            for (Layer target : layer.format.backdrop.targets) if (selected.contains(target)) return true;
+            return false;
+        }
+        Layer parent = parent(layers, layer);
+        return parent != null && selected.contains(parent);
+    }
+
     static Layer groupParent(List<Layer> layers, Layer layer) {
         if (layer.group != 0) {
             for (Layer peer : layers) {
@@ -85,6 +98,7 @@ public final class TitleFormat {
     static void detach(List<Layer> layers) {
         for (Layer item : layers) {
             TitleFormat f = item.format;
+            f.backdrop.targets.retainAll(layers);
             if (f.anchor == Anchor.LAYER && !layers.contains(f.relative)
                     || f.anchor == Anchor.GROUP && !accepts(layers, item, groupParent(layers, item))) {
                 f.anchor = Anchor.FLOW;
@@ -100,6 +114,8 @@ public final class TitleFormat {
         for (Layer layer : result) {
             int index = layers.indexOf(layer.format.relative);
             layer.format.relative = index < 0 ? null : result.get(index);
+            layer.format.backdrop.remap(layers, result);
+            for (TitleTimeline.Clip clip : layer.clips) TitleFollow.remap(clip, layers, result);
         }
         detach(result);
         return result;

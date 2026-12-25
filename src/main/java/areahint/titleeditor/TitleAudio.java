@@ -41,6 +41,7 @@ public final class TitleAudio {
         public long fadeInMs, fadeOutMs;
         // 默认跟随当前裁切边界，分割时仅固定切点内侧的原包络，避免在切点二次淡化。
         long fadeFrom = -1, fadeTo = -1;
+        private transient Clip previous, resolved;
 
         public Clip(String id, long durationMs) {
             if (durationMs < 1 || durationMs > MAX_SOURCE_MS) throw new IllegalArgumentException("音频长度越界");
@@ -68,9 +69,22 @@ public final class TitleAudio {
                     && fadeInMs == other.fadeInMs && fadeOutMs == other.fadeOutMs;
         }
 
+        // 混音线程不持有草稿图层引用。只在绑定时刻或剪辑参数发生变化时重新冻结播放参数。
+        Clip playback(Style style) {
+            if (!time.linked) return this;
+            long start = time.start(style);
+            if (previous == null || resolved.time.offsetMs != start || !sameAs(previous)) {
+                previous = copy();
+                previous.time.target = null;
+                resolved = copy();
+                resolved.time.follow(style, null);
+            }
+            return resolved;
+        }
+
         // 淡化与音量线都跟随源时间。分割后切点不会重新淡入，母线调整也不改写控制点。
         public float gain(Style style, long ms) {
-            if (muted || ms < time.start(style) || ms >= time.end(style)) return 0;
+            if (muted || !time.available(style) || ms < time.start(style) || ms >= time.end(style)) return 0;
             long source = time.source(style, ms);
             float value = volume * time.animation.value(TitleAnimation.Property.OPACITY, source, time.timing);
             if (fadeInMs > 0) {
@@ -113,6 +127,7 @@ public final class TitleAudio {
             if (!includeMuted && (track.muted || track.volume <= 0 || solo && !track.solo)) continue;
             // 草稿允许继续编辑无声片段，实播队列只等待片段及其所在音轨均有增益的尾声。
             for (Clip clip : track.clips) {
+                if (!includeMuted && !clip.time.available(style)) continue;
                 if (includeMuted || !clip.muted && clip.volume > 0) end = Math.max(end, clip.time.end(style));
             }
         }

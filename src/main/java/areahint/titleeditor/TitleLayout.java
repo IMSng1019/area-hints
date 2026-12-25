@@ -97,8 +97,8 @@ public final class TitleLayout {
     private static final class TextLayer {
         final Row row;
         List<Line> lines;
-        final float scale, height;
-        float width;
+        final float scale;
+        float width, height;
         boolean fitted;
         TitleFont.Glyph picture;
         TitleFont.Glyph[] pictures;
@@ -109,6 +109,8 @@ public final class TitleLayout {
         float referenceX, referenceY;
         boolean resolved, live;
         TextLayer parent;
+        List<TextLayer> targets;
+        int screenW, screenH;
         final int advance;
 
         TextLayer(Row row, int flowY, int screenW, int screenH, float titleScale, float subtitleScale,
@@ -131,7 +133,7 @@ public final class TitleLayout {
                 width = layer.art.width * scale;
                 height = layer.art.height * scale;
                 text = null;
-                advance = layer.floating || f.anchor != TitleFormat.Anchor.FLOW ? 0 : Math.round(height * layer.stretch) + 4;
+                advance = layer.floating || f.backdrop.union || f.anchor != TitleFormat.Anchor.FLOW ? 0 : Math.round(height * layer.stretch) + 4;
                 return;
             }
             boolean subtitle = layer.source == Source.SUBTITLE;
@@ -173,6 +175,16 @@ public final class TitleLayout {
         void position(int screenW, int screenH, Map<Layer, TextLayer> byLayer, Frame frame) {
             Layer layer = row.layer;
             TitleFormat f = layer.format;
+            if (f.backdrop.union) {
+                this.screenW = screenW;
+                this.screenH = screenH;
+                targets = new ArrayList<>();
+                for (Layer target : f.backdrop.targets) {
+                    TextLayer item = byLayer.get(target);
+                    if (item != null) targets.add(item);
+                }
+                return;
+            }
             float ax = f.pivotX / 100f, ay = f.pivotY / 100f;
             if (f.anchor == TitleFormat.Anchor.SCREEN) {
                 fitWidth(screenW);
@@ -188,7 +200,7 @@ public final class TitleLayout {
         // 参照可以排在底纹之后。所有指针建立完毕后再从根向下求宽，原稿高度独立保留。
         void fitWidth(int screenW) {
             TitleFormat f = row.layer.format;
-            if (fitted || f.fit != TitleFormat.Fit.MATCH_WIDTH || row.layer.source != Source.IMAGE) return;
+            if (fitted || f.backdrop.union || f.fit != TitleFormat.Fit.MATCH_WIDTH || row.layer.source != Source.IMAGE) return;
             fitted = true;
             if (parent != null) parent.fitWidth(screenW);
             float room = Math.max(1, screenW - 2 * f.padding);
@@ -197,13 +209,14 @@ public final class TitleLayout {
             width = Math.min(Math.max(wanted, f.minWidth), parent == null ? Math.min(room, max) : max);
         }
 
-        int start(Pose pose) { return Math.round(row.layer.art.width * pose.inset); }
-        int span(Pose pose) { return Math.round(row.layer.art.width * pose.right()) - start(pose); }
+        int start(Pose pose) { return row.layer.format.backdrop.nineSlice ? 0 : Math.round(row.layer.art.width * pose.inset); }
+        int span(Pose pose) { return row.layer.format.backdrop.nineSlice ? row.layer.art.width
+                : Math.round(row.layer.art.width * pose.right()) - start(pose); }
 
         // 绘制前统一排好全部播放项的彩色图集，延迟提交的平台也只需上传各页的最终内容。
         void prepare(Painter painter) {
             Layer layer = row.layer;
-            if (layer.art == null || row.poses.isEmpty()) return;
+            if (layer.art == null && !layer.format.backdrop.glyphCrop || row.poses.isEmpty()) return;
             painter.font(font);
             TitleMedia media = painter.media();
             boolean imageLayer = layer.source == Source.IMAGE;
@@ -213,9 +226,10 @@ public final class TitleLayout {
             for (int i = 0; i < count; i++) {
                 Pose pose = row.poses.get(i);
                 if (!pose.visible()) continue;
-                if (!imageLayer && layer.art.missing(pose.ms, media)) continue;
-                BufferedImage image = layer.art.frame(pose.ms, media);
-                if (image == null) continue;
+                TitleArtwork art = layer.art;
+                BufferedImage image = art == null || !imageLayer && art.missing(pose.ms, media)
+                        ? null : art.frame(pose.ms, media);
+                if (image == null && (!layer.format.backdrop.glyphCrop || pose.inset == 0 && pose.reveal == 1)) continue;
                 if (imageLayer) {
                     TitleFont.Glyph sprite = painter.sprites().image(image, start(pose), span(pose));
                     if (count == 1) picture = sprite;
@@ -231,6 +245,7 @@ public final class TitleLayout {
             if (resolved && live == animated) return;
             resolved = true;
             live = animated;
+            if (targets != null && !targets.isEmpty()) union(animated);
             referenceX = x;
             referenceY = y;
             if (parent == null) return;
@@ -248,6 +263,42 @@ public final class TitleLayout {
                 referenceX += pose.x;
                 referenceY += pose.y;
             }
+        }
+
+        // 使用整段文字的布局尺寸，逐字缩放、透明度和揭示均不参与。整层移动通过动画位移跟随。
+        private void union(boolean animated) {
+            float l = Float.POSITIVE_INFINITY, t = l, r = -l, b = -l;
+            for (TextLayer item : targets) {
+                item.resolve(animated);
+                List<Pose> poses = item.row.poses;
+                Pose pose = animated && !poses.isEmpty() ? poses.get(poses.size() - 1) : null;
+                float w = item.width, h = item.height * item.row.layer.stretch;
+                float cx = item.originX(1) + (pose == null ? 0 : pose.x);
+                float cy = item.originY(1) + h / 2 + (pose == null ? 0 : pose.y);
+                double angle = Math.toRadians(item.row.layer.rotation);
+                float c = (float) Math.abs(Math.cos(angle)), s = (float) Math.abs(Math.sin(angle));
+                float dx = (c * w + s * h) / 2, dy = (s * w + c * h) / 2;
+                l = Math.min(l, cx - dx);
+                r = Math.max(r, cx + dx);
+                t = Math.min(t, cy - dy);
+                b = Math.max(b, cy + dy);
+            }
+            TitleFormat f = row.layer.format;
+            TitleBackdrop box = f.backdrop;
+            l -= box.padding[0];
+            t -= box.padding[1];
+            r += box.padding[2];
+            b += box.padding[3];
+            width = bounded(r - l, f.minWidth, f.maxWidth, screenW);
+            float h = bounded(b - t, box.minHeight, box.maxHeight, screenH);
+            height = h / row.layer.stretch;
+            x = row.layer.x + Math.max(width / 2 - screenW / 2,
+                    Math.min((l + r) / 2, screenW - screenW / 2 - width / 2));
+            y = row.layer.y + Math.max(-screenH / 4, Math.min((t + b - h) / 2, screenH - screenH / 4 - h));
+        }
+
+        private static float bounded(float value, int min, int max, int screen) {
+            return Math.min(screen, Math.min(max == 0 ? screen : max, Math.max(Math.max(1, min), value)));
         }
 
         float originX(float zoom) {
@@ -272,7 +323,7 @@ public final class TitleLayout {
             int y = 0;
             boolean relative = false, reflow = false;
             for (Row row : frame.rows) {
-                if (TitleFormat.parent(frame.style.layers, row.layer) != null) relative = true;
+                if (row.layer.format.backdrop.union || TitleFormat.parent(frame.style.layers, row.layer) != null) relative = true;
             }
             Map<Layer, TextLayer> byLayer = relative ? new IdentityHashMap<>() : Collections.emptyMap();
             // 缺失数据的层在绑定时已收起，后面的文字和饰线不留空行。
@@ -290,6 +341,7 @@ public final class TitleLayout {
             }
             if (reflow) frame.reflow();
             for (TextLayer item : layers) item.position(width, height, byLayer, frame);
+            for (TextLayer item : layers) if (item.targets != null) item.resolve(false);
             for (TextLayer item : layers) item.fitWidth(width);
         }
 
@@ -358,14 +410,12 @@ public final class TitleLayout {
                     if (bounds != null) bounds.accept(new Bounds(layer, x, pivot, 0, w, half * layer.stretch, cos, sin));
                     TitleFont.Glyph sprite = item.pictures == null ? item.picture : item.pictures[index];
                     if (sprite != null) {
-                        float pixel = 2 * w / layer.art.width;
-                        float left = x - w + pixel * item.start(pose), y = pivot - half;
-                        float sx = pixel * item.span(pose) / sprite.width, sy = 2 * half / sprite.height;
-                        if (sx != sy) painter.begin(left, y, 0, sy / sx);
-                        try {
-                            painter.sprite(sprite, left, y, sx * TitleFont.SCALE, pose.alpha, false);
-                        } finally {
-                            if (sx != sy) painter.end();
+                        if (layer.format.backdrop.nineSlice) {
+                            TitleSlices.draw(painter, layer, sprite, pose, x - w, pivot - half, 2 * w, 2 * half, factor);
+                        } else {
+                            float pixel = 2 * w / layer.art.width;
+                            TitleSlices.paint(painter, sprite, x - w + pixel * item.start(pose), pivot - half,
+                                    pixel * item.span(pose), 2 * half, pose.alpha);
                         }
                     }
                     return;
@@ -420,7 +470,7 @@ public final class TitleLayout {
             blocks.add(block);
             for (TextLayer item : block.layers) {
                 TitleArtwork art = item.row.layer.art;
-                if (art == null || item.row.poses.isEmpty()) continue;
+                if (art == null && !item.row.layer.format.backdrop.glyphCrop || item.row.poses.isEmpty()) continue;
                 if (samples == null) samples = new IdentityHashMap<>();
                 if (item.row.layer.source != Source.IMAGE) continue;
                 // 原稿最大 512 列、24 帧。按帧和裁切列去重，重复装饰无需降低分辨率。

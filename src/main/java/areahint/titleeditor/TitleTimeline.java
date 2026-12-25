@@ -4,6 +4,7 @@ import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleProject.Style;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** 工程时间轴统一用毫秒，定位与剪辑均以触发瞬间为原点，与渲染帧率无关。 */
 public final class TitleTimeline {
@@ -18,6 +19,8 @@ public final class TitleTimeline {
     public static final class Clip {
         private static final double EPSILON = 1e-7;
         public Anchor anchor = Anchor.START;
+        public boolean linked;
+        public Layer target;
         public long offsetMs;
         public double ratio;
         public TitleTiming timing;
@@ -73,6 +76,8 @@ public final class TitleTimeline {
         // 反向拖动从按下时的快照重算，避免多次吸附、取整产生累计误差。
         public void restore(Clip snapshot) {
             anchor = snapshot.anchor;
+            linked = snapshot.linked;
+            target = snapshot.target;
             offsetMs = snapshot.offsetMs;
             ratio = snapshot.ratio;
             timing = snapshot.timing;
@@ -82,14 +87,14 @@ public final class TitleTimeline {
         }
 
         boolean sameAs(Clip other) {
-            return anchor == other.anchor && offsetMs == other.offsetMs && ratio == other.ratio
+            return linked == other.linked && anchor == other.anchor && offsetMs == other.offsetMs && ratio == other.ratio
                     && (timing == null ? other.timing == null : timing.sameAs(other.timing))
                     && durationMs == other.durationMs && headMs == other.headMs && tailMs == other.tailMs
                     && animation.sameAs(other.animation);
         }
 
         boolean inherited() {
-            return anchor == Anchor.START && offsetMs == 0 && timing == null && animation.empty();
+            return !linked && anchor == Anchor.START && offsetMs == 0 && timing == null && animation.empty();
         }
 
         public TitleTiming timing(Style style) { return timing == null ? style.timing : timing; }
@@ -103,7 +108,30 @@ public final class TitleTimeline {
 
         public void inherit() { timing((TitleTiming) null); }
 
-        private long base(Style style) {
+        boolean available(Style style) {
+            return !linked || target != null && !target.absent && style.layers.contains(target)
+                    && style.visible(target) && !target.clips.isEmpty();
+        }
+
+        public void follow(Style style, Layer layer) {
+            if (layer != null) {
+                for (Layer owner : style.layers) {
+                    if (owner.clips.contains(this) && !TitleFollow.accepts(style.layers, owner, layer))
+                        throw new IllegalArgumentException("循环时间参照");
+                }
+            }
+            long position = start(style);
+            linked = layer != null;
+            target = layer;
+            anchor = linked ? Anchor.START : Anchor.FIXED;
+            offsetMs = linked ? 0 : position;
+            ratio = 0;
+        }
+
+        private long base(Style style) { return base(style, null); }
+
+        private long base(Style style, Map<Layer, TitleFollow.Window> known) {
+            if (linked) return TitleFollow.window(style, target, known).base(this);
             switch (anchor) {
                 case FIXED: return 0;
                 case ENTER: return style.startMs + style.timing.enterMs();
@@ -115,14 +143,20 @@ public final class TitleTimeline {
         }
 
         public long latestStart(Style style) { return MAX_END_MS - length(style); }
-        public long start(Style style) { return bound(base(style) + offsetMs, 0, latestStart(style)); }
+        public long start(Style style) { return start(style, null); }
+        long start(Style style, Map<Layer, TitleFollow.Window> known) {
+            return bound(base(style, known) + offsetMs, 0, latestStart(style));
+        }
         public long end(Style style) { return start(style) + length(style); }
         private double full(Style style) { return length(style) + headMs + tailMs; }
         public long length(Style style) { return durationMs > 0 ? durationMs : playTiming(style).totalMs(); }
 
         public void move(Style style, long targetStart) {
             long target = bound(targetStart, 0, latestStart(style));
-            if (anchor == Anchor.RATIO && style.timing.totalMs() > 0) {
+            if (anchor == Anchor.RATIO && linked) {
+                TitleFollow.Window range = TitleFollow.window(style, this.target, null);
+                ratio = (double) (bound(target, range.start, range.end) - range.start) / Math.max(1, range.end - range.start);
+            } else if (anchor == Anchor.RATIO && style.timing.totalMs() > 0) {
                 ratio = (double) bound(target - style.startMs, 0, style.timing.totalMs()) / style.timing.totalMs();
             }
             offsetMs = target - base(style);
@@ -142,8 +176,12 @@ public final class TitleTimeline {
         }
 
         public long absolute(Style style, long localMs) {
+            return absolute(style, localMs, start(style));
+        }
+
+        long absolute(Style style, long localMs, long start) {
             long total = Math.max(1, playTiming(style).totalMs());
-            return start(style) + (long) Math.ceil(localMs * full(style) / total - headMs - EPSILON);
+            return start + (long) Math.ceil(localMs * full(style) / total - headMs - EPSILON);
         }
 
         // 片段两端都允许编辑。先比较源区间，避免压缩时将切口外的点取整到切口上。

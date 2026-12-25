@@ -187,6 +187,7 @@ class CompatRegressions(unittest.TestCase):
                     class TitleArtwork {
                         int width, height, frames = 1, frameMs = 100;
                         static boolean same(TitleArtwork a, TitleArtwork b) { return a == b; }
+                        float motion(long ms, long duration, boolean vertical) { throw new AssertionError(); }
                         boolean missing(long ms, TitleMedia media) { throw new AssertionError(); }
                         java.awt.image.BufferedImage frame(long ms, TitleMedia media) { throw new AssertionError(); }
                     }
@@ -362,8 +363,8 @@ class CompatRegressions(unittest.TestCase):
                 java_files = [client / "soundevent/DomainSoundTracker.java", common / "TitlePlayback.java",
                               common / "TitleTiming.java", common / "PreviewTransport.java"]
                 java_files.extend(common / f"{name}.java" for name in (
-                    "TitleProject", "TitleContext", "TitleSequence", "TitleTimeline", "TitleAnimation",
-                    "TitleUnits", "TitleFormat", "TitleTypeset", "TitleLayout", "TitleAudio"))
+                    "TitleProject", "TitleContext", "TitleSequence", "TitleTimeline", "TitleAnimation", "TitleFollow", "TitleBackdrop",
+                    "TitleUnits", "TitleFormat", "TitleTypeset", "TitleLayout", "TitleAudio", "TitleSlices"))
                 java_files.extend(common.parent / "font" / f"{name}.java" for name in (
                     "TitleFont", "TitleSprites", "TitleGlyphMasks"))
                 java_files.extend(client / f"render/{name}.java" for name in (

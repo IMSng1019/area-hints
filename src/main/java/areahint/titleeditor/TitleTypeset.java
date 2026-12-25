@@ -26,6 +26,7 @@ final class TitleTypeset {
     final boolean singleLine;
     final float width, height, scale, inset;
     private final List<Cell> cells = new ArrayList<>();
+    private java.util.Map<String, BufferedImage> colors;
 
     private static final class Cell {
         final int index;
@@ -187,9 +188,24 @@ final class TitleTypeset {
             Cell cell = cells.get(i);
             int u = Math.round((cell.x + width / 2) * TitleFont.SCALE / scale);
             int v = Math.round(cell.y * TitleFont.SCALE / scale);
-            glyphs[i] = sprites.clip(image, font, cell.text.text, u - offset, v);
+            BufferedImage source = image == null ? solid(cell.text.color) : image;
+            if (source != null) glyphs[i] = sprites.clip(source, font, cell.text.text, u - offset, v);
         }
         return glyphs;
+    }
+
+    // 没有贴图时把纯色当作单像素纹理，沿用同一份本机 TTF 或游戏字形遮罩。
+    private BufferedImage solid(String color) {
+        if (color.length() != 7 || color.charAt(0) != '#') return null;
+        if (colors == null) colors = new java.util.HashMap<>();
+        if (colors.containsKey(color)) return colors.get(color);
+        if (colors.size() >= 256) return null;
+        try {
+            BufferedImage sample = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+            sample.setRGB(0, 0, 0xff000000 | Integer.parseInt(color.substring(1), 16));
+            colors.put(color, sample);
+            return sample;
+        } catch (NumberFormatException invalid) { return null; }
     }
 
     // 每个单元绕自身包围盒中心变换。对称两字可同批启动，依然有各自的旋转中心。
@@ -234,7 +250,22 @@ final class TitleTypeset {
                         Cell current = cells.get(i);
                         // 按最终字框与中心区域的交叠比例显现，换行和组合字符不改变擦除方向。
                         float coverage = Math.min(1, reveal - i);
-                        if (pose.inset > 0) {
+                        TitleFont.Glyph glyph = glyphs == null ? null : glyphs[i];
+                        boolean cut = false;
+                        if (format.backdrop.glyphCrop && glyph != null && (pose.inset > 0 || coverage < 1)) {
+                            // 裁切边界从布局空间反算到图集像素，负边距和移动纹理仍沿用原采样起点。
+                            float edge = width * (.5f - pose.inset);
+                            int from = pose.inset == 0 ? 0 : Math.max(0,
+                                    Math.round((-edge - current.x) * TitleFont.SCALE / scale) - glyph.dx);
+                            int to = pose.inset == 0 ? glyph.width : Math.min(glyph.width,
+                                    Math.round((edge - current.x) * TitleFont.SCALE / scale) - glyph.dx);
+                            if (coverage < 1) to = Math.min(to,
+                                    Math.round(current.advance * coverage * TitleFont.SCALE) - glyph.dx);
+                            if (to <= from) continue;
+                            cut = from > 0 || to < glyph.width;
+                            if (cut) glyph = glyph.region(from, 0, to - from, glyph.height, true);
+                            coverage = 1;
+                        } else if (pose.inset > 0) {
                             float edgeX = width * (.5f - pose.inset);
                             float cellWidth = Math.max(.1f, current.advance * scale);
                             float inside = Math.min(current.x + cellWidth, edgeX) - Math.max(current.x, -edgeX);
@@ -245,9 +276,11 @@ final class TitleTypeset {
                         float gap = pose.spacing * current.distance * scale;
                         float dx = current.x - cx + (format.vertical ? wave : gap);
                         float dy = current.y - cy + (format.vertical ? gap : wave);
-                        drawGlyph(painter, pose, current, i, px + dx * zoom * factor, py + dy * zoom * factor,
-                                scale * zoom * factor, alpha * coverage, millis, factor,
-                                glyphs == null ? null : glyphs[i]);
+                        float gx = px + dx * zoom * factor, gy = py + dy * zoom * factor;
+                        // 切口不能再叠加一整枚未裁切的描边或阴影，否则会漏出尚未揭开的笔画。
+                        if (cut) painter.sprite(glyph, gx, gy, scale * zoom * factor, alpha, false);
+                        else drawGlyph(painter, pose, current, i, gx, gy, scale * zoom * factor,
+                                alpha * coverage, millis, factor, glyph);
                     }
                 } finally {
                     if (angle != 0) painter.end();

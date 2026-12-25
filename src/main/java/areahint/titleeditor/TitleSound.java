@@ -223,7 +223,10 @@ public final class TitleSound {
                 if (previewPrompt != null && ms < previewPrompt.time.end(draft.style())) {
                     editor.play(draft.style(), previewPrompt, ms, draft.volume(), transport.speed);
                 }
-            } else editor.style(draft.style(), ms, draft.volume(), transport.speed);
+            } else {
+                TitleSequence.prepareAudio(draft.style(), panel.workspace.studio.context());
+                editor.style(draft.style(), ms, draft.volume(), transport.speed);
+            }
             editor.end();
         } else if (editor.active || lastPosition >= 0) stop();
     }
@@ -307,7 +310,7 @@ public final class TitleSound {
                 for (Clip clip : track.clips) {
                     if (voices >= MAX_VOICES) return;
                     // 提前一刻排入解码片段。混音线程按采样位置入声，不受绘制帧率影响。
-                    if (!clip.muted && ms + 50 * speed >= clip.time.start(style) && ms < clip.time.end(style))
+                    if (!clip.muted && clip.time.available(style) && ms + 50 * speed >= clip.time.start(style) && ms < clip.time.end(style))
                         play(style, clip, ms, gain * track.volume, speed);
                 }
             }
@@ -316,7 +319,7 @@ public final class TitleSound {
         void play(Style style, Clip clip, long ms, float gain, float speed) {
             if (voices >= MAX_VOICES || gain <= 0 || outputLevel <= 0 || clip.volume <= 0) return;
             voices++;
-            if (pcm.play(clip, style, clip, ms, gain * outputLevel, speed) || ms < clip.time.start(style)) return;
+            if (pcm.play(clip, style, clip.playback(style), ms, gain * outputLevel, speed) || ms < clip.time.start(style)) return;
             Native sound = nativeSounds.get(clip);
             if (sound == null) {
                 // 同一个原生实例只在首次提交时核验事件名，避免每帧为所有声音重新匹配正则。

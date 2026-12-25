@@ -205,6 +205,23 @@ public final class TitleFont {
         public final int u, v, width, height, dx, dy;
         public final float advance;
 
+        // 子矩形只改变采样坐标，不再分配或写入图集，同一帧已提交的纹理保持只读。
+        private Glyph(Glyph parent, int x, int y, int w, int h, boolean retainOffset) {
+            page = parent.page;
+            u = parent.u + x;
+            v = parent.v + y;
+            width = w;
+            height = h;
+            dx = retainOffset ? parent.dx + x : 0;
+            dy = retainOffset ? parent.dy + y : 0;
+            advance = parent.advance;
+        }
+
+        public Glyph region(int x, int y, int w, int h, boolean retainOffset) {
+            if (x < 0 || y < 0 || w < 1 || h < 1 || x > width - w || y > height - h) return null;
+            return new Glyph(this, x, y, w, h, retainOffset);
+        }
+
         private Glyph(Page page, Rectangle bounds, int baseline, float advance) {
             this.page = page;
             u = page.x;

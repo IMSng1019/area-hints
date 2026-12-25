@@ -146,6 +146,18 @@ public final class TitleTimeline {
             return start(style) + (long) Math.ceil(localMs * full(style) / total - headMs - EPSILON);
         }
 
+        // 片段两端都允许编辑。先比较源区间，避免压缩时将切口外的点取整到切口上。
+        boolean containsSource(Style style, long ms) {
+            return ms >= source(style, start(style)) && ms <= source(style, end(style));
+        }
+
+        // 拉伸后首毫秒可能与前一毫秒共用源采样，边界点仍需落在当前片段内。负值表示仅参与插值。
+        long keyTime(Style style, TitleAnimation.Key key) {
+            long ms = key.source(playTiming(style));
+            if (!containsSource(style, ms)) return -1;
+            return bound(absolute(style, ms), start(style), end(style));
+        }
+
         public void trim(Style style, long left, long right) {
             if (length(style) <= 0) return;
             long a = start(style), b = end(style);

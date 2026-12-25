@@ -220,6 +220,27 @@ class TitleAudioPanelTest implements TitleEditorPanel.Canvas {
         assertNull(panel.workspace.audio.keys.current());
     }
 
+    @Test void gainDragAtACompressedCutAddsAPointWithoutMovingTheHiddenNeighbor() {
+        click("tab_audio");
+        drop();
+        click("view_keys");
+        Clip clip = panel.workspace.audio.clip();
+        clip.time.stretch(style(), 0, 500);
+        clip.time.trim(style(), 250, 500);
+        Key hidden = new Key(499, .25f);
+        clip.time.animation.put(Property.OPACITY, hidden);
+        assertEquals(250, clip.time.absolute(style(), hidden.ms));
+        assertEquals(500, clip.time.source(style(), 250));
+        assertNull(panel.workspace.audio.keys.current());
+        Box lane = find("audio_lane_0");
+        int at = lane.left() + (int) Math.round((lane.w - 5) * 250.0 / style().totalMs());
+        drag(at, lane.cy(), at + 12, lane.cy());
+        assertEquals(499, hidden.ms);
+        assertEquals(.25f, hidden.value);
+        assertEquals(2, clip.time.animation.channel(Property.OPACITY).size());
+        assertTrue(panel.workspace.audio.keys.current().ms >= 500);
+    }
+
     @Test void auditionAndSeekingAreIndependentOfTheDraftAndDoNotRetriggerEvents() {
         click("tab_audio", "audio_audition");
         draw();

@@ -46,7 +46,8 @@ final class TitleKeyPanel {
     // 原始时间顺序用于保存，面板的跳转、曲线相邻点则取实际播放顺序。
     private List<Key> ordered() {
         TitleTiming timing = timing();
-        List<Key> points = new ArrayList<>(list());
+        List<Key> points = new ArrayList<>();
+        for (Key key : list()) if (available(key)) points.add(key);
         points.sort((a, b) -> Long.compare(a.source(timing), b.source(timing)));
         return points;
     }
@@ -67,7 +68,7 @@ final class TitleKeyPanel {
         return value;
     }
 
-    private long time(Key key) { return clip().absolute(work.style(), key.source(timing())); }
+    private long time(Key key) { return clip().keyTime(work.style(), key); }
 
     private long local(long absolute) {
         Clip clip = clip();
@@ -82,6 +83,7 @@ final class TitleKeyPanel {
     }
 
     void select(Key key) {
+        if (!available(key)) return;
         selected = key;
         tracks.seek(time(key));
     }
@@ -101,8 +103,7 @@ final class TitleKeyPanel {
     }
 
     private boolean available(Key key) {
-        long source = key.source(timing());
-        return audio == null || source >= local(clip().start(work.style())) && source <= local(clip().end(work.style()));
+        return clip().containsSource(work.style(), key.source(timing()));
     }
 
     Key current() {
@@ -121,10 +122,7 @@ final class TitleKeyPanel {
         Key key = current();
         if (key == null) return;
         List<Key> points = ordered();
-        int index = points.indexOf(key);
-        do {
-            index = Math.floorMod(index + delta, points.size());
-        } while (!available(points.get(index)));
+        int index = Math.floorMod(points.indexOf(key) + delta, points.size());
         select(points.get(index));
     }
 
@@ -134,8 +132,7 @@ final class TitleKeyPanel {
         if (key == null) return;
         List<Key> points = ordered();
         if (points.size() > 1 && key == points.get(points.size() - 1)) {
-            Key previous = points.get(points.size() - 2);
-            if (available(previous)) selected = previous;
+            selected = points.get(points.size() - 2);
         }
     }
 
@@ -169,6 +166,7 @@ final class TitleKeyPanel {
     }
 
     boolean moveSource(Key key, long ms) {
+        if (!editable() || !list().contains(key) || !available(key) || !clip().containsSource(work.style(), ms)) return false;
         if (ms != key.source(timing())) {
             if (at(ms) != null) return false;
             list().remove(key);
@@ -273,7 +271,7 @@ final class TitleKeyPanel {
         Key active = row == 0 ? current() : null;
         for (Key key : clip.animation.keys(property)) {
             long ms = time(key);
-            if (!axis.visible(ms) || ms < clip.start(work.style()) || ms > clip.end(work.style())) continue;
+            if (ms < 0 || !axis.visible(ms)) continue;
             int px = axis.pixel(ms);
             int color = key == active ? 0xffffcd76 : ACCENT;
             for (int i = -3; i <= 3; i++) {
@@ -289,7 +287,7 @@ final class TitleKeyPanel {
             int best = 6;
             for (Key key : list()) {
                 long ms = time(key);
-                if (!axis.visible(ms) || ms < clip.start(work.style()) || ms > clip.end(work.style())) continue;
+                if (ms < 0 || !axis.visible(ms)) continue;
                 int distance = Math.abs(axis.pixel(ms) - work.mouseX);
                 if (distance < best) {
                     nearest = key;

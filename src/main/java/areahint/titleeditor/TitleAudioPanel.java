@@ -481,8 +481,8 @@ final class TitleAudioPanel {
         if (!envelope) return;
         Key active = focus ? keys.current() : null;
         for (Key key : time.animation.channel(Property.OPACITY)) {
-            long ms = time.absolute(s, key.source(time.timing));
-            if (ms < start || ms > end || !axis.visible(ms)) continue;
+            long ms = time.keyTime(s, key);
+            if (ms < 0 || !axis.visible(ms)) continue;
             int px = axis.pixel(ms), py = pointY(y, h, key.value);
             c.box(px - 2, py - 2, px + 3, py + 3, key == active ? WHITE : 0xffffc574);
         }
@@ -544,8 +544,8 @@ final class TitleAudioPanel {
         Key nearest = null;
         int distance = 6;
         for (Key key : time.animation.channel(Property.OPACITY)) {
-            long ms = time.absolute(style(), key.source(time.timing));
-            if (ms < time.start(style()) || ms > time.end(style())) continue;
+            long ms = time.keyTime(style(), key);
+            if (ms < 0 || !axis.visible(ms)) continue;
             int delta = Math.abs(axis.pixel(ms) - work.mouseX);
             if (delta < distance) {
                 distance = delta;
@@ -563,7 +563,7 @@ final class TitleAudioPanel {
         Key key = nearest;
         // 从按下时的精确值计算位移，纯竖拖不吸附时间，纯横拖不按像素重新量化音量。
         int x0 = work.mouseX, y0 = work.mouseY;
-        long source = key.source(time.timing), absolute = time.absolute(style(), source);
+        long source = key.source(time.timing), absolute = time.keyTime(style(), key);
         float original = key.value;
         work.drag((mx, my) -> {
             boolean moved = mx == x0 ? keys.moveSource(key, source)

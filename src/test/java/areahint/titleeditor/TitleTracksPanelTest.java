@@ -8,10 +8,13 @@ import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleProject.Style;
 import areahint.titleeditor.TitleTimeline.Clip;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -233,6 +236,110 @@ class TitleTracksPanelTest implements TitleEditorPanel.Canvas {
         draw();
         find("fixed_time");
         find("111 ticks");
+    }
+
+    @Test void splitOnlyExposesTheRightHandPointAndKeepsTheCutInterpolated(@TempDir Path folder) throws Exception {
+        click("create");
+        click("keys");
+        click("+ keys");
+        type("10 ticks", "0");
+        type("0 / 76", "76");
+        click("+ keys");
+        type("= 0", "100");
+        type("76 / 76", "20");
+        click("tracks");
+        click("split");
+        click("keys");
+        Clip right = panel.workspace.clip();
+        assertEquals(1000, right.start(style()));
+        assertEquals(100f * 20 / 76, right.animation.value(Property.X, right.source(style(), 1000)), 1e-5);
+        draw();
+        find("= 100");
+        click("curve");
+        click("<");
+        click(">");
+        draw();
+        find("1/1 · 100");
+        click("keys");
+        click("76 ticks");
+        panel.type('1');
+        panel.type('9');
+        panel.key(256, now);
+        assertEquals(3800, right.animation.keys(Property.X).get(1).ms);
+        panel.key(261, now);
+        assertEquals(1, right.animation.keys(Property.X).size());
+        assertEquals(0, right.animation.keys(Property.X).get(0).ms);
+        panel.key(68, now, true, false);
+        panel.key(261, now);
+        assertEquals(1, right.animation.keys(Property.X).size());
+        click("undo");
+        right = panel.workspace.clip();
+        assertEquals(100f * 20 / 76, right.animation.value(Property.X, right.source(style(), 1000)), 1e-5);
+        drag("X · 100", 3800, 3000, false);
+        assertEquals(3000, right.animation.keys(Property.X).get(1).ms);
+        type("60 ticks", "70");
+        panel.key(68, now, true, false);
+        assertEquals(3, right.animation.keys(Property.X).size());
+        assertEquals(0, right.animation.keys(Property.X).get(0).ms);
+        assertEquals(3500, right.animation.keys(Property.X).get(1).ms);
+        assertEquals(2, main().clips.get(0).animation.keys(Property.X).size());
+        assertEquals(3800, main().clips.get(0).animation.keys(Property.X).get(1).ms);
+        Path file = folder.resolve("cut.areahints");
+        TitleArchive.write(file, new TitleDocument("cut", panel.draft()), new TitleMedia(folder, null), Set.of());
+        TitleDocument received = TitleArchive.read(file, new TitleMedia(folder.resolve("clean"), null));
+        assertTrue(received.project.sameAs(panel.draft().project()));
+    }
+
+    @Test void sourceBoundsProtectHiddenKeysOnStretchedSplitAndRestoreAfterUntrimming() {
+        click("create");
+        Clip clip = panel.workspace.clip();
+        clip.animation.put(Property.X, new Key(0, 0));
+        clip.animation.put(Property.X, new Key(3800, 100));
+        clip.stretch(style(), 0, 7600);
+        Clip right = TitleTimeline.split(style(), main(), clip, 1001);
+        assertNotNull(right);
+        right.trim(style(), 1001, 6000);
+        panel.workspace.selectClip(right);
+        panel.workspace.transport.seek(1001, style());
+        TitleKeyPanel keys = new TitleKeyPanel(panel.workspace, panel.workspace.tracks);
+        assertNull(keys.current());
+        keys.openCurve();
+        keys.skip(-1);
+        keys.delete();
+        keys.duplicate();
+        Key hidden = right.animation.keys(Property.X).get(0);
+        assertFalse(keys.moveSource(hidden, 720));
+        assertEquals(0, hidden.ms);
+        assertEquals(2, right.animation.keys(Property.X).size());
+        keys.insert();
+        Key added = keys.current();
+        assertEquals(500, added.ms);
+        assertEquals(100f * 500 / 3800, added.value, 1e-5f);
+        assertEquals(1001, panel.workspace.transport.position());
+        assertFalse(keys.moveSource(added, 499));
+        assertFalse(keys.moveSource(added, 3001));
+        assertEquals(500, added.ms);
+        right.trim(style(), 0, 7600);
+        keys.skip(-1);
+        assertSame(hidden, keys.current());
+        keys.delete();
+        assertEquals(2, right.animation.keys(Property.X).size());
+        assertEquals(0, clip.animation.keys(Property.X).get(0).ms);
+    }
+
+    @Test void compressedHiddenPointSharingTheFirstPixelCannotBeDraggedIntoTheClip() {
+        click("create");
+        Clip clip = panel.workspace.clip();
+        clip.animation.put(Property.X, new Key(999, 5));
+        clip.stretch(style(), 0, 1900);
+        clip.trim(style(), 500, 1300);
+        assertEquals(500, clip.absolute(style(), 999));
+        assertEquals(1000, clip.source(style(), 500));
+        click("keys");
+        drag("X · 5", 500, 900, false);
+        assertEquals(999, clip.animation.keys(Property.X).get(0).ms);
+        draw();
+        assertFalse(labels.containsKey("= 5"));
     }
 
     @Test void inspectorBindsAnIndependentSixTickClipToTheExitAndSurvivesReopening() {

@@ -66,6 +66,128 @@ class TitleGalleryTest implements TitleLayout.Painter {
         TitleLayout.draw(frames, width, height, 2, 1, 9, this, boxes::add);
     }
 
+    // 从快捷页实际绘出的停留数值进入编辑，避免测试绕过面板的时间单位和撤销路径。
+    private static final class Quick implements TitleEditorPanel.Canvas {
+        final TitleEditorPanel panel = new TitleEditorPanel(new ConfigData(), "Minecraft", true,
+                key -> key.substring(key.lastIndexOf('.') + 1));
+        int holdY, valueX;
+        public void box(int l, int t, int r, int b, int color) {}
+        public int width(String text) { return text.length() * 4; }
+        public void preview(int x, int y, int w, int h, String a, String b, TitleTiming.Frame frame, long ms) {}
+        public void text(String text, int x, int y, int color) {
+            if (text.equals("hold")) holdY = y;
+            if (y == holdY && text.matches("[0-9.]+")) valueX = x;
+        }
+        void hold(int ticks) {
+            holdY = valueX = -1;
+            panel.draw(this, 720, 450, 0, 0, 100);
+            assertTrue(valueX > 0);
+            panel.press(valueX, holdY, 0, 100);
+            panel.release();
+            Integer.toString(ticks).chars().forEach(c -> assertTrue(panel.type(c)));
+            assertTrue(panel.key(257, 100));
+            assertEquals(ticks * 50L, panel.draft().timing().holdMs());
+        }
+    }
+
+    private TitleLayout.Bounds bounds(Source source) {
+        return boxes.stream().filter(b -> b.layer.source == source).findFirst().orElseThrow();
+    }
+
+    private static TitleAnimation.Pose pose(List<TitleSequence.Frame> frames, Source source) {
+        return frames.get(0).rows.stream().filter(r -> r.layer.source == source)
+                .findFirst().orElseThrow().poses.get(0);
+    }
+
+    @Test void changingHoldProtectsAllTwelveExitsAndRestoringItPreservesTheOriginal() throws IOException {
+        var entry = TitleSamples.create(k -> "海", 4, TitleSamples.Kind.NORMAL, "simple", "渡口", "候船");
+        for (int i = 0; i < IDS.length; i++) {
+            TitleDocument doc = open(i);
+            Quick quick = new Quick();
+            quick.panel.load(new TitleDraft(doc, ""));
+            var draft = quick.panel.draft();
+            assertEquals(0, draft.styleIndex(), IDS[i]);
+            var timing = draft.timing();
+            int original = (int) (timing.holdMs() / 50);
+            for (int ticks : new int[]{100, 2, 0, 100, original}) {
+                quick.hold(ticks);
+                long exit = timing.enterMs() + ticks * 50L;
+                long end = exit + timing.exitMs();
+                assertEquals(end, draft.style().totalMs());
+                var hud = new TitleSequence();
+                hud.trigger(draft.project(), entry, Visit.RETURN, 0);
+                for (long ms : new long[]{ticks == 100 ? 3500 : exit, Math.max(timing.enterMs(), exit - 50),
+                        exit, exit + timing.exitMs() / 2, end}) {
+                    String label = IDS[i] + " " + ticks + "t " + ms + "ms";
+                    var frames = hud.frames(ms);
+                    draw(frames, 427, 240);
+                    if (ms == end) {
+                        assertTrue(draws.isEmpty(), label);
+                    } else {
+                        assertTrue(boxes.stream().anyMatch(b -> b.layer.source == Source.CURRENT), label);
+                        assertTrue(draws.stream().anyMatch(s -> s.startsWith("渡/")), label);
+                        boolean mid = ms > exit;
+                        var main = pose(frames, Source.CURRENT);
+                        assertEquals(mid ? .875 : 1, main.alpha, .001, label);
+                        if (i == 0) assertEquals(mid ? -1.875 : 0, main.y, .001, label);
+                        if (i == 5 || i == 8 || i == 10) {
+                            assertTrue(draws.stream().anyMatch(s -> s.startsWith("image")), label);
+                            if (i == 8) {
+                                assertEquals(mid ? -9 : 0, main.x, .01, label);
+                                assertEquals(12, bounds(Source.CURRENT).left - bounds(Source.IMAGE).left, .01, label);
+                            } else {
+                                for (Source source : List.of(Source.CURRENT, Source.IMAGE, Source.SUBTITLE)) {
+                                    if (i == 10 && source == Source.SUBTITLE) continue;
+                                    var p = pose(frames, source);
+                                    assertEquals(mid ? .5 : 1, p.right() - p.inset, .001, label);
+                                    assertEquals(mid && i == 5 ? .25 : 0, p.inset, .001, label);
+                                }
+                                if (i == 5) assertTrue(draws.stream().anyMatch(s -> s.startsWith("候/")), label);
+                            }
+                        }
+                    }
+                    var actual = List.copyOf(draws);
+                    draw(TitleSequence.preview(draft.style(), entry, ms), 427, 240);
+                    assertEquals(actual, draws, label);
+                }
+                Path file = Files.createTempDirectory(temp, IDS[i]).resolve("copy.areahints");
+                TitleArchive.write(file, new TitleDocument(doc.name, draft), media, Set.of());
+                var receiver = new TitleMedia(file.getParent(), null);
+                var reopened = TitleArchive.read(file, receiver);
+                assertTrue(draft.project().sameAs(reopened.project));
+                media = receiver;
+            }
+            assertTrue(doc.project.sameAs(draft.project()), IDS[i]);
+        }
+    }
+
+    @Test void oldBandKeepsItsFixedClosingKeysRatherThanGuessingBindings() throws IOException {
+        Path old = root().resolve("src/test/resources/areahint/titleeditor/06-band-v7.areahints");
+        var doc = TitleArchive.read(old, new TitleMedia(temp, null));
+        var style = doc.project.styles.get(0);
+        style.timing = new TitleTiming(360, 5000, 260);
+        assertEquals(7, doc.project.toJson().get("version").getAsInt());
+        for (var layer : style.layers) {
+            var animation = layer.clips.get(0).animation;
+            assertFalse(animation.bound());
+            assertEquals(100, animation.value(TitleAnimation.Property.APERTURE, 2360, style.timing));
+            assertEquals(0, animation.value(TitleAnimation.Property.APERTURE, 2620, style.timing));
+        }
+    }
+
+    @Test void collectionContainsEachStandalonePackageUnchanged() throws IOException {
+        Path examples = root().resolve("docs/area-title-examples");
+        try (var zip = new java.util.zip.ZipFile(examples.resolve("Coastal-Notes.zip").toFile())) {
+            assertEquals(IDS.length, zip.size());
+            for (int i = 0; i < IDS.length; i++) {
+                String file = String.format(java.util.Locale.ROOT, "%02d-%s.areahints", i + 1, IDS[i]);
+                try (var in = zip.getInputStream(zip.getEntry(file))) {
+                    assertArrayEquals(Files.readAllBytes(examples.resolve(file)), in.readAllBytes(), file);
+                }
+            }
+        }
+    }
+
     @Test void allTranslationsAndSamplesRebindAtThreeGuiSizes() throws IOException {
         List<Path> languages;
         try (var paths = Files.list(root().resolve("src/main/resources/assets/areas-hint/lang"))) {

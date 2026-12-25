@@ -18,6 +18,8 @@ java -Xms256m -Xmx256m -cp "$dir;$classes" areahint.font.AtlasBench
 ```
 
 - 如果本机使用其他 Gradle 缓存，将 `$gson` 指向缓存中相同的二进制 JAR。
+- `CoastalExamples.phases` 显式把展开、侧移和收拢的四个点绑定到片段开始、入场结束、退场开始和结尾。只替换受影响的独立包，再将全部 12 个文件以文件名为根目录条目重新压缩到 `Coastal-Notes.zip`。`TitleGalleryTest` 逐项比对合集和独立包，并保留一份 S8 的第 7 版横幅作固定点对照。
+- 仅工程、组件、动效或音量包络包含绑定点时使用工程版本 8。固定点仍保存源时间 `ms`，绑定点另存 `anchor`、`offsetMs` 和 `ratio`。先根据片段实际三段时长确定源时刻，再映射到剪辑后的时间轴。重合点按保存顺序保留，到达该时刻后取最后一个点，缩短停留再恢复不会丢点。
 - 对比 S7 时，将 `git archive 1c9c2ca src/main/java/areahint/titleeditor src/main/java/areahint/font` 输出解包至独立临时目录，用同一 `$classes` 编译旧版两包，并把旧类目录置于运行时类路径最前。不要切换当前工作区。
 - `TitleFrameBench` 的四路并行在同一时刻开始，交替使用两帧原稿。每帧检查 256 个图片片段和 3072 个可见字符。`rev` 统计回调观察到的图集页版本变化次数，不读取 GPU 计时。浅层和深链的输出校验和应各自保持一致。
 - `S8SequenceBench` 用无声回调检查 64 个活动片段的调度与停止，另测 128 层排版前求值和 24 帧冷、热缓存。

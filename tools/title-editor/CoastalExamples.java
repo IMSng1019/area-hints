@@ -6,6 +6,7 @@ import areahint.titleeditor.TitleAnimation.Property;
 import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleProject.Motion;
 import areahint.titleeditor.TitleProject.Source;
+import areahint.titleeditor.TitleTimeline.Anchor;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -84,8 +85,25 @@ public final class CoastalExamples {
         keys(layer, OPACITY, delay, 0, time.enterMs(), 1);
     }
 
+    // 展开与合拢共享一段停留平台，两个端点保留各自绑定，即使作者将停留设为零。
+    private void phases(Layer layer, Property channel, float outside, float inside) {
+        for (Anchor anchor : List.of(Anchor.START, Anchor.ENTER, Anchor.EXIT, Anchor.END)) {
+            long ms = switch (anchor) {
+                case START -> 0;
+                case ENTER -> time.enterMs();
+                case EXIT -> time.exitStartMs();
+                case END -> time.totalMs();
+                default -> throw new IllegalArgumentException();
+            };
+            Key key = new Key(ms, anchor == Anchor.START || anchor == Anchor.END ? outside : inside);
+            key.curve = TitleAnimation.Curve.EASE;
+            key.bind(time, anchor);
+            layer.clips.get(0).animation.put(channel, key);
+        }
+    }
+
     private void open(Layer layer, Property channel) {
-        keys(layer, channel, 0, 0, time.enterMs(), 100, time.exitStartMs(), 100, time.totalMs(), 0);
+        phases(layer, channel, 0, 100);
     }
 
     private static TitlePaint canvas(TitleMedia media, int w, int h) {
@@ -263,7 +281,7 @@ public final class CoastalExamples {
         name.format.align = TitleFormat.Align.LEFT;
         name.scale = .94f;
         strip(p.save(), 50, 0, 12, 0);
-        keys(name, X, 0, -18, time.enterMs(), 0, time.exitStartMs(), 0, time.totalMs(), -18);
+        phases(name, X, -18, 0);
     }
 
     private void foot() {

@@ -243,6 +243,7 @@ public final class TitleSound {
     }
 
     public void closePreview() {
+        if (panel != null) panel.scene.clear();
         // 关闭草稿时释放缩略图、合成帧、波形与解码缓存，HUD 已提交的声音实例独立持有采样。
         refreshPreview();
         game.clear();
@@ -252,6 +253,7 @@ public final class TitleSound {
     }
 
     public void reload() {
+        if (panel != null) panel.scene.clear();
         stopHud();
         stop();
         previewPrompt = null;

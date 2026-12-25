@@ -117,6 +117,7 @@ public final class TitleEditorScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        panel.sceneSource(minecraft.level != null, null);
         super.extractRenderState(context, mouseX, mouseY, delta);
         panel.draw(new TitleEditorPanel.Canvas() {
             @Override public void box(int l, int t, int r, int b, int color) {

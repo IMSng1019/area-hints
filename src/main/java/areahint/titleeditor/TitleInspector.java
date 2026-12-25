@@ -227,8 +227,7 @@ final class TitleInspector {
         TitleCanvas view = work.canvas;
         button(0, "guides", t("guides"), view.guides, () -> view.guides = !view.guides);
         button(1, "safe", t("safe"), view.safe, () -> view.safe = !view.safe);
-        button(2, "background", t("background") + " " + (view.background + 1) + "/4", false,
-                () -> view.background = (view.background + 1) % 4);
+        button(2, "background", t("background") + " · " + work.panel.scene.label(), false, work.panel.scene::open);
         part(3, 0, 3, "canvas_less", "−", () -> view.zoom(view.zoom / 2));
         part(3, 1, 3, "canvas_fit", (int) view.zoom + "×", () -> view.zoom(1));
         part(3, 2, 3, "canvas_more", "+", () -> view.zoom(view.zoom * 2));

@@ -80,6 +80,16 @@ public final class TitleEditorScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        // 仅在即时绘制的 OpenGL 宿主读取一帧。延迟提交和 Vulkan 使用实时透视或本地截图。
+        //? if >=1.21.6 {
+        /*panel.sceneSource(client.world != null, null);*/
+        //?} else {
+        panel.sceneSource(client.world != null, areahint.render.VulkanModCompat.isLoaded() ? null : () -> {
+            int w = client.getWindow().getFramebufferWidth(), h = client.getWindow().getFramebufferHeight();
+            return areahint.titleeditor.TitleScene.read(w, h, data -> org.lwjgl.opengl.GL11.glReadPixels(
+                    0, 0, w, h, org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE, data));
+        });
+        //?}
         super.render(context, mouseX, mouseY, delta);
         panel.draw(new TitleEditorPanel.Canvas() {
             @Override public void box(int l, int t, int r, int b, int color) {

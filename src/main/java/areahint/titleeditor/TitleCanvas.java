@@ -25,7 +25,6 @@ final class TitleCanvas {
     private long clickAt;
     private Layer clicked;
     boolean guides = true, safe;
-    int background;
     boolean pan;
     float zoom = 1, viewX, viewY;
 
@@ -94,22 +93,18 @@ final class TitleCanvas {
         y = top + (h - height) / 2;
         c.box(left, top, left + w, top + h, 0xff070e18);
         c.box(x - 1, y - 1, x + width + 1, y + height + 1, 0xff49647e);
-        c.box(x, y, x + width, y + height, background == 1 ? 0xffb7c9d2 : background == 2 ? 0xff10141c : 0xff213346);
-        if (background == 3) {
-            int size = Math.max(8, width / 48);
-            for (int i = 0; i < width; i += size) {
-                for (int j = i / size % 2 * size; j < height; j += size * 2)
-                    c.box(x + i, y + j, x + Math.min(width, i + size), y + Math.min(height, j + size), 0xff425568);
-            }
-        }
+        work.panel.scene.draw(c, x, y, width, height, false);
         if (safe) {
             int cx = px(screenW / 2f), cy = py(screenH / 2f);
             rect(c, cx - 4, cy, cx + 5, cy + 1, MUTED);
             rect(c, cx, cy - 4, cx + 1, cy + 5, MUTED);
-            rect(c, px(screenW / 2f - 91), py(screenH - 40), px(screenW / 2f + 91), y + height, 0x70454059);
+            rect(c, px(screenW / 2f - 91), py(screenH - 23), px(screenW / 2f + 91), y + height, 0x70454059);
+            rect(c, px(screenW / 2f - 91), py(screenH - 40), cx - 9, py(screenH - 29), 0x85cf5c65);
+            rect(c, cx + 9, py(screenH - 40), px(screenW / 2f + 91), py(screenH - 29), 0x85bd955d);
             rect(c, x, py(screenH - 85), px(screenW * .42f), py(screenH - 42), 0x70454059);
             rect(c, px(screenW * .3f), y + 1, px(screenW * .7f), py(16), 0x70454059);
             rect(c, px(screenW - 76), y, x + width, py(76), 0x70454059);
+            rect(c, px(screenW - 130), y + 1, px(screenW - 77), py(25), 0x806898bf);
         }
         lines.clear();
         objects.clear();

@@ -32,6 +32,7 @@ public final class TitleEditorPanel {
     private PreviewTransport transport;
     private TitleStudioPanel studio;
     private TitleQuickPanel quickOptions;
+    final TitleScene scene = new TitleScene(this);
     TitleWorkspace workspace;
     private TitleProjectPanel projects;
     private TitleArtPanel art;
@@ -70,6 +71,7 @@ public final class TitleEditorPanel {
     }
 
     void load(TitleDraft next) {
+        scene.clear();
         art = null;
         pending = null;
         dragging = null;
@@ -174,7 +176,15 @@ public final class TitleEditorPanel {
         if (changed) studio.timeline();
     }
     String category(String id) { return translate.apply("soundevent.category." + id); }
-    public void closeAudio() { if (audio != null) audio.closePreview(); }
+    public void closeAudio() {
+        scene.clear();
+        if (audio != null) audio.closePreview();
+    }
+
+    public void sceneSource(boolean world, java.util.function.Supplier<java.awt.image.BufferedImage> capture) {
+        scene.source(world, capture);
+    }
+    void expandScene() { expanded = true; }
     public void importFailed() {
         if (art != null) { art.error("asset_error"); return; }
         if (hasProjects() && projects.visible()) projects.error("asset_error");
@@ -184,6 +194,11 @@ public final class TitleEditorPanel {
         if (!draft.canEditTiming() || paths.isEmpty()) return;
         release();
         endEdit();
+        if (scene.visible) {
+            scene.drop(paths);
+            hits.clear();
+            return;
+        }
         if (art != null) {
             art.drop(paths);
             hits.clear();
@@ -262,6 +277,11 @@ public final class TitleEditorPanel {
         studio.now(nowMs);
         transport.advance(nowMs, draft.style());
         if (audio != null) audio.preview(draft, transport, studio.simulation(), nowMs);
+        if (scene.visible) {
+            scene.menu(c, width, height);
+            showTooltip(c, width);
+            return;
+        }
         if (quickOptions.visible()) {
             quickOptions.draw(c, width, height);
             showTooltip(c, width);
@@ -281,16 +301,22 @@ public final class TitleEditorPanel {
         long ms = transport.position();
         if (expanded) {
             // 原尺寸下直接复用游戏的逻辑像素，控制栏不参与画布的排版、分行或定位。
-            c.box(0, 0, width, height, 0xff213346);
+            scene.draw(c, 0, 0, width, height, true);
             c.preview(0, 0, width, height, draft.titleSize(), draft.subtitleSize(), draft.timing().at(ms), ms);
+            if (scene.clean) {
+                region("scene_restore", 0, 0, width, height, () -> scene.clean = false);
+                return;
+            }
             c.box(x - 3, height - 49, right + 3, height, 0xe6141e2c);
             if (studio.simulating()) {
                 // 队列和并行试播可能有多个时钟，避免把单样式播放头当成连续进度。
                 studio.details(c, x, height - 42, w - 96, 36);
                 option(c, "stop", t("stop"), right - 90, height - 34, 90, 20, true, studio::stop);
             } else controls(c, x, height - 45, w);
-            int back = Math.min(width - 12, c.width(t("collapse")) + 20);
+            int back = Math.min((width - 16) / 3, c.width(t("collapse")) + 20);
             button(c, "collapse", t("collapse"), width - back - 6, 5, back, 20);
+            option(c, "scene_menu", t("background"), 6, 5, back, 20, false, scene::open);
+            option(c, "scene_clean", t("scene_clean"), back + 9, 5, back, 20, false, () -> scene.clean = true);
             showTooltip(c, width);
             return;
         }
@@ -329,7 +355,7 @@ public final class TitleEditorPanel {
         int px = x + (room - pw) / 2, py = top + (available - ph) / 2;
         c.box(x, top, split - 6, top + available, 0xff0b111b);
         c.box(px - 1, py - 1, px + pw + 1, py + ph + 1, 0xff486076);
-        c.box(px, py, px + pw, py + ph, 0xff213346);
+        scene.draw(c, px, py, pw, ph, false);
         c.preview(px, py, pw, ph, draft.titleSize(), draft.subtitleSize(), draft.timing().at(ms), ms);
         int actionW = Math.min(94, (w - 16) / (quick && draft.canEditTiming() ? (details == 39 ? 4 : 5) : 3));
         if (quick) {
@@ -646,6 +672,14 @@ public final class TitleEditorPanel {
     }
 
     public boolean key(int key, long nowMs, boolean ctrl, boolean shift) {
+        if (scene.visible) {
+            if (key == 256) scene.visible = false;
+            return true;
+        }
+        if (expanded && key == 256 && scene.clean) {
+            scene.clean = false;
+            return true;
+        }
         if (art != null) {
             if (studio.editing()) {
                 boolean handled = studio.key(key);

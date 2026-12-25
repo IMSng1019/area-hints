@@ -62,6 +62,11 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         this.paint = paint;
         this.width = width;
         this.height = height;
+        panel.sceneSource(ui.host.hud() != null, () -> {
+            int w = paint.framebufferWidth(), h = paint.framebufferHeight();
+            return areahint.titleeditor.TitleScene.read(w, h, data -> GL11.glReadPixels(
+                    0, 0, w, h, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, data));
+        });
         panel.draw(this,width,height,mx,my,System.nanoTime()/1_000_000L);
     }
 

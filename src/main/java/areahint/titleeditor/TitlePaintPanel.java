@@ -48,6 +48,12 @@ final class TitlePaintPanel {
     }
 
     TitleArtwork save() throws IOException { return p.save(); }
+    // 从创作页直接进入对应的工具，操作仍在独立原稿上进行，取消不会污染时间轴。
+    void tool(String name) {
+        if ("crop".equals(name)) p.tool = Tool.SELECT;
+        else if ("mirror".equals(name)) page = 1;
+        else if ("mask".equals(name)) p.mask = true;
+    }
     void release() { p.release(); }
     void add(String id) {
         if (!png.contains(id)) png.add(id);

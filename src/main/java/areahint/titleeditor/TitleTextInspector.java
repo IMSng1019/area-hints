@@ -250,7 +250,9 @@ final class TitleTextInspector {
         long head = Math.max(clip.start(style), Math.min(work.transport.position(), clip.end(style)));
         long ms = clip.source(style, head);
         label(0, t("keys") + " · " + work.tracks.format(head) + " " + work.tracks.unit(), MUTED);
-        Property[] effects = {Property.REVEAL, Property.WAVE, Property.BLUR, Property.PARTICLES, Property.APERTURE};
+        Property[] effects = work.layer().source == TitleProject.Source.IMAGE
+                ? new Property[]{Property.REVEAL, Property.APERTURE}
+                : new Property[]{Property.REVEAL, Property.WAVE, Property.BLUR, Property.PARTICLES, Property.APERTURE};
         for (int i = 0; i < effects.length; i++) {
             Property channel = effects[i];
             String id = channel.name().toLowerCase(Locale.ROOT);

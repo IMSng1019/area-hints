@@ -30,6 +30,8 @@ final class TitleStudioPanel {
     private final Function<String, String> translate;
     private String titleStyle;
     private int tab, rule, layer;
+    private boolean inspectMatch;
+    private int inspected;
     private int sampleLevel = 4;
     private Kind kind = Kind.NORMAL;
     private boolean manualSample;
@@ -181,6 +183,7 @@ final class TitleStudioPanel {
                 if (creating()) layerIndex(panel.workspace.index());
                 boolean fromLayers = tab == LAYERS;
                 tab = page;
+                inspectMatch = false;
                 if (creating()) panel.workspace.sync(fromLayers);
                 if (followsRule()) selectMatch();
                 else if (simulating()) stop();
@@ -204,7 +207,10 @@ final class TitleStudioPanel {
 
     // 只绘制当前选择附近的图层，超出的小窗口仍可逐层检查来源、取值和动效。
     void details(Canvas c, int x, int y, int w, int h) {
-        panel.label(c, matchLabel(), x + 4, y + 4, w - 8, ACCENT);
+        if (tab == SIMULATE && !simulating()) {
+            panel.option(c, "match_details", matchLabel() + " · " + t("match_details"), x, y, w, 16,
+                    inspectMatch, () -> { inspectMatch = !inspectMatch; inspected = 0; });
+        } else panel.label(c, matchLabel(), x + 4, y + 4, w - 8, ACCENT);
         if (legacy() && !simulating()) {
             restore(c, x, y + 17, w, 17);
         } else if (tab == LAYERS) {
@@ -436,6 +442,10 @@ final class TitleStudioPanel {
     }
 
     private void simulate(Cell body) {
+        if (inspectMatch) {
+            matchDetails(body);
+            return;
+        }
         String sampleLabel = (panel.useLive() ? t("example") + " · " : "") + level(sampleLevel);
         body.row(0).left().number("sample_level", sampleLabel, sampleLevel, 0, Integer.MAX_VALUE, n -> refreshSample(n, kind));
         body.row(0).part(2, 3, 4).button("edit_sample", t("edit_sample"), manualSample, () -> {
@@ -455,6 +465,45 @@ final class TitleStudioPanel {
                     () -> sample(sampleLevel == 0 ? 4 : sampleLevel, option));
         }
         body.row(6).button("trigger", t("trigger") + " > " + styleName(assigned(match())), this::trigger);
+    }
+
+    // 显示实际命中条件和本机取值；浏览其他层不改变正在编辑的层或触发分配。
+    private void matchDetails(Cell body) {
+        int index = match();
+        Rule hit = index < 0 ? new Rule() : project().rules.get(index);
+        Style style = project().effectiveStyle(assigned(index));
+        body.row(0).label(matchLabel());
+        body.row(1).label(level(hit.level) + " · " + t("visit") + " " + t(VISITS[hit.visit.ordinal()])
+                + " → " + level(context().level()) + " · " + t(VISITS[visit.ordinal()]));
+        body.row(2).left().label(t("sub") + " " + t(FILTERS[hit.subtitle.ordinal()]) + " → "
+                + t(context().hasSubtitle() ? "yes" : "no"));
+        body.row(2).right().label(t("surface") + " " + t(FILTERS[hit.surface.ordinal()]) + " → "
+                + t(context().hasSurface() ? "yes" : "no"));
+        int count = style.layers.size();
+        if (count > 0) {
+            inspected = Math.min(inspected, count - 1);
+            Layer item = style.layers.get(inspected);
+            String binding = t(SOURCES[item.source.ordinal()]).replace("%s", Integer.toString(item.n));
+            body.row(3).choose("inspect_layer", (inspected + 1) + "/" + count + " · " + binding,
+                    delta -> inspected = wrap(inspected + delta, count));
+            String value = item.source == Source.IMAGE ? dimensions(item) : context().value(item);
+            String reason = "";
+            for (Layer node = item; node != null; node = TitleFormat.parent(style.layers, node)) {
+                if (node.hidden) reason = t("hide");
+                else if (!style.visible(node)) reason = t("solo");
+                else if (node.clips.isEmpty()) reason = t("no_clip");
+                else if (node.source == Source.IMAGE && node.art == null) reason = t("asset_missing");
+                else if (node.source != Source.IMAGE && context().parts(node).isEmpty())
+                    reason = node.source == Source.SUBTITLE ? t("no_sub") : node.source == Source.TEXT ? "—" : t("missing");
+                if (!reason.isEmpty()) {
+                    if (node != item) reason = t("relative") + " " + (style.layers.indexOf(node) + 1) + " · " + reason;
+                    break;
+                }
+            }
+            body.row(4).label(value == null || value.isEmpty() ? "—" : value.replace('\n', ' '));
+            body.row(5).label((reason.isEmpty() ? "" : reason + " · ") + t("motion") + " " + t(MOTIONS[item.motion.ordinal()]));
+        } else body.row(3).label(t("layer") + " 0");
+        body.row(6).button("match_back", t("project_back"), () -> inspectMatch = false);
     }
 
     // 自填内容只归模拟器持有，切换图层来源或保存组件时无法将它带入固定文字。

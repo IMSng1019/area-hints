@@ -50,6 +50,8 @@ public final class TitleMedia {
         this.gameOgg = gameOgg;
     }
 
+    Path assetIndex() { return config.resolve("title-collections.json"); }
+
     // 文件名禁止分隔符、备用数据流、设备名和控制字符，资源 ID 与本地文件使用不同的命名空间。
     public static boolean validId(String id) {
         if (!TitleFontStore.safeFilename(id)) return false;

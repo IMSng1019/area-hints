@@ -63,6 +63,10 @@ final class TitleArtPanel {
         if (editable() && target.art != null) start(target.art, true);
     }
 
+    void tool(String name) {
+        if (paint != null) paint.tool(name);
+    }
+
     private static TitleArtwork blank(int width, int height, String id) {
         TitleArtwork art = new TitleArtwork(width, height);
         TitleArtwork.Plane base = new TitleArtwork.Plane();
@@ -74,9 +78,14 @@ final class TitleArtPanel {
     void open(String id) {
         BufferedImage image = media.image(id);
         if (image == null) { error("asset_missing"); return; }
+        start(image(id, image), false);
+    }
+
+    // 从素材库拖入与进入绘画共用同一张独立原稿，保留文件引用和原图宽高比。
+    static TitleArtwork image(String id, BufferedImage image) {
         double scale = Math.min(1, 512.0 / Math.max(image.getWidth(), image.getHeight()));
-        start(blank(Math.max(1, (int) Math.round(image.getWidth() * scale)),
-                Math.max(1, (int) Math.round(image.getHeight() * scale)), id), false);
+        return blank(Math.max(1, (int) Math.round(image.getWidth() * scale)),
+                Math.max(1, (int) Math.round(image.getHeight() * scale)), id);
     }
 
     // 原创金箔由可循环的斜向亮带与固定种子的颗粒组成，作为普通可替换 PNG 保存。

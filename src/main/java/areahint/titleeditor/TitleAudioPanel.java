@@ -137,9 +137,12 @@ final class TitleAudioPanel {
         work.drag((x, y) -> dragging = true);
     }
 
+    boolean draggingAsset() { return dragging; }
+
     // 鼠标松开才入轨，途中离开素材栏再移回来不会误建片段。
     void release() {
-        if (dragging && axis != null && work.mouseX >= axis.x && work.mouseX <= axis.right
+        if (dragging && !work.studio.audio()) tracks.dropAudio(work.mouseX, work.mouseY);
+        else if (dragging && axis != null && work.mouseX >= axis.x && work.mouseX <= axis.right
                 && work.mouseY >= firstY && work.mouseY < bottom) {
             int index = scroll + (work.mouseY - firstY) / step;
             library.place(index >= items().size() ? null : items().get(index),
@@ -478,12 +481,12 @@ final class TitleAudioPanel {
         if (focus) c.box(l, y + h - 1, r, y + h, ACCENT);
         if (a == l) c.box(l, y + 2, Math.min(r, l + 2), y + h - 2, MUTED);
         if (b == r) c.box(Math.max(l, r - 2), y + 2, r, y + h - 2, MUTED);
-        if (!envelope) return;
-        Key active = focus ? keys.current() : null;
+        if (!envelope && work.studio.audio()) return;
+        Key active = envelope && focus ? keys.current() : null;
         for (Key key : time.animation.channel(Property.OPACITY)) {
             long ms = time.keyTime(s, key);
             if (ms < 0 || !axis.visible(ms)) continue;
-            int px = axis.pixel(ms), py = pointY(y, h, key.value);
+            int px = axis.pixel(ms), py = pointY(y, h, envelope ? key.value : clip.gain(s, Math.min(ms, end - 1)));
             c.box(px - 2, py - 2, px + 3, py + 3, key == active ? WHITE : 0xffffc574);
         }
     }

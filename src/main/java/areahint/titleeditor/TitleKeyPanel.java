@@ -36,7 +36,18 @@ final class TitleKeyPanel {
 
     // 音量包络只占一个 0–1 通道，源时间映射、插值和控制柄与视觉关键帧共用。
     private Clip clip() { return audio == null ? work.clip() : audio.clip() == null ? null : audio.clip().time; }
-    private Property property() { return audio == null ? work.property : Property.OPACITY; }
+    private static final Property[] IMAGE = {Property.X, Property.Y, Property.SCALE, Property.ROTATION,
+            Property.OPACITY, Property.REVEAL, Property.APERTURE};
+    private Property[] channels() {
+        return work.layer() != null && work.layer().source == TitleProject.Source.IMAGE ? IMAGE : Property.values();
+    }
+    int count() { return channels().length; }
+    private Property channel(int row) {
+        Property[] all = channels();
+        for (int i = 0; i < all.length; i++) if (all[i] == work.property) return all[(i + row) % all.length];
+        return all[row % all.length];
+    }
+    private Property property() { return audio == null ? channel(0) : Property.OPACITY; }
     private boolean editable() {
         return clip() != null && (audio == null ? !work.layer().locked : !audio.track().locked);
     }
@@ -200,7 +211,7 @@ final class TitleKeyPanel {
         String prefix = audio == null ? "" : "audio_";
         if (audio == null)
             work.button(c, "key_property", name(property), x, y, cell - 1, 15, true,
-                    () -> work.property = Property.values()[(property.ordinal() + 1) % Property.values().length]);
+                    () -> work.property = channel(1));
         else work.panel.label(c, work.t("volume") + " %", x + 2, y + 3, cell - 4, ACCENT);
         if (!editable()) return;
         work.button(c, prefix + "key_add", "+ " + work.t("keys"), x + cell, y, cell - 1, 15, false, this::insert);
@@ -254,7 +265,7 @@ final class TitleKeyPanel {
     void lane(Canvas c, int x, int y, int header, int h, TitleTrackAxis axis, int row) {
         Clip clip = work.clip();
         if (clip == null) return;
-        Property property = Property.values()[(work.property.ordinal() + row) % Property.values().length];
+        Property property = channel(row);
         String value = number(clip.animation.value(property, local(work.transport.position()), timing()));
         int width = header - 23;
         work.button(c, "channel_" + property, name(property) + " · " + value, x, y, width - 1, h,

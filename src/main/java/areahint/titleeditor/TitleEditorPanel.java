@@ -163,6 +163,11 @@ public final class TitleEditorPanel {
         else if (id != null) art.open(id);
     }
 
+    void paintTool(String tool) {
+        paint(null, true);
+        if (art != null) art.tool(tool);
+    }
+
     void leavePaint(boolean changed) {
         art = null;
         hits.clear();
@@ -205,7 +210,8 @@ public final class TitleEditorPanel {
             return;
         }
         if (quickOptions.visible()) quickOptions.close();
-        openAudio();
+        if (studio.creating() && !studio.audio()) workspace.showLibrary();
+        else openAudio();
         expanded = false;
         workspace.audio.library.importFiles(paths);
     }

@@ -34,11 +34,23 @@ final class TitleInspector {
     }
     private String t(String key) { return work.t(key); }
 
+    private boolean image() { return work.layer() != null && work.layer().source == TitleProject.Source.IMAGE; }
+    private boolean available(int id) { return !image() || id != UNITS && id != APPEARANCE; }
+    private String label(int id) {
+        if (image() && id == CONTENT) return t("image");
+        return t(PAGES[id]);
+    }
+
+    private void step(int delta) {
+        do { page = Math.floorMod(page + delta, PAGES.length); } while (!available(page));
+    }
+
     void rail(Canvas canvas, int left, int top, int w, int h) {
-        int step = Math.min(28, h / PAGES.length);
+        int step = Math.min(28, h / (PAGES.length - (image() ? 2 : 0))), row = 0;
         for (int i = 0; i < PAGES.length; i++) {
+            if (!available(i)) continue;
             final int next = i;
-            work.button(canvas, "show_" + PAGES[i], t(PAGES[i]), left, top + i * step, w, step - (step < 14 ? 1 : 2),
+            work.button(canvas, "show_" + PAGES[i], label(i), left, top + row++ * step, w, step - (step < 14 ? 1 : 2),
                     page == i, () -> work.showProperties(next));
         }
     }
@@ -49,14 +61,15 @@ final class TitleInspector {
         x = left + 2;
         width = w - 4;
         int title = Math.min(20, h / 7);
+        if (!available(page)) page = CONTENT;
         work.button(c, "prop_prev", "<", x, top, 16, title, false,
-                () -> page = Math.floorMod(page - 1, PAGES.length));
+                () -> step(-1));
         work.button(c, "prop_next", ">", x + width - 16, top, 16, title, false,
-                () -> page = (page + 1) % PAGES.length);
+                () -> step(1));
         Layer layer = work.layer();
-        String label = t(PAGES[page]) + (layer == null ? "" : " · " + (work.index() + 1));
+        String label = label(page) + (layer == null ? "" : " · " + (work.index() + 1));
         work.button(c, "prop_page", label, x + 17, top, width - 34, title, true,
-                () -> page = (page + 1) % PAGES.length);
+                () -> step(1));
         y = top + title + 2;
         int space = Math.min(182, h - title - 2);
         row = space / 7;
@@ -66,13 +79,30 @@ final class TitleInspector {
         else if (layer.locked) button(0, "unlock", t("lock") + " ×", true, () -> layer.locked = false);
         else switch (page) {
             case 0: transform(layer); break;
-            case CONTENT: work.studio.content(c, x, y, width, space, layer); break;
+            case CONTENT:
+                if (image()) imageTools(layer);
+                else work.studio.content(c, x, y, width, space, layer);
+                break;
             case 2: work.tracks.clipProperties(c, x, y, width, space); break;
             case 3: effects(); break;
             case 5: arrange(); break;
             default: text.draw(page, layer, c, x, y, width, row);
         }
         c = null;
+    }
+
+    private void imageTools(Layer layer) {
+        if (layer.art == null || !work.panel.canPaint()) return;
+        button(0, "image_paint", t("paint") + " · " + layer.art.width + "×" + layer.art.height,
+                false, () -> work.panel.paint(null, true));
+        String[] tools = {"crop", "mirror", "mask"};
+        for (int i = 0; i < tools.length; i++) {
+            String tool = tools[i];
+            button(i + 1, "image_" + tool, t("paint_" + tool), false, () -> work.panel.paintTool(tool));
+        }
+        button(4, "image_fit", t("fit_auto"), false, () -> work.showProperties(TYPOGRAPHY));
+        button(5, "image_anchor", t("relative"), false, () -> work.showProperties(RELATIVE));
+        button(6, "image_swap", t("swap_asset"), false, () -> work.panel.paint(null, false));
     }
 
     private void button(int i, String id, String label, boolean active, Runnable action) {

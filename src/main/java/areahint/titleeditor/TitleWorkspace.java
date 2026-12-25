@@ -34,6 +34,7 @@ final class TitleWorkspace {
     boolean multi;
     long now;
     private boolean latch, collapsed, hideTracks;
+    private boolean folded, library, libraryChosen, narrow;
     private double trackFraction = .34;
     private int inspectorWidth;
     private Layer primary;
@@ -187,6 +188,21 @@ final class TitleWorkspace {
         inspector.page = page;
         collapsed = false;
         if (compact) hideTracks = true;
+        if (narrow) library = false;
+    }
+
+    void showLibrary() {
+        library = libraryChosen = true;
+    }
+
+    private void toggleLibrary() {
+        libraryChosen = true;
+        library = !library;
+    }
+
+    void libraryDetails() {
+        hideTracks = true;
+        showLibrary();
     }
 
     void keyframe(Property channel) {
@@ -271,6 +287,7 @@ final class TitleWorkspace {
         if (gesture != null) gesture.accept(x, y);
     }
     void release() {
+        audio.library.release();
         audio.release();
         gesture = null;
         canvas.release();
@@ -316,18 +333,29 @@ final class TitleWorkspace {
             return;
         }
 
-        int top = 56;
-        int h = hideTracks ? 0 : Math.max(78, Math.min(height - top - (compact ? 40 : 116),
+        boolean tools = panel.hasProjects() || panel.sound() != null;
+        narrow = width < 680;
+        if (!libraryChosen) library = tools && !narrow && height >= 320;
+        int top = tools ? folded ? 38 : 74 : 56;
+        int h = hideTracks ? 0 : Math.max(compact ? 64 : 78, Math.min(height - top - (compact ? 40 : 116),
                 (int) Math.round(height * trackFraction)));
         int divider = height - h - 3;
-        boolean side = !collapsed && (!compact || hideTracks);
+        boolean side = !collapsed && (!compact || hideTracks) && !(library && narrow);
         int preferred = inspectorWidth > 0 ? inspectorWidth : Math.min(242, w * 28 / 100);
         int sidebar = side ? Math.min(w / 2, Math.max(132, preferred)) : 0;
         int bottom = divider - 4;
-        ribbon(c, width, hasLive, side);
-        timing(c, w, failed);
+        if (tools) projectBar(c, w, top - 18, failed);
+        if (!tools || !folded) {
+            ribbon(c, width, hasLive, side);
+            timing(c, w, failed);
+        }
         int rail = width >= 540 && bottom - top >= 124 ? Math.min(108, width / 8) : 0;
         if (rail > 0) inspector.rail(c, 3, top, rail - 3, bottom - top);
+        if (library) {
+            int shelf = Math.min(208, Math.min(w / 2, Math.max(138, w / 5)));
+            audio.library.draw(c, 3 + rail, top, shelf - 3, bottom - top);
+            rail += shelf;
+        }
         int monitor = w - sidebar - (side ? 3 : 0) - rail;
         canvas.draw(c, 3 + rail, top, monitor, bottom - top, width, height);
         if (side) {
@@ -344,6 +372,24 @@ final class TitleWorkspace {
                     trackFraction = Math.max(.2, Math.min(.7, (height - b - 3.0) / height))));
             tracks.draw(c, 3, divider, w, h);
         }
+    }
+
+    // 工程名、保存和素材抽屉始终留在创作页，收起功能区时给小窗画布让出两行。
+    private void projectBar(Canvas c, int w, int y, boolean failed) {
+        int part = Math.max(45, Math.min(86, w / 6)), fold = 25;
+        int at = 3 + w - fold - part * 2;
+        int name = Math.min(at - 5, Math.max(82, w / 4));
+        panel.label(c, panel.projectHeading(), 5, y + 4, name - 4, ACCENT);
+        String label = layer() == null ? "" : (index() + 1) + " · "
+                + t(TitleStudioPanel.SOURCES[layer().source.ordinal()]).replace("%s", String.valueOf(layer().n));
+        String message = library ? audio.library.status() : null;
+        if (failed || studio.invalid()) message = t(failed ? "failed" : "invalid");
+        panel.label(c, message == null ? label : message, 5 + name, y + 4, at - name - 7,
+                message == null ? MUTED : 0xffffb676);
+        if (panel.hasProjects()) button(c, "save_project", t("save"), at, y, part - 1, 16, false,
+                () -> panel.key(83, now, true, false));
+        button(c, "show_library", t("library"), at + part, y, part - 1, 16, library, this::toggleLibrary);
+        button(c, "fold_ribbon", folded ? "v" : "^", at + 2 * part, y, fold, 16, folded, () -> folded = !folded);
     }
 
     private void ribbon(Canvas c, int width, boolean hasLive, boolean side) {

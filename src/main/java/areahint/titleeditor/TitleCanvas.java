@@ -55,6 +55,18 @@ final class TitleCanvas {
     private float u(int pixel) { return viewX + (pixel - x) * screenW / (width * zoom); }
     private float v(int pixel) { return viewY + (pixel - y) * screenH / (height * zoom); }
 
+    boolean contains(int px, int py) {
+        return px >= x && px < x + width && py >= y && py < y + height;
+    }
+
+    // 图片中心落在松手点，先逆变换画布缩放和平移，再扣除自动适配后的半高。
+    void positionImage(Layer layer, int px, int py) {
+        float scale = Math.min(1, Math.min(Math.max(1, screenW - 2f * layer.format.padding) / layer.art.width,
+                Math.max(1, screenH * .7f - 2 * layer.format.padding) / layer.art.height));
+        layer.x = limit(u(px) - screenW / 2);
+        layer.y = limit(v(py) - screenH / 4 - layer.art.height * scale / 2);
+    }
+
     void zoom(float next) {
         Box focus = union();
         float cx = focus == null ? u(x + width / 2) : focus.edge(false, 1);

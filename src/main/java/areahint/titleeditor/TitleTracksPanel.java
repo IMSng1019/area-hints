@@ -29,6 +29,8 @@ final class TitleTracksPanel {
     private long start, span, dragSpan;
     private Layer focus;
     private Style current;
+    private int laneHeight = 15, dropY, dropBottom, dropStep;
+    private TitleTrackAxis dropAxis;
     boolean snap = true;
 
     TitleTracksPanel(TitleWorkspace work) {
@@ -88,6 +90,7 @@ final class TitleTracksPanel {
         toolbar(c, x, y, w, axis);
         TitleAudioPanel audio = work.audio;
         boolean sound = work.studio.audio();
+        dropAxis = null;
         if (sound) {
             audio.timeline(c, x, y, w, h, header, axis);
             if (audio.page == 2) return;
@@ -116,8 +119,8 @@ final class TitleTracksPanel {
     }
 
     private void lanes(Canvas c, int x, int y, int h, int header, TitleTrackAxis axis, Style style) {
-        int rows = Math.max(1, (h - 46) / 15);
-        int count = page == 0 ? style.layers.size() + style.audio.size() : Property.values().length;
+        int rows = Math.max(1, (h - 46) / laneHeight);
+        int count = page == 0 ? style.layers.size() + style.audio.size() : keys.count();
         if (page == 0 && work.layer() != focus) {
             focus = work.layer();
             int index = style.layers.size() - 1 - style.layers.indexOf(focus);
@@ -126,7 +129,13 @@ final class TitleTracksPanel {
         scroll = Math.max(0, Math.min(scroll, count - rows));
         ruler(c, x, y + 32, header, axis, count, rows);
         int top = y + 46;
-        int step = Math.min(23, (h - 46) / Math.max(1, Math.min(rows, count)));
+        int step = Math.min(Math.max(23, laneHeight), (h - 46) / Math.max(1, Math.min(rows, count)));
+        if (page == 0) {
+            dropAxis = axis;
+            dropY = top;
+            dropStep = step;
+            dropBottom = y + h;
+        }
         for (int i = 0; i < Math.min(count, rows); i++) {
             int ty = top + i * step;
             if (page == 0) {
@@ -135,6 +144,25 @@ final class TitleTracksPanel {
                 else work.audio.lane(c, x, ty, header, step - 1, axis, -index - 1);
             } else keys.lane(c, x, ty, header, step - 1, axis, i);
         }
+        if (page == 0 && work.audio.draggingAsset() && acceptsAudio(work.mouseX, work.mouseY)) {
+            long ms = axis.snap(axis.time(work.mouseX), null, true);
+            int px = Math.max(axis.x, Math.min(axis.right, axis.pixel(ms)));
+            c.box(px, top, px + 2, y + h, ACCENT);
+            work.hint(format(ms) + " " + unit());
+        }
+    }
+
+    private boolean acceptsAudio(int x, int y) {
+        return dropAxis != null && x >= dropAxis.x && x <= dropAxis.right && y >= dropY && y < dropBottom;
+    }
+
+    // 视觉行只提供对齐时间，投放时另建音轨；音频行则直接接纳新片段。
+    void dropAudio(int x, int y) {
+        if (!acceptsAudio(x, y)) return;
+        int index = scroll + (y - dropY) / dropStep - work.style().layers.size();
+        List<TitleAudio.Track> tracks = work.style().audio;
+        work.audio.library.place(index < 0 || index >= tracks.size() ? null : tracks.get(index),
+                dropAxis.snap(dropAxis.time(x), null, true));
     }
 
     private void toolbar(Canvas c, int x, int y, int w, TitleTrackAxis axis) {
@@ -285,6 +313,9 @@ final class TitleTracksPanel {
 
     private void clipTools(Canvas c, int x, int y, int w) {
         int size = w / 7;
+        int button = Math.min(85, size);
+        work.button(c, "track_height", work.t("track_height") + " " + laneHeight, x + w - button, y, button, 15,
+                laneHeight > 15, () -> laneHeight = laneHeight == 15 ? 24 : laneHeight == 24 ? 40 : 15);
         work.button(c, "tool", work.t(TOOLS[tool]), x, y, size + size / 3 - 1, 15,
                 tool != 0, () -> tool = (tool + 1) % TOOLS.length);
         Layer layer = work.layer();
@@ -325,7 +356,7 @@ final class TitleTracksPanel {
         });
         String label = format(clip.start(work.style())) + " → " + format(clip.end(work.style()))
                 + " · " + format(clip.length(work.style()));
-        work.panel.label(c, label, at + 4 * size + 2, y + 3, x + w - at - 4 * size - 3, ACCENT);
+        work.panel.label(c, label, at + 4 * size + 2, y + 3, x + w - at - 4 * size - button - 3, ACCENT);
     }
 
     private void lane(Canvas c, int x, int y, int header, int h, TitleTrackAxis axis, int index) {

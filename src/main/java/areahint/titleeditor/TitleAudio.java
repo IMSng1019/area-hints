@@ -72,7 +72,7 @@ public final class TitleAudio {
         public float gain(Style style, long ms) {
             if (muted || ms < time.start(style) || ms >= time.end(style)) return 0;
             long source = time.source(style, ms);
-            float value = volume * time.animation.value(TitleAnimation.Property.OPACITY, source);
+            float value = volume * time.animation.value(TitleAnimation.Property.OPACITY, source, time.timing);
             if (fadeInMs > 0) {
                 long from = fadeFrom >= 0 ? fadeFrom : time.source(style, time.start(style));
                 value *= Math.max(0, Math.min(1, (float) (source - from) / fadeInMs));

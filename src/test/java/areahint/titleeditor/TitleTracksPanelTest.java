@@ -203,6 +203,38 @@ class TitleTracksPanelTest implements TitleEditorPanel.Canvas {
         }
     }
 
+    @Test void boundPointFollowsExitAndItsEditedOffsetAcrossUndoAndReopen() {
+        click("create");
+        click("keys");
+        click("+ keys");
+        type("10 ticks", "70");
+        click("fixed_time");
+        click("start");
+        click("enter_end");
+        type("70 ticks", "71");
+        type("hold 60", "100");
+        draw();
+        find("exit_start");
+        find("111 ticks");
+        click("undo");
+        draw();
+        find("71 ticks");
+        click("redo");
+        draw();
+        find("111 ticks");
+        ConfigData saved = new ConfigData();
+        panel.mergeInto(saved);
+        assertEquals(8, saved.getTitleProject().toJson().get("version").getAsInt());
+        assertTrue(saved.getTitleProject().sameAs(panel.draft().project()));
+        click("exit_start");
+        click("end");
+        click("ratio");
+        type("hold 100", "120");
+        draw();
+        find("fixed_time");
+        find("111 ticks");
+    }
+
     @Test void inspectorBindsAnIndependentSixTickClipToTheExitAndSurvivesReopening() {
         click("create");
         click("clip");

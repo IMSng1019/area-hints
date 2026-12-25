@@ -305,7 +305,7 @@ public final class TitleSound {
                 if (ms - clip.time.start(style) <= 100 && clip.time.headMs == 0) {
                     float pitch = (float) Math.max(.5, Math.min(2, clip.pitch * clip.speed(style) * speed));
                     // 原生事件没有连续增益控制，取片头关键帧，避免淡入首帧的零值使整段静音。
-                    float level = gain * clip.volume * clip.time.animation.value(TitleAnimation.Property.OPACITY, 0);
+                    float level = gain * clip.volume * clip.time.animation.value(TitleAnimation.Property.OPACITY, 0, clip.time.timing);
                     sound.stop = events.play(clip.id, level, pitch);
                 }
             }

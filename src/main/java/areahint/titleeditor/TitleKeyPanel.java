@@ -5,9 +5,11 @@ import areahint.titleeditor.TitleAnimation.Key;
 import areahint.titleeditor.TitleAnimation.Property;
 import areahint.titleeditor.TitleEditorPanel.Canvas;
 import areahint.titleeditor.TitleProject.Style;
+import areahint.titleeditor.TitleTimeline.Anchor;
 import areahint.titleeditor.TitleTimeline.Clip;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 
 import static areahint.titleeditor.TitleEditorPanel.*;
@@ -39,6 +41,15 @@ final class TitleKeyPanel {
         return clip() != null && (audio == null ? !work.layer().locked : !audio.track().locked);
     }
     private List<Key> list() { return clip().animation.keys(property()); }
+    private TitleTiming timing() { return clip().playTiming(work.style()); }
+
+    // 原始时间顺序用于保存，面板的跳转、曲线相邻点则取实际播放顺序。
+    private List<Key> ordered() {
+        TitleTiming timing = timing();
+        List<Key> points = new ArrayList<>(list());
+        points.sort((a, b) -> Long.compare(a.source(timing), b.source(timing)));
+        return points;
+    }
 
     private String name(Property p) {
         String id = PROPERTIES[p.ordinal()];
@@ -56,7 +67,7 @@ final class TitleKeyPanel {
         return value;
     }
 
-    private long time(Key key) { return clip().absolute(work.style(), key.ms); }
+    private long time(Key key) { return clip().absolute(work.style(), key.source(timing())); }
 
     private long local(long absolute) {
         Clip clip = clip();
@@ -65,7 +76,8 @@ final class TitleKeyPanel {
     }
 
     private Key at(long ms) {
-        for (Key key : list()) if (key.ms == ms) return key;
+        TitleTiming timing = timing();
+        for (Key key : list()) if (key.source(timing) == ms) return key;
         return null;
     }
 
@@ -82,14 +94,15 @@ final class TitleKeyPanel {
         if (key == null) {
             if (list().size() >= TitleAnimation.MAX_KEYS) return;
             TitleAnimation animation = clip().animation;
-            key = new Key(ms, animation.value(property(), ms));
+            key = new Key(ms, animation.value(property(), ms, timing()));
             animation.put(property(), key);
         }
         select(key);
     }
 
     private boolean available(Key key) {
-        return audio == null || key.ms >= local(clip().start(work.style())) && key.ms <= local(clip().end(work.style()));
+        long source = key.source(timing());
+        return audio == null || source >= local(clip().start(work.style())) && source <= local(clip().end(work.style()));
     }
 
     Key current() {
@@ -107,18 +120,21 @@ final class TitleKeyPanel {
     void skip(int delta) {
         Key key = current();
         if (key == null) return;
-        int index = list().indexOf(key);
+        List<Key> points = ordered();
+        int index = points.indexOf(key);
         do {
-            index = Math.floorMod(index + delta, list().size());
-        } while (!available(list().get(index)));
-        select(list().get(index));
+            index = Math.floorMod(index + delta, points.size());
+        } while (!available(points.get(index)));
+        select(points.get(index));
     }
 
     // 用户通常在补完末帧后打开曲线，此时默认编辑末帧之前的有效区间。
     void openCurve() {
         Key key = current();
-        if (key != null && list().size() > 1 && key == list().get(list().size() - 1)) {
-            Key previous = list().get(list().size() - 2);
+        if (key == null) return;
+        List<Key> points = ordered();
+        if (points.size() > 1 && key == points.get(points.size() - 1)) {
+            Key previous = points.get(points.size() - 2);
             if (available(previous)) selected = previous;
         }
     }
@@ -143,7 +159,7 @@ final class TitleKeyPanel {
         }
         if (at(ms) != null) return;
         Key copy = original.copy();
-        copy.ms = ms;
+        copy.move(timing(), ms);
         clip().animation.put(property(), copy);
         select(copy);
     }
@@ -153,18 +169,35 @@ final class TitleKeyPanel {
     }
 
     boolean moveSource(Key key, long ms) {
-        if (ms != key.ms) {
+        if (ms != key.source(timing())) {
             if (at(ms) != null) return false;
             list().remove(key);
-            key.ms = ms;
+            key.move(timing(), ms);
             clip().animation.put(property(), key);
         }
         select(key);
         return true;
     }
 
+    private void bind(Key key) {
+        // 切换基准保持当前落点，改工程时刻或拖动即可设置偏移。跳过会覆盖重合点的选项。
+        Key next = key.copy();
+        Anchor[] anchors = Anchor.values();
+        for (int i = 1; i < anchors.length; i++) {
+            next.bind(timing(), anchors[(key.anchor.ordinal() + i) % anchors.length]);
+            boolean occupied = false;
+            for (Key other : list()) if (other != key && other.sameTime(next)) occupied = true;
+            if (occupied) continue;
+            list().remove(key);
+            key.restoreTime(next);
+            clip().animation.put(property(), key);
+            select(key);
+            return;
+        }
+    }
+
     void tools(Canvas c, int x, int y, int w) {
-        int cell = w / 7;
+        int cell = w / 8;
         Property property = property();
         String prefix = audio == null ? "" : "audio_";
         if (audio == null)
@@ -180,13 +213,22 @@ final class TitleKeyPanel {
         work.button(c, prefix + "key_curve", work.t(CURVES[key.curve.ordinal()]), x + cell * 4, y, cell - 1, 15, false,
                 () -> key.curve = Curve.values()[(key.curve.ordinal() + 1) % Curve.values().length]);
         String position = tracks.format(time(key));
-        long old = key.ms;
-        work.field(c, prefix + "key_time", position + " " + tracks.unit(), position, x + cell * 5, y, cell - 1, 15, raw -> {
+        String binding = work.t(TitleTracksPanel.BINDINGS[key.anchor.ordinal()]);
+        work.button(c, prefix + "key_anchor", binding, x + cell * 5, y, cell - 1, 15,
+                key.anchor != Anchor.FIXED, () -> bind(key));
+        if (work.mouseX >= x + cell * 5 && work.mouseX < x + cell * 6 && work.mouseY >= y && work.mouseY < y + 15) {
+            String offset = key.offsetMs == 0 ? "" : (key.offsetMs > 0 ? " +" : " ") + key.offsetMs + " ms";
+            if (key.anchor == Anchor.RATIO) binding += " " + number(Math.round(key.ratio * 10000) / 100f) + "%";
+            work.hint(work.t("binding") + " · " + binding + offset + " → " + position + " " + tracks.unit());
+        }
+        Key old = key.copy();
+        int oldIndex = list().indexOf(key);
+        work.field(c, prefix + "key_time", position + " " + tracks.unit(), position, x + cell * 6, y, cell - 1, 15, raw -> {
             // 在压缩的时间轴上，不同源毫秒可能显示为同一刻，取消输入必须复原源时刻。
             if (position.equals(raw)) {
                 list().remove(key);
-                key.ms = old;
-                clip().animation.put(property, key);
+                key.restoreTime(old);
+                list().add(oldIndex, key);
                 select(key);
                 return;
             }
@@ -198,11 +240,11 @@ final class TitleKeyPanel {
         String value = number(key.value * multiplier);
         float original = key.value;
         work.field(c, prefix + "key_value", "= " + value + (audio == null ? "" : "%"), value,
-                x + cell * 6, y, w - cell * 6, 15, raw -> {
+                x + cell * 7, y, w - cell * 7, 15, raw -> {
             key.value = raw.equals(value) ? original : parse(raw, property.min, property.max * multiplier) / multiplier;
             select(key);
         });
-        if (work.mouseX >= x + cell * 6 && work.mouseX < x + w && work.mouseY >= y && work.mouseY < y + 15) {
+        if (work.mouseX >= x + cell * 7 && work.mouseX < x + w && work.mouseY >= y && work.mouseY < y + 15) {
             String operator = property == Property.SCALE || property == Property.OPACITY ? " × " : " + ";
             if (property == Property.REVEAL || property == Property.WAVE || property == Property.BLUR
                     || property == Property.PARTICLES || property == Property.APERTURE) operator = " = ";
@@ -215,7 +257,7 @@ final class TitleKeyPanel {
         Clip clip = work.clip();
         if (clip == null) return;
         Property property = Property.values()[(work.property.ordinal() + row) % Property.values().length];
-        String value = number(clip.animation.value(property, local(work.transport.position())));
+        String value = number(clip.animation.value(property, local(work.transport.position()), timing()));
         int width = header - 23;
         work.button(c, "channel_" + property, name(property) + " · " + value, x, y, width - 1, h,
                 row == 0, () -> work.property = property);
@@ -274,10 +316,11 @@ final class TitleKeyPanel {
         }
         int controls = Math.min(206, w / 2);
         int step = Math.min(22, h / 3);
-        int index = list().indexOf(key);
+        List<Key> points = ordered();
+        int index = points.indexOf(key);
         work.button(c, "curve_prev", "<", x, y, 18, step - 1, false, () -> skip(-1));
-        String caption = (index + 1) + "/" + list().size() + " · " + number(key.value);
-        if (index + 1 < list().size()) caption += " → " + number(list().get(index + 1).value);
+        String caption = (index + 1) + "/" + points.size() + " · " + number(key.value);
+        if (index + 1 < points.size()) caption += " → " + number(points.get(index + 1).value);
         work.panel.label(c, caption, x + 21, y + (step - 8) / 2, controls - 42, WHITE);
         work.button(c, "curve_next", ">", x + controls - 18, y, 18, step - 1, false, () -> skip(1));
         graph(work, c, x, y, w, h, key, editable(), "");

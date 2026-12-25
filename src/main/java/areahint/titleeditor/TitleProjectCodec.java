@@ -41,6 +41,26 @@ final class TitleProjectCodec {
         return false;
     }
 
+    // 第八版仅用于绑定关键帧，未插入的组件、动效和音量包络同样参与版本判断。
+    private static boolean needsVersion8(TitleProject p) {
+        for (TitleAnimation animation : p.animations) if (animation.bound()) return true;
+        for (Style style : p.styles) {
+            if (hasBoundKeys(style.layers)) return true;
+            for (TitleAudio.Track track : style.audio) {
+                for (TitleAudio.Clip clip : track.clips) if (clip.time.animation.bound()) return true;
+            }
+        }
+        for (List<Layer> component : p.components) if (hasBoundKeys(component)) return true;
+        return false;
+    }
+
+    private static boolean hasBoundKeys(List<Layer> layers) {
+        for (Layer layer : layers) {
+            for (Clip clip : layer.clips) if (clip.animation.bound()) return true;
+        }
+        return false;
+    }
+
     static JsonObject write(TitleProject p) {
         JsonObject out = new JsonObject();
         // 只改三段时长时继续写入 S1 格式。
@@ -55,11 +75,12 @@ final class TitleProjectCodec {
         p.eachLayer(layer -> {
             if (layer.art != null && !art.contains(layer.art)) art.add(layer.art);
         });
-        boolean expanded = needsVersion7(p);
+        boolean bound = needsVersion8(p);
+        boolean expanded = bound || needsVersion7(p);
         boolean audio = expanded || !art.isEmpty() || p.hasCustomSound();
         boolean typography = audio || p.usesTypography();
         boolean timeline = typography || p.usesTimeline();
-        out.addProperty("version", expanded ? 7 : !art.isEmpty() ? 6 : audio ? 5 : typography ? 4 : timeline ? 3 : 2);
+        out.addProperty("version", bound ? 8 : expanded ? 7 : !art.isEmpty() ? 6 : audio ? 5 : typography ? 4 : timeline ? 3 : 2);
         if (expanded || !art.isEmpty()) {
             JsonArray originals = new JsonArray();
             for (TitleArtwork artwork : art) originals.add(artwork.json());
@@ -197,6 +218,11 @@ final class TitleProjectCodec {
             for (Key key : animation.channel(property)) {
                 JsonObject item = new JsonObject();
                 item.addProperty("ms", key.ms);
+                if (key.anchor != Anchor.FIXED) {
+                    item.addProperty("anchor", key.anchor.name());
+                    item.addProperty("offsetMs", key.offsetMs);
+                    item.addProperty("ratio", key.ratio);
+                }
                 item.addProperty("value", key.value);
                 writeCurve(item, key);
                 keys.add(item);
@@ -219,7 +245,7 @@ final class TitleProjectCodec {
         if (raw == null || !raw.isJsonObject()) return null;
         JsonObject data = raw.getAsJsonObject();
         try {
-            int version = integer(data, "version", 1, 7);
+            int version = integer(data, "version", 1, 8);
             if (version == 1) return new TitleProject(readTiming(data));
             List<TitleArtwork> art = new ArrayList<>();
             if (version >= 6) {
@@ -282,7 +308,8 @@ final class TitleProjectCodec {
                 p.eachLayer(layer -> art.remove(layer.art));
                 if (!art.isEmpty()) return null;
             }
-            return (version == 7) == needsVersion7(p) ? p : null;
+            if (needsVersion8(p)) return version == 8 ? p : null;
+            return version < 8 && (version == 7) == needsVersion7(p) ? p : null;
         } catch (IllegalArgumentException | IllegalStateException invalid) {
             // ConfigData 仍持有未识别原文，禁止用半份工程覆盖。
             return null;
@@ -387,15 +414,24 @@ final class TitleProjectCodec {
         if (data.has("units")) animation.units = readUnits(data.get("units").getAsJsonObject());
         for (Property property : Property.values()) {
             if (!data.has(property.name())) continue;
-            long last = -1;
+            List<Key> keys = animation.keys(property);
             for (JsonElement item : array(data, property.name(), TitleAnimation.MAX_KEYS)) {
                 JsonObject row = item.getAsJsonObject();
                 long ms = integer(row, "ms", 0, MAX_MS);
-                if (ms <= last) throw new IllegalArgumentException("ms");
-                last = ms;
                 Key key = new Key(ms, decimal(row, "value", property.min, property.max));
+                if (row.has("anchor") || row.has("offsetMs") || row.has("ratio")) {
+                    key.anchor = Anchor.valueOf(string(row, "anchor"));
+                    key.offsetMs = integer(row, "offsetMs", -MAX_MS, MAX_MS);
+                    key.ratio = number(row, "ratio").getAsDouble();
+                    if (key.anchor == Anchor.FIXED || !(key.ratio >= 0 && key.ratio <= 1)
+                            || key.anchor != Anchor.RATIO && key.ratio != 0) throw new IllegalArgumentException("anchor");
+                }
+                // 同一原始毫秒允许不同绑定。拒绝乱序或完全相同的时间定义。
+                for (int i = keys.size() - 1; i >= 0 && keys.get(i).ms >= ms; i--) {
+                    if (keys.get(i).ms > ms || keys.get(i).sameTime(key)) throw new IllegalArgumentException("ms");
+                }
                 readCurve(row, key);
-                animation.keys(property).add(key);
+                keys.add(key);
             }
         }
         for (JsonElement item : array(data, "effects", TitleAnimation.MAX_EFFECTS)) {

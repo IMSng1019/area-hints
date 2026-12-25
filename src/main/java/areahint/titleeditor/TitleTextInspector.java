@@ -254,7 +254,7 @@ final class TitleTextInspector {
         for (int i = 0; i < effects.length; i++) {
             Property channel = effects[i];
             String id = channel.name().toLowerCase(Locale.ROOT);
-            String value = Integer.toString(Math.round(clip.animation.value(channel, ms)));
+            String value = Integer.toString(Math.round(clip.animation.value(channel, ms, clip.playTiming(style))));
             boolean keyed = work.tracks.keyed(channel);
             String label = (keyed ? "◆ " : "◇ ") + t(id) + "  " + value
                     + (channel == Property.REVEAL || channel == Property.APERTURE ? " %" : "");

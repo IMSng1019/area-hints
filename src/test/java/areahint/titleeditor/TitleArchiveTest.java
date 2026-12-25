@@ -420,7 +420,7 @@ class TitleArchiveTest {
             var index = TitleArchive.parse(map.get("manifest.json"));
             var project = TitleArchive.parse(map.get("project.json"));
             switch (field) {
-                case "version" -> project.getAsJsonObject("project").addProperty("version", 8);
+                case "version" -> project.getAsJsonObject("project").addProperty("version", 999);
                 case "font" -> project.addProperty("font", "../public.ttf");
                 case "image" -> project.getAsJsonArray("images").add(new JsonPrimitive("CON.png"));
                 case "event" -> project.addProperty("soundEvent", "minecraft:../event");

@@ -2,6 +2,7 @@ package areahint.titleeditor;
 
 import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleProject.Motion;
+import areahint.titleeditor.TitleTimeline.Anchor;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -34,7 +35,11 @@ public final class TitleAnimation {
     public enum Kind { SLIDE, ZOOM, SPIN, BOUNCE, SHAKE, PULSE }
 
     public static final class Key {
+        // ms 是落点时的源时刻。播放时只解析绑定，绝不在调整停留时改写或合并原始点。
         public long ms;
+        public Anchor anchor = Anchor.FIXED;
+        public long offsetMs;
+        public double ratio;
         public float value;
         public Curve curve = Curve.LINEAR;
         public float x1 = .25f, y1 = .1f, x2 = .25f, y2 = 1;
@@ -44,8 +49,45 @@ public final class TitleAnimation {
             this.value = value;
         }
 
+        private long base(TitleTiming timing) {
+            switch (anchor) {
+                case ENTER: return timing.enterMs();
+                case EXIT: return timing.exitStartMs();
+                case END: return timing.totalMs();
+                case RATIO: return Math.round(ratio * timing.totalMs());
+                default: return 0;
+            }
+        }
+
+        // 在片段的源时钟内定位；随后由 Clip.absolute 统一应用裁切、分割和变速。
+        public long source(TitleTiming timing) {
+            if (anchor == Anchor.FIXED || timing == null) return ms;
+            return Math.max(0, Math.min(TitleTimeline.MAX_MS, base(timing) + offsetMs));
+        }
+
+        public void bind(TitleTiming timing, Anchor next) {
+            long position = source(timing);
+            anchor = next;
+            move(timing, position);
+        }
+
+        void move(TitleTiming timing, long position) {
+            ms = position;
+            ratio = anchor == Anchor.RATIO && timing.totalMs() > 0
+                    ? (double) Math.min(position, timing.totalMs()) / timing.totalMs() : 0;
+            offsetMs = anchor == Anchor.FIXED ? 0 : position - base(timing);
+        }
+
+        void restoreTime(Key other) {
+            ms = other.ms;
+            anchor = other.anchor;
+            offsetMs = other.offsetMs;
+            ratio = other.ratio;
+        }
+
         public Key copy() {
             Key key = new Key(ms, value);
+            key.restoreTime(this);
             key.curve = curve;
             key.x1 = x1;
             key.y1 = y1;
@@ -54,8 +96,12 @@ public final class TitleAnimation {
             return key;
         }
 
+        boolean sameTime(Key other) {
+            return ms == other.ms && anchor == other.anchor && offsetMs == other.offsetMs && ratio == other.ratio;
+        }
+
         boolean sameAs(Key other) {
-            return ms == other.ms && value == other.value && curve == other.curve
+            return sameTime(other) && value == other.value && curve == other.curve
                     && x1 == other.x1 && x2 == other.x2 && y1 == other.y1 && y2 == other.y2;
         }
 
@@ -122,16 +168,16 @@ public final class TitleAnimation {
             this.units = animation.units;
             this.timing = timing;
             this.ms = ms;
-            spacing = animation.value(Property.SPACING, ms);
-            outline = animation.value(Property.OUTLINE, ms);
-            glow = animation.value(Property.GLOW, ms);
-            background = animation.value(Property.BACKGROUND, ms);
+            spacing = animation.value(Property.SPACING, ms, timing);
+            outline = animation.value(Property.OUTLINE, ms, timing);
+            glow = animation.value(Property.GLOW, ms, timing);
+            background = animation.value(Property.BACKGROUND, ms, timing);
             // 从左揭示与居中展开取交集，保留以往只设置单侧揭示的效果。
-            inset = (100 - animation.value(Property.APERTURE, ms)) / 200;
-            reveal = animation.value(Property.REVEAL, ms) / 100;
-            wave = animation.value(Property.WAVE, ms);
-            blur = animation.value(Property.BLUR, ms);
-            particles = animation.value(Property.PARTICLES, ms);
+            inset = (100 - animation.value(Property.APERTURE, ms, timing)) / 200;
+            reveal = animation.value(Property.REVEAL, ms, timing) / 100;
+            wave = animation.value(Property.WAVE, ms, timing);
+            blur = animation.value(Property.BLUR, ms, timing);
+            particles = animation.value(Property.PARTICLES, ms, timing);
         }
 
         float right() { return Math.min(1 - inset, reveal); }
@@ -150,6 +196,13 @@ public final class TitleAnimation {
 
     List<Key> channel(Property property) {
         return channels.getOrDefault(property, Collections.emptyList());
+    }
+
+    boolean bound() {
+        for (List<Key> keys : channels.values()) {
+            for (Key key : keys) if (key.anchor != Anchor.FIXED) return true;
+        }
+        return false;
     }
 
     boolean empty() {
@@ -207,29 +260,54 @@ public final class TitleAnimation {
         }
         List<Key> list = keys(property);
         int index = lowerBound(list, key.ms);
-        if (index < list.size() && list.get(index).ms == key.ms) list.set(index, key);
-        else if (list.size() < MAX_KEYS) list.add(index, key);
+        // 不同绑定可能使用同一原始毫秒，追加新点不能覆盖日后还会分离的旧点。
+        while (index < list.size() && list.get(index).ms == key.ms) {
+            if (list.get(index).sameTime(key)) {
+                list.set(index, key);
+                return;
+            }
+            index++;
+        }
+        if (list.size() < MAX_KEYS) list.add(index, key);
     }
 
     public float value(Property property, long ms) {
+        return value(property, ms, null);
+    }
+
+    public float value(Property property, long ms, TitleTiming timing) {
         List<Key> list = channels.get(property);
         if (list == null || list.isEmpty()) return property.initial;
-        int index = lowerBound(list, ms);
-        if (index == list.size()) return list.get(index - 1).value;
-        Key right = list.get(index);
-        if (index == 0 || right.ms == ms) return right.value;
-        Key left = list.get(index - 1);
-        double fraction = (double) (ms - left.ms) / (right.ms - left.ms);
+        // 改时长可能使绑定点与固定点交叉。一次扫描寻找实际区间，不排序、不分配逐帧副本。
+        Key left = null, right = null;
+        long start = -1, end = Long.MAX_VALUE;
+        for (int i = 0; i < list.size(); i++) {
+            Key key = list.get(i);
+            long at = key.source(timing);
+            if (at <= ms) {
+                // 重合时到达前插值至第一个点，从这一毫秒开始取最后一个点继续播放。
+                if (at >= start) {
+                    left = key;
+                    start = at;
+                }
+            } else if (at < end) {
+                right = key;
+                end = at;
+            }
+        }
+        if (left == null) return right.value;
+        if (right == null || ms == start) return left.value;
+        double fraction = (double) (ms - start) / (end - start);
         return property.limit((float) (left.value + (right.value - left.value) * left.progress(fraction)));
     }
 
     // 使用源时间直接求值，不对上一帧累加变换。裁剪、循环和反复定位得到同一结果。
     Pose pose(Layer layer, TitleTiming timing, long ms, float opacity) {
         TitleTiming.Frame phase = timing.at(ms);
-        float x = value(Property.X, ms), y = value(Property.Y, ms);
-        float scale = value(Property.SCALE, ms);
-        float rotation = layer.rotation + value(Property.ROTATION, ms);
-        float alpha = opacity * layer.opacity * value(Property.OPACITY, ms);
+        float x = value(Property.X, ms, timing), y = value(Property.Y, ms, timing);
+        float scale = value(Property.SCALE, ms, timing);
+        float rotation = layer.rotation + value(Property.ROTATION, ms, timing);
+        float alpha = opacity * layer.opacity * value(Property.OPACITY, ms, timing);
         if (layer.motion != Motion.STATIC) alpha *= phase.alpha;
         // 从属层已随参照层移动，默认退场位移只由最上游施加一次。
         boolean attached = layer.format.anchor == TitleFormat.Anchor.LAYER || layer.format.anchor == TitleFormat.Anchor.GROUP;

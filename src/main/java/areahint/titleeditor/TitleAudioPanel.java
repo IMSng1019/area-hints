@@ -467,7 +467,7 @@ final class TitleAudioPanel {
                 int peak = Math.round(sound.peak(clip.id, source, Math.max(source + 1, to)) * (h / 2 - 2));
                 c.box(px, mid - peak, px + 1, mid + peak + 1, dim ? 0xff666e7a : focus ? 0xff45acac : 0xff5280ab);
             }
-            float value = envelope ? time.animation.value(Property.OPACITY, source) : clip.gain(s, ms);
+            float value = envelope ? time.animation.value(Property.OPACITY, source, time.timing) : clip.gain(s, ms);
             int py = pointY(y, h, value);
             if (previous == -1) previous = py;
             c.box(px, Math.min(previous, py), px + 1, Math.max(previous, py) + 1, dim ? MUTED : 0xffffc574);
@@ -481,7 +481,7 @@ final class TitleAudioPanel {
         if (!envelope) return;
         Key active = focus ? keys.current() : null;
         for (Key key : time.animation.channel(Property.OPACITY)) {
-            long ms = time.absolute(s, key.ms);
+            long ms = time.absolute(s, key.source(time.timing));
             if (ms < start || ms > end || !axis.visible(ms)) continue;
             int px = axis.pixel(ms), py = pointY(y, h, key.value);
             c.box(px - 2, py - 2, px + 3, py + 3, key == active ? WHITE : 0xffffc574);
@@ -544,7 +544,7 @@ final class TitleAudioPanel {
         Key nearest = null;
         int distance = 6;
         for (Key key : time.animation.channel(Property.OPACITY)) {
-            long ms = time.absolute(style(), key.ms);
+            long ms = time.absolute(style(), key.source(time.timing));
             if (ms < time.start(style()) || ms > time.end(style())) continue;
             int delta = Math.abs(axis.pixel(ms) - work.mouseX);
             if (delta < distance) {
@@ -563,7 +563,7 @@ final class TitleAudioPanel {
         Key key = nearest;
         // 从按下时的精确值计算位移，纯竖拖不吸附时间，纯横拖不按像素重新量化音量。
         int x0 = work.mouseX, y0 = work.mouseY;
-        long source = key.ms, absolute = time.absolute(style(), source);
+        long source = key.source(time.timing), absolute = time.absolute(style(), source);
         float original = key.value;
         work.drag((mx, my) -> {
             boolean moved = mx == x0 ? keys.moveSource(key, source)

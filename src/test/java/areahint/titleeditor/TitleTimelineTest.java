@@ -37,6 +37,117 @@ class TitleTimelineTest {
         return values;
     }
 
+    private Key point(Property channel, long ms, float value, Anchor anchor) {
+        Key key = new Key(ms, value);
+        key.bind(style.timing, anchor);
+        title.animation.put(channel, key);
+        return key;
+    }
+
+    @Test void phaseKeysFollowHoldAndKeepBothSidesOfACollapsedInterval() {
+        point(APERTURE, 0, 0, Anchor.START);
+        point(APERTURE, 500, 100, Anchor.ENTER);
+        point(APERTURE, 3500, 80, Anchor.EXIT);
+        point(APERTURE, 3800, 0, Anchor.END);
+        Key offset = point(X, 3450, 0, Anchor.EXIT);
+        point(X, 3800, 70, Anchor.END);
+        Key middle = point(Y, 1900, 10, Anchor.RATIO);
+        TitleAnimation animation = title.animation;
+        for (long hold : new long[]{5000, 50, 0, 3000}) {
+            style.timing = new TitleTiming(500, hold, 300);
+            long exit = 500 + hold;
+            assertEquals(exit - 50, offset.source(style.timing));
+            assertEquals((exit + 300) / 2, middle.source(style.timing));
+            assertEquals(50, animation.value(APERTURE, 250, style.timing));
+            assertEquals(hold == 0 ? 80 : 100, animation.value(APERTURE, 500, style.timing));
+            assertEquals(80, animation.value(APERTURE, exit, style.timing));
+            assertEquals(40, animation.value(APERTURE, exit + 150, style.timing));
+            assertEquals(0, animation.value(APERTURE, exit + 300, style.timing));
+            Pose pose = TitleSequence.preview(style, context, exit + 150).get(0).rows.get(0).poses.get(0);
+            assertEquals(.3f, pose.inset, 1e-6f);
+            assertEquals(40, pose.x, 1e-5f);
+            assertEquals(4, animation.keys(APERTURE).size());
+            assertTrue(project.sameAs(TitleProject.read(project.toJson())));
+        }
+    }
+
+    @Test void legacyPointsStayFixedWhenBoundKeysCrossThemAndShareTheirOriginalTime() {
+        Key fixed = new Key(3500, 100);
+        title.animation.put(X, fixed);
+        assertEquals(3, project.toJson().get("version").getAsInt());
+        TitleProject legacy = TitleProject.read(project.toJson());
+        assertEquals(Anchor.FIXED, legacy.styles.get(0).layers.get(0).clips.get(0).animation.keys(X).get(0).anchor);
+        Key exit = point(X, 3500, 0, Anchor.EXIT);
+        assertEquals(2, title.animation.keys(X).size());
+        style.timing = new TitleTiming(500, 5000, 300);
+        assertEquals(5500, exit.source(style.timing));
+        assertEquals(3500, fixed.source(style.timing));
+        assertEquals(50, title.animation.value(X, 4500, style.timing));
+        style.timing = new TitleTiming(500, 1000, 300);
+        assertEquals(1500, exit.source(style.timing));
+        assertEquals(25, title.animation.value(X, 2000, style.timing));
+        TitleProject reopened = TitleProject.read(project.toJson());
+        assertNotNull(reopened);
+        assertTrue(project.sameAs(reopened));
+    }
+
+    @Test void trimmedAndStretchedBindingsFollowTheirOwnSourceAndPreserveBothSplitSides() {
+        style.startMs = 200;
+        point(X, 500, 0, Anchor.ENTER);
+        point(X, 3500, 100, Anchor.EXIT);
+        title.stretch(style, 200, 7800);
+        title.trim(style, 700, 7500);
+        Clip right = TitleTimeline.split(style, main, title, 4200);
+        assertNotNull(right);
+        style.timing = new TitleTiming(500, 5000, 300);
+        assertEquals(7200, right.absolute(style, right.animation.keys(X).get(1).source(right.playTiming(style))));
+        assertEquals(50, right.animation.value(X, right.source(style, 4200), right.playTiming(style)));
+        assertEquals(50, title.animation.value(X, title.source(style, 4200), title.playTiming(style)));
+        title.inherit();
+        assertEquals(5500, title.animation.keys(X).get(1).source(title.playTiming(style)));
+        assertTrue(project.sameAs(TitleProject.read(project.toJson())));
+    }
+
+    @Test void onlyProjectsUsingBoundKeysRequireVersionEightIncludingLibrariesAndVolumeCurves() {
+        point(X, 3500, 2, Anchor.EXIT);
+        project.components.add(List.of(main.copy()));
+        project.animations.add(title.animation.copy());
+        title.animation.keys(X).clear();
+        for (int i = 0; i < 2; i++) {
+            assertEquals(8, project.toJson().get("version").getAsInt());
+            assertTrue(project.sameAs(TitleProject.read(project.toJson())));
+            if (i == 0) project.components.clear();
+            else project.animations.clear();
+        }
+        assertEquals(1, project.toJson().get("version").getAsInt());
+        TitleAudio.Track track = new TitleAudio.Track();
+        TitleAudio.Clip wind = new TitleAudio.Clip("wind.wav", 1000);
+        style.audio.add(track);
+        track.clips.add(wind);
+        Key gain = new Key(500, 1);
+        gain.bind(wind.time.timing, Anchor.RATIO);
+        wind.time.animation.put(OPACITY, new Key(0, 0));
+        wind.time.animation.put(OPACITY, gain);
+        wind.time.timing(new TitleTiming(0, 2000, 0));
+        assertEquals(.5f, wind.gain(style, 500));
+        JsonObject data = project.toJson();
+        assertEquals(8, data.get("version").getAsInt());
+        assertTrue(project.sameAs(TitleProject.read(data)));
+        data.addProperty("version", 7);
+        assertNull(TitleProject.read(data));
+        data.addProperty("version", 8);
+        JsonObject bound = data.getAsJsonArray("styles").get(0).getAsJsonObject().getAsJsonArray("audio")
+                .get(0).getAsJsonObject().getAsJsonArray("clips").get(0).getAsJsonObject().getAsJsonObject("animation")
+                .getAsJsonArray("OPACITY").get(1).getAsJsonObject();
+        bound.addProperty("ratio", 2);
+        assertNull(TitleProject.read(data));
+        bound.addProperty("ratio", .5);
+        bound.addProperty("anchor", "FUTURE");
+        assertNull(TitleProject.read(data));
+        gain.bind(wind.time.timing, Anchor.FIXED);
+        assertEquals(5, project.toJson().get("version").getAsInt());
+    }
+
     @Test void changingOnlyHoldPreservesClockAnchorsAndEveryPreviewSampleMatchesForwardHud() {
         // 两个短片段替身验证入场和退场同步点，不实际播放或重复触发声音。
         Clip atZero = new Clip();

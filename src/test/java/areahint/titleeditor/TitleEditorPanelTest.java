@@ -102,4 +102,121 @@ class TitleEditorPanelTest implements TitleEditorPanel.Canvas {
         assertEquals(1, outer.getTitleProject().timing().enterMs());
         assertEquals("medium", active.getTitleSize());
     }
+
+    @Test void applyingOnlyHoldKeepsPendingOuterSizesAndCancelDoesNotPublishThem() {
+        ConfigData outer = active.copy();
+        outer.setTitleSize("large");
+        outer.setSubtitleSize("custom:1.15");
+        outer.setTitleFontId("River.ttf");
+        outer.setTitleStyle("full");
+        outer.setSoundEvent("test:bell");
+        outer.setSoundPitch(1.4f);
+        outer.setSoundLevel(.25f);
+        outer.setFrequency(17);
+        click("60");
+        "100".chars().forEach(panel::type);
+        assertEquals(TitleEditorPanel.Action.CANCEL, click("cancel"));
+        assertNull(outer.getTitleProject());
+        assertEquals("large", outer.getTitleSize());
+        assertNull(active.getTitleProject());
+        assertEquals("medium", active.getTitleSize());
+
+        // 三个客户端都先保存生效配置的副本，成功后才把相同的改动合回设置页。
+        panel.load(new TitleDraft(active));
+        click("60");
+        "100".chars().forEach(panel::type);
+        assertEquals(TitleEditorPanel.Action.APPLY, click("apply"));
+        ConfigData applied = active.copy();
+        panel.mergeInto(applied);
+        panel.mergeInto(outer);
+        assertEquals("medium", applied.getTitleSize());
+        assertEquals("auto", applied.getSubtitleSize());
+        assertEquals("", applied.getTitleFontId());
+        assertEquals("mixed", applied.getTitleStyle());
+        assertEquals("none", applied.getSoundEvent());
+        assertEquals(1, applied.getSoundLevel());
+        assertEquals(1, applied.getFrequency());
+        assertEquals(5000, applied.getTitleProject().timing().holdMs());
+        ConfigData done = outer.copy();
+        assertEquals("large", done.getTitleSize());
+        assertEquals("custom:1.15", done.getSubtitleSize());
+        assertEquals("River.ttf", done.getTitleFontId());
+        assertEquals("full", done.getTitleStyle());
+        assertEquals("test:bell", done.getSoundEvent());
+        assertEquals(1.4f, done.getSoundPitch());
+        assertEquals(.25f, done.getSoundLevel());
+        assertEquals(17, done.getFrequency());
+        assertEquals(5000, done.getTitleProject().timing().holdMs());
+    }
+
+    @Test void editorOverridesOnlyChangedSizeAndPreservesAutomaticSubtitleAcrossUndo() {
+        active.setSubtitleSize("small");
+        ConfigData outer = active.copy();
+        outer.setTitleSize("large");
+        outer.setSubtitleSize("auto");
+        panel.load(new TitleDraft(active));
+        click("medium");
+        "1.75".chars().forEach(panel::type);
+        panel.key(257, 1000);
+        assertTrue(panel.key(90, 1000, true, false));
+        ConfigData undone = outer.copy();
+        panel.mergeInto(undone);
+        assertEquals("large", undone.getTitleSize());
+        assertEquals("auto", undone.getSubtitleSize());
+        assertTrue(panel.key(90, 1000, true, true));
+        assertEquals(TitleEditorPanel.Action.APPLY, click("apply"));
+        panel.mergeInto(active);
+        panel.mergeInto(outer);
+        assertEquals("custom:1.75", outer.getTitleSize());
+        assertEquals("custom:1.75", active.getTitleSize());
+        assertEquals("auto", outer.getSubtitleSize());
+        assertEquals("small", active.getSubtitleSize());
+    }
+
+    @Test void pendingLegacyOverridesAreSeparateFromAppliedCustomTracksAndLayers() {
+        TitleProject project = new TitleProject(TitleTiming.DEFAULT);
+        project.styles.get(0).layers.get(0).source = TitleProject.Source.CURRENT;
+        project.styles.get(0).layers.get(0).format.font = "layer.ttf";
+        project.styles.get(0).audio.add(new TitleAudio.Track());
+        active.setTitleProject(project);
+        ConfigData outer = active.copy();
+        outer.useLegacyTitleFont(true);
+        outer.useLegacySound();
+        outer.useLegacyTitleStyle(true);
+        panel.load(new TitleDraft(active));
+        click("60");
+        "100".chars().forEach(panel::type);
+        assertEquals(TitleEditorPanel.Action.APPLY, click("apply"));
+        panel.mergeInto(active);
+        panel.mergeInto(outer);
+        assertTrue(active.isCustomTitleStyle() && active.isCustomTitleFont() && active.customTitleSound());
+        assertTrue(outer.getTitleProject().legacyFont);
+        assertTrue(outer.getTitleProject().legacyLayout);
+        assertTrue(outer.getTitleProject().legacySound);
+        assertEquals(5000, outer.getTitleProject().timing().holdMs());
+        assertTrue(panel.draft().project().sameAs(active.getTitleProject()));
+    }
+
+    @Test void explicitCommonChangesWinOnBothCopiesWithoutChangingLayerOverrides() {
+        ConfigData outer = active.copy();
+        outer.setTitleStyle("simple");
+        outer.setTitleFontId("pending.ttf");
+        outer.setSoundLevel(.17f);
+        TitleDraft draft = panel.draft();
+        draft.style().layers.get(0).format.font = "local.ttf";
+        draft.titleStyle("full");
+        draft.fontId("common.ttf");
+        draft.sound("test:bell", 1.25f);
+        draft.volume(.4f);
+        for (ConfigData target : new ConfigData[]{active, outer}) {
+            panel.mergeInto(target);
+            TitleDraft reopened = new TitleDraft(target);
+            assertEquals("full", reopened.titleStyle());
+            assertEquals("common.ttf", reopened.fontId());
+            assertEquals("test:bell", reopened.soundEvent());
+            assertEquals(1.25f, reopened.pitch());
+            assertEquals(.4f, reopened.volume());
+            assertEquals("local.ttf", reopened.style().layers.get(0).format.font);
+        }
+    }
 }

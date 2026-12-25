@@ -1,23 +1,44 @@
 package areahint.titleeditor;
 
 import areahint.data.ConfigData;
+import areahint.font.TitleFontStore;
 import java.util.ArrayList;
 import java.util.List;
 
 /** 样式和规则仅在应用时提交，公共字号仍与原指令使用相同配置。 */
 public final class TitleDraft {
-    private String titleSize, subtitleSize;
-    private final String titleStyle, soundEvent;
-    private final float pitch;
+    private String titleSize, subtitleSize, titleStyle, soundEvent;
+    private float pitch;
     private String fontId, projectId, projectName;
     final List<String> images = new ArrayList<>();
     private final boolean switched;
     private final TitleProject project;
-    private final float initialVolume;
+    private final Initial initial;
+    private boolean archivedFont;
     private float volume;
     private int selected;
     private boolean legacy;
     private final boolean unreadable;
+
+    // 撤销、重做和重新链接沿用打开编辑器时的公共设置，不能把编辑中的值当成比较基准。
+    private static final class Initial {
+        final String titleSize, subtitleSize, titleStyle, fontId, soundEvent;
+        final float volume, pitch;
+        final boolean legacyLayout, legacyFont, legacySound;
+
+        Initial(TitleDraft draft) {
+            titleSize = draft.titleSize;
+            subtitleSize = draft.subtitleSize;
+            titleStyle = draft.titleStyle;
+            fontId = draft.fontId;
+            soundEvent = draft.soundEvent;
+            volume = draft.volume;
+            pitch = draft.pitch;
+            legacyLayout = draft.project.legacyLayout;
+            legacyFont = draft.project.legacyFont;
+            legacySound = draft.project.legacySound;
+        }
+    }
 
     public TitleDraft(ConfigData source) {
         switched = false;
@@ -32,12 +53,13 @@ public final class TitleDraft {
             if (images.size() >= TitleDocument.MAX_IMAGES) break;
             if (TitleMedia.validId(id) && ".png".equals(TitleResources.extension(id)) && !images.contains(id)) images.add(id);
         }
-        initialVolume = volume = source.getSoundLevel();
+        volume = source.getSoundLevel();
         titleSize = source.getTitleSize();
         subtitleSize = source.getSubtitleSize();
         TitleProject stored = source.getTitleProject();
         unreadable = stored == null && source.titleProjectJson() != null;
         project = stored == null ? new TitleProject(TitleTiming.DEFAULT) : stored;
+        initial = new Initial(this);
     }
 
     // 数字输入可回滚到编辑前的整份草稿，嵌套图层不可与原草稿共享。
@@ -50,7 +72,8 @@ public final class TitleDraft {
         projectId = source.projectId;
         projectName = source.projectName;
         images.addAll(source.images);
-        initialVolume = source.initialVolume;
+        initial = source.initial;
+        archivedFont = source.archivedFont;
         volume = source.volume;
         titleSize = source.titleSize;
         subtitleSize = source.subtitleSize;
@@ -62,24 +85,48 @@ public final class TitleDraft {
 
     // 打开本地或分享工程时只带入跳字公共参数，不读取发送方的客户端配置。
     TitleDraft(TitleDocument document, String id) {
+        this(document, id, null);
+    }
+
+    TitleDraft(TitleDocument document, String id, TitleDraft previous) {
         project = document.project.copy();
-        switched = true;
+        switched = previous == null || previous.switched;
         unreadable = false;
         legacy = document.legacy;
         titleStyle = document.titleStyle;
         titleSize = document.titleSize;
         subtitleSize = document.subtitleSize;
         soundEvent = document.soundEvent;
-        initialVolume = volume = document.volume;
+        volume = document.volume;
         pitch = document.pitch;
         fontId = document.font;
         projectId = id;
         projectName = document.name;
         images.addAll(document.images);
+        initial = previous == null ? new Initial(this) : previous.initial;
+        archivedFont = previous != null && (previous.fontId.isEmpty()
+                || previous.archivedFont && previous.fontId.equals(fontId));
     }
 
     public String fontId() { return fontId; }
-    void snapshotFont(String id) { if (fontId.isEmpty()) fontId = id; }
+    void snapshotFont(String id) {
+        if (!fontId.isEmpty()) return;
+        fontId = id;
+        archivedFont = true;
+    }
+    void fontId(String id) {
+        if (!TitleFontStore.validId(id)) return;
+        fontId = id;
+        archivedFont = false;
+    }
+    void titleStyle(String style) {
+        if (ConfigData.isValidStyleMode(style)) titleStyle = style;
+    }
+    void sound(String id, float value) {
+        if (!ConfigData.isValidSoundEventId(id)) return;
+        soundEvent = id.trim().toLowerCase(java.util.Locale.ROOT);
+        pitch = ConfigData.clampSoundPitch(value);
+    }
     public boolean switched() { return switched; }
     String projectId() { return projectId; }
     String projectName() { return projectName; }
@@ -130,22 +177,49 @@ public final class TitleDraft {
     }
 
     public void mergeInto(ConfigData target) {
-        // 只合并实际改动的总音量，避免覆盖外层设置中未应用的滑块值。
-        if (switched || volume != initialVolume) target.setSoundLevel(volume);
-        if (switched) {
-            target.setTitleStyle(titleStyle);
+        mergeInto(target, null);
+    }
+
+    // 生效配置和外层草稿分别合并；只有显式切换工程才整体带入工程的公共参数。
+    public void mergeInto(ConfigData target, TitleFontStore.Draft pendingFont) {
+        if (switched || !titleSize.equals(initial.titleSize)) target.setTitleSize(titleSize);
+        if (switched || !subtitleSize.equals(initial.subtitleSize)) target.setSubtitleSize(subtitleSize);
+        if (switched || volume != initial.volume) target.setSoundLevel(volume);
+        boolean styleChanged = switched || !titleStyle.equals(initial.titleStyle);
+        boolean soundChanged = switched || !soundEvent.equals(initial.soundEvent) || pitch != initial.pitch;
+        if (styleChanged) target.setTitleStyle(titleStyle);
+        if (soundChanged) {
             target.setSoundEvent(soundEvent);
             target.setSoundPitch(pitch);
         }
-        if (!unreadable) {
-            target.setTitleProjectId(projectId);
-            target.setTitleProjectName(projectName);
+        if (unreadable) return;
+        target.setTitleProjectId(projectId);
+        target.setTitleProjectName(projectName);
+        target.setTitleImages(images);
+
+        // 首次保存只给旧公共字体归档，设置页已拖入或重置的字体仍要等玩家点完成。
+        boolean fontChanged = switched || !archivedFont && !fontId.equals(initial.fontId);
+        if (fontChanged) {
             target.setTitleFontId(fontId);
-            target.setTitleImages(images);
+            if (pendingFont != null) pendingFont.discard();
+        } else if (archivedFont && target.getTitleFontId().equals(initial.fontId)
+                && (pendingFont == null || !pendingFont.changed())) target.setTitleFontId(fontId);
+
+        // 旧设置的三个独立开关保存在工程内，外层未提交的选择不能写进生效快照。
+        TitleProject next = legacy && !project.advanced() ? null : project;
+        TitleProject outer = next == null || switched ? null : target.getTitleProject();
+        if (outer != null) {
+            boolean layout = !styleChanged && project.legacyLayout == initial.legacyLayout;
+            boolean font = !fontChanged && project.legacyFont == initial.legacyFont;
+            boolean sound = !soundChanged && project.legacySound == initial.legacySound;
+            if (layout && project.legacyLayout != outer.legacyLayout || font && project.legacyFont != outer.legacyFont
+                    || sound && project.legacySound != outer.legacySound) {
+                next = project.copy();
+                if (layout) next.legacyLayout = outer.legacyLayout;
+                if (font) next.legacyFont = outer.legacyFont;
+                if (sound) next.legacySound = outer.legacySound;
+            }
         }
-        target.setTitleSize(titleSize);
-        target.setSubtitleSize(subtitleSize);
-        // 重置单套时长不能丢掉其他等级、规则和局部表现，未知格式始终保留原文。
-        if (!unreadable) target.setTitleProject(legacy && !project.advanced() ? null : project);
+        target.setTitleProject(next);
     }
 }

@@ -203,6 +203,11 @@ public class AreasHintConfigScreen extends Screen {
         }));
     }
 
+    // 编辑器先独立应用，返回设置时再保留未确认的字号、字体文件及其他公共参数。
+    void mergeTitle(areahint.titleeditor.TitleDraft title) {
+        title.mergeInto(draft, fontDraft);
+    }
+
     private TitleFont fontPreview() {
         return ClientConfig.titleFonts().resolve(draft.getTitleFontId(), fontDraft.preview());
     }
@@ -291,7 +296,7 @@ public class AreasHintConfigScreen extends Screen {
         this.addDrawableChild(ButtonWidget.builder(Text.literal(t("screen.areahint.config.cancel")), button -> this.close()).dimensions(x + BOTTOM_BUTTON_WIDTH + 4, y, BOTTOM_BUTTON_WIDTH, BUTTON_HEIGHT).build());
         this.addDrawableChild(ButtonWidget.builder(Text.literal(t("screen.areahint.config.done")), button -> {
             try {
-                if (draft.getTitleFontId().isEmpty()) fontDraft.save();
+                if (draft.getTitleFontId().isEmpty()) fontDraft.save(ClientConfig.copy(), draft);
             } catch (IOException | SecurityException error) {
                 showFontStatus("screen.areahint.config.font.save_failed");
                 return;

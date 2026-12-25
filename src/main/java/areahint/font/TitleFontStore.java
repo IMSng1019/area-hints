@@ -1,5 +1,8 @@
 package areahint.font;
 
+import areahint.data.ConfigData;
+import areahint.titleeditor.TitleMedia;
+
 import java.awt.Font;
 import java.awt.FontFormatException;
 import java.io.ByteArrayInputStream;
@@ -11,7 +14,6 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -130,9 +132,7 @@ public final class TitleFontStore {
                 || "minecraft".equals(source.getFileName().toString()) || !Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("无效的字体文件");
         }
-        byte[] bytes = read(source);
-        verifyLayer(bytes);
-        return archive(directory.resolve("title-fonts"), source.getFileName().toString(), bytes);
+        return TitleMedia.archiveFont(directory, source.getFileName().toString(), read(source));
     }
 
     // 导入分享包先解码验证全部素材，只有整包可读后才把字体写进素材库。
@@ -141,30 +141,6 @@ public final class TitleFontStore {
             decode(bytes);
         } catch (FontFormatException invalid) {
             throw new IOException("无效的字体内容", invalid);
-        }
-    }
-
-    // 同名但内容不同的字体自动编号，换公共字体时不会悄悄替换旧图层。
-    private static String archive(Path library, String name, byte[] bytes) throws IOException {
-        Files.createDirectories(library);
-        if (!Files.isDirectory(library, LinkOption.NOFOLLOW_LINKS)) throw new IOException("字体目录不可用");
-        String stem = validId(name) && name.length() <= 220 ? name.substring(0, name.length() - 4) : "font";
-        for (int i = 1; ; i++) {
-            String id = i == 1 && validId(name) ? name : stem + (i == 1 ? "" : "-" + i) + ".ttf";
-            Path dest = library.resolve(id);
-            if (Files.exists(dest, LinkOption.NOFOLLOW_LINKS)) {
-                if (Files.isRegularFile(dest, LinkOption.NOFOLLOW_LINKS) && Files.size(dest) == bytes.length
-                        && Arrays.equals(bytes, read(dest))) return id;
-                continue;
-            }
-            Path temp = Files.createTempFile(library, "font-", ".tmp");
-            try {
-                Files.write(temp, bytes);
-                Files.move(temp, dest);
-            } finally {
-                Files.deleteIfExists(temp);
-            }
-            return id;
         }
     }
 
@@ -217,8 +193,19 @@ public final class TitleFontStore {
             pending = null;
         }
 
-        public void save() throws IOException {
-            if (preview == current) return;
+        public boolean changed() { return preview != current; }
+
+        // 编辑器主动选择工程字体时，丢弃旧的待保存字节，不触碰磁盘上的公共字体。
+        public void discard() {
+            preview = current;
+            pending = null;
+            pendingName = null;
+        }
+
+        public void save() throws IOException { save(new ConfigData[0]); }
+
+        public void save(ConfigData... settings) throws IOException {
+            if (!changed()) return;
             if (preview == null) {
                 Files.deleteIfExists(file);
             } else {
@@ -228,7 +215,7 @@ public final class TitleFontStore {
                 Path temp = Files.createTempFile(file.getParent(), "title-font-", ".tmp");
                 try {
                     Files.write(temp, pending);
-                    archive(library, pendingName, pending);
+                    TitleMedia.archiveFont(file.getParent(), pendingName, pending, settings);
                     try {
                         Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                     } catch (AtomicMoveNotSupportedException unsupported) {

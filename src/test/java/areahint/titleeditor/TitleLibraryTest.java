@@ -2,6 +2,7 @@ package areahint.titleeditor;
 
 import areahint.data.ConfigData;
 import areahint.file.FileManager;
+import areahint.font.TitleFontStore;
 import areahint.titleeditor.TitleEditorPanel.Action;
 import com.google.gson.JsonObject;
 import org.junit.jupiter.api.BeforeEach;
@@ -302,11 +303,16 @@ class TitleLibraryTest implements TitleEditorPanel.Canvas {
         for (String id : List.of("BELL.WAV", "bell-2.wav", "Bell-3.wav")) assertFalse(media.available(id));
     }
 
-    @Test void fontAndImageImportsProtectMissingLayerAndAttachmentNames() throws Exception {
+    private Path sampleFont() {
         Path font = List.of("C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                 "/System/Library/Fonts/Supplemental/Arial.ttf").stream().map(Path::of).filter(Files::isRegularFile)
                 .findFirst().orElse(null);
         org.junit.jupiter.api.Assumptions.assumeTrue(font != null);
+        return font;
+    }
+
+    @Test void fontAndImageImportsProtectMissingLayerAndAttachmentNames() throws Exception {
+        Path font = sampleFont();
         var a = new TitleDocument("A", panel.draft());
         a.project.styles.get(0).layers.get(0).format.font = "Bell.TTF";
         a.images.add("ICON.png");
@@ -316,6 +322,72 @@ class TitleLibraryTest implements TitleEditorPanel.Canvas {
         assertEquals(List.of("bell-2.ttf", "icon-2.png"), media.files());
         assertFalse(media.available("Bell.TTF"));
         assertFalse(media.available("ICON.png"));
+    }
+
+    @Test void firstSaveCannotStealPendingSettingsFontOrFillMissingNamesOnDone() throws Exception {
+        var a = new TitleDocument("A", panel.draft());
+        a.font = "Bell.TTF";
+        library.save(a, null);
+        var project = new TitleProject(TitleTiming.DEFAULT);
+        project.styles.get(0).layers.get(0).format.font = "BELL-2.TTF";
+        active.setTitleProject(project);
+        open();
+        var store = new TitleFontStore(dir);
+        var pending = store.edit();
+        Path source = Files.copy(sampleFont(), dir.resolve("bell.ttf"));
+        assertTrue(pending.drop(List.of(source)));
+        ConfigData outer = active.copy();
+        outer.useLegacyTitleFont(true);
+        click("hold+", "projects");
+        name("project_save", "B");
+        assertEquals(Action.APPLY, click("project_back", "apply"));
+        panel.mergeInto(active);
+        panel.draft().mergeInto(outer, pending);
+        assertEquals("minecraft", active.getTitleFontId());
+        assertTrue(active.isCustomTitleFont());
+        assertEquals("", outer.getTitleFontId());
+        assertFalse(outer.isCustomTitleFont());
+        assertTrue(pending.changed());
+        assertFalse(Files.exists(dir.resolve("title-font.ttf")));
+        assertNull(store.current());
+        pending.save(active, outer);
+        assertSame(pending.preview(), store.current());
+        assertArrayEquals(Files.readAllBytes(source), Files.readAllBytes(dir.resolve("title-font.ttf")));
+        assertEquals(List.of("bell-3.ttf"), store.names());
+        assertFalse(media.available("Bell.TTF"));
+        assertFalse(media.available("BELL-2.TTF"));
+        assertTrue(pending.drop(List.of(Files.copy(source, dir.resolve("new.ttf")))));
+        pending.save(active, outer);
+        assertEquals(List.of("bell-3.ttf"), store.names());
+    }
+
+    @Test void openingAnotherProjectReplacesItsCommonSettingsButLeavesOtherOptionsPending() throws Exception {
+        var doc = new TitleDocument("A", panel.draft());
+        library.save(doc, null);
+        ConfigData outer = active.copy();
+        outer.setTitleSize("small");
+        outer.setSubtitleSize("auto");
+        outer.setTitleStyle("simple");
+        outer.setSoundEvent("none");
+        outer.setSoundPitch(.5f);
+        outer.setSoundLevel(.03f);
+        outer.setFrequency(22);
+        var pending = new TitleFontStore(dir).edit();
+        assertTrue(pending.drop(List.of(sampleFont())));
+        assertEquals(Action.APPLY, click("projects", "project_open", "apply"));
+        panel.mergeInto(active);
+        panel.draft().mergeInto(outer, pending);
+        assertEquals(17, active.getFrequency());
+        assertEquals(22, outer.getFrequency());
+        assertEquals("custom:1.25", outer.getTitleSize());
+        assertEquals("large", outer.getSubtitleSize());
+        assertEquals("full", outer.getTitleStyle());
+        assertEquals("test:musicbox", outer.getSoundEvent());
+        assertEquals(1.45f, outer.getSoundPitch());
+        assertEquals(.42f, outer.getSoundLevel());
+        assertEquals("minecraft", outer.getTitleFontId());
+        assertFalse(pending.changed());
+        assertFalse(Files.exists(dir.resolve("title-font.ttf")));
     }
 
     @Test void linkingTheSameBasenameLeavesTheActiveMissingReferenceUntouchedUntilApply() throws Exception {
@@ -328,6 +400,11 @@ class TitleLibraryTest implements TitleEditorPanel.Canvas {
         click("projects", "project_export");
         panel.importFiles(List.of(png));
         String linked = panel.draft().images.get(0);
+        assertFalse(panel.draft().switched());
+        ConfigData outer = active.copy();
+        outer.setTitleSize("small");
+        panel.mergeInto(outer);
+        assertEquals("small", outer.getTitleSize());
         assertNotEquals(id, linked);
         assertTrue(media.available(linked));
         assertFalse(media.available(active.getTitleImages().get(0)));

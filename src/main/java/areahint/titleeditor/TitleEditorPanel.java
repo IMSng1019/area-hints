@@ -98,7 +98,7 @@ public final class TitleEditorPanel {
         State previous = new State();
         history.push(previous);
         int selected = draft.styleIndex();
-        draft = new TitleDraft(document, draft.projectId());
+        draft = new TitleDraft(document, draft.projectId(), draft);
         draft.selectStyle(selected);
         updateInfo();
         workspace.restore(previous.selection);

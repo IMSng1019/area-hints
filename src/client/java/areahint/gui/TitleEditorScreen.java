@@ -132,7 +132,8 @@ public final class TitleEditorScreen extends Screen {
                 return true;
             }
             // 更新外层同名项，避免稍后点击“完成”把刚应用的工程改回旧值。
-            panel.mergeInto(settings);
+            if (parent instanceof AreasHintConfigScreen) ((AreasHintConfigScreen) parent).mergeTitle(panel.draft());
+            else panel.mergeInto(settings);
         }
         if (action != TitleEditorPanel.Action.NONE) close();
         return true;

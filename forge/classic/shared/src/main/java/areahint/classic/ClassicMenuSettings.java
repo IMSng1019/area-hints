@@ -48,7 +48,7 @@ final class ClassicMenuSettings {
     private void openEditor(boolean layers) {
         ui.open(t("areahint.title_editor.title"),page -> {
             if (page.titleEditor != null) return;
-            page.titleEditor = new ClassicTitleEditor(ui,draft);
+            page.titleEditor = new ClassicTitleEditor(ui,draft,form == null ? null : fontDraft);
             if (layers) page.titleEditor.panel.openLayers();
         });
     }
@@ -86,7 +86,7 @@ final class ClassicMenuSettings {
     }
     private boolean save() {
         if (form!=null) {
-            try { if (draft.getTitleFontId().isEmpty()) fontDraft.save(); }
+            try { if (draft.getTitleFontId().isEmpty()) fontDraft.save(ClassicClientSettings.get(),draft); }
             catch (IOException | SecurityException error) {
                 ui.showError("screen.areahint.config.font.save_failed");
                 return false;

@@ -1,5 +1,6 @@
 package areahint.titleeditor;
 
+import areahint.data.ConfigData;
 import areahint.font.TitleFontStore;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
@@ -224,6 +226,23 @@ public final class TitleMedia {
         return add(file, Collections.<String>emptySet());
     }
 
+    // 设置页拖入的旧公共字体也会收入素材库，须避开生效配置、设置草稿和已保存工程的缺件。
+    public static String archiveFont(Path config, String name, byte[] data, ConfigData... settings) throws IOException {
+        TitleMedia media = new TitleMedia(config, null);
+        TitleLibrary library = new TitleLibrary(config, media);
+        library.refresh();
+        Set<String> reserved = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        reserved.addAll(library.referenced);
+        for (ConfigData source : settings) {
+            reserved.add(source.getTitleFontId());
+            TitleProject project = source.getTitleProject();
+            if (project != null) project.eachLayer(layer -> reserved.add(layer.format.font));
+        }
+        if (!validId(name) || !name.toLowerCase(Locale.ROOT).endsWith(".ttf")) name = "font.ttf";
+        verify(name, data);
+        return media.archive(name, data, reserved);
+    }
+
     String add(Path file, Set<String> reserved) throws IOException {
         if (file == null || file.getFileName() == null) throw new IOException("无效的素材路径");
         String name = file.getFileName().toString();
@@ -296,6 +315,7 @@ public final class TitleMedia {
         Files.createDirectories(directory);
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new IOException("素材目录不可用");
         String suffix = name.substring(name.length() - 4);
+        if (".ttf".equalsIgnoreCase(suffix)) suffix = ".ttf";
         // 一次导入只比较同格式、同长度文件。改名后重新拖入可复用已有引用。
         try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
             for (Path candidate : files) {

@@ -2,6 +2,7 @@ package areahint.classic;
 
 import areahint.data.ConfigData;
 import areahint.font.TitleFont;
+import areahint.font.TitleFontStore;
 import areahint.titleeditor.TitleEditorPanel;
 import areahint.titleeditor.TitleTiming;
 import org.lwjgl.opengl.GL11;
@@ -17,14 +18,16 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
     final TitleEditorPanel panel;
     private final ClassicMenuFlow ui;
     private final ConfigData outerDraft;
+    private final TitleFontStore.Draft pendingFont;
     private final ClassicHud preview;
     private final boolean cpu;
     private ClassicMenuLayout.Paint paint;
     private int width, height;
 
-    ClassicTitleEditor(ClassicMenuFlow ui,ConfigData outerDraft) {
+    ClassicTitleEditor(ClassicMenuFlow ui,ConfigData outerDraft,TitleFontStore.Draft pendingFont) {
         this.ui = ui;
         this.outerDraft = outerDraft;
+        this.pendingFont = pendingFont;
         ClassicHud hud = ui.host.hud();
         // 只借用客户端画笔和素材库，预览帧及播放头仍取自编辑器。
         preview = hud == null ? new ClassicHud() : hud;
@@ -77,7 +80,7 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         }
         // 确认落盘后再终止旧工程的音轨和队列，保存失败仍可继续编辑或取消。
         if (panel.draft().switched() && ui.host.hud() != null) ui.host.hud().projectApplied();
-        panel.mergeInto(outerDraft);
+        panel.draft().mergeInto(outerDraft,pendingFont);
         ui.back();
     }
 

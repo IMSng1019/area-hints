@@ -1,6 +1,8 @@
 package areahint.titleeditor;
 
 import areahint.data.ConfigData;
+import areahint.titleeditor.TitleProject.Layer;
+import areahint.titleeditor.TitleProject.Source;
 import com.google.gson.JsonObject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -79,14 +81,19 @@ class TitleArtPanelTest implements TitleEditorPanel.Canvas {
         assertEquals(1, clean.files().size());
     }
 
-    @Test void screenshotRebindingDoesNotLeakTheReferenceOrOverwriteTheSubtitle() throws Exception {
+    private Path screenshot(int lines) throws Exception {
         BufferedImage screenshot = new BufferedImage(240, 120, BufferedImage.TYPE_INT_RGB);
-        for (int x = 80; x < 150; x++)
-            for (int y = 30; y < 45; y++) if (x % 10 < 6) screenshot.setRGB(x, y, 0xff11ffff);
+        for (int i = 0; i < lines; i++) for (int x = 80; x < 150; x++)
+            for (int y = 30; y < 45; y++) if (x % 10 < 6) screenshot.setRGB(x, y + 18 * i, 0xff11ffff);
         Path reference = dir.resolve("private.png");
         ImageIO.write(screenshot, "png", reference.toFile());
         click("tab_paint", "art_screenshot");
         panel.importFiles(List.of(reference));
+        return reference;
+    }
+
+    @Test void screenshotRebindingDoesNotLeakTheReferenceOrOverwriteTheSubtitle() throws Exception {
+        Path reference = screenshot(1);
         click("shot_current", "shot_apply");
         assertEquals(TitleProject.Source.CURRENT, panel.draft().style().layers.get(0).source);
         assertEquals(TitleProject.Source.SUBTITLE, panel.draft().style().layers.get(1).source);
@@ -95,6 +102,105 @@ class TitleArtPanelTest implements TitleEditorPanel.Canvas {
         assertTrue(Files.exists(reference));
         click("undo");
         assertEquals(TitleProject.Source.TITLE, panel.draft().style().layers.get(0).source);
+    }
+
+    @Test void selectedFixedCaptionIsNotImplicitPermissionToReplaceIt() throws Exception {
+        click("add_layer", "layer_source-", "layer_source-", "fixed");
+        "发现新区域".codePoints().forEach(panel::type);
+        panel.key(257, ++now);
+        Layer selected = panel.workspace.layer();
+        assertEquals(Source.TEXT, selected.source);
+        assertEquals("发现新区域", selected.text);
+        List<Layer> rows = panel.draft().style().layers;
+        Layer main = rows.get(0);
+        main.x = 17;
+        main.format.spacing = 3;
+        main.clips.get(0).offsetMs = 140;
+        main.clips.get(0).animation.keys(TitleAnimation.Property.X).add(new TitleAnimation.Key(450, 32));
+        Layer before = main.copy();
+        screenshot(1);
+        click("shot_current", "shot_apply");
+        assertEquals("发现新区域", selected.text);
+        assertEquals(Source.TEXT, selected.source);
+        assertEquals(Source.SUBTITLE, rows.get(1).source);
+        assertEquals(3, rows.size());
+        before.source = Source.CURRENT;
+        assertTrue(main.sameAs(before));
+        assertSame(selected, panel.workspace.layer());
+    }
+
+    @Test void exactMatchWinsAndOnlyOnePartCanUseEachUnlockedTarget() throws Exception {
+        width = 320;
+        height = 180;
+        List<Layer> rows = panel.draft().style().layers;
+        rows.get(1).locked = true;
+        Layer current = new Layer(Source.CURRENT);
+        current.clips.get(0).animation.keys(TitleAnimation.Property.Y).add(new TitleAnimation.Key(325, -15));
+        rows.add(current);
+        Layer up = new Layer(Source.UP);
+        rows.add(up);
+        panel.workspace.select(up, false);
+        JsonObject before = panel.draft().project().toJson();
+        screenshot(2);
+        click("shot_current", "shot_style", "shot_next", "shot_subtitle", "art_cancel");
+        assertEquals(before, panel.draft().project().toJson());
+        assertFalse(panel.canUndo());
+        screenshot(2);
+        click("shot_current", "shot_style", "shot_next", "shot_subtitle", "shot_apply");
+        assertEquals(Source.TITLE, rows.get(0).source);
+        assertEquals(Source.UP, up.source);
+        assertTrue(rows.get(1).locked);
+        assertEquals(5, rows.size());
+        assertEquals(Source.SUBTITLE, rows.get(4).source);
+        assertEquals("#11FFFF", current.color);
+        assertTrue(current.floating);
+        assertEquals(-15, current.clips.get(0).animation.keys(TitleAnimation.Property.Y).get(0).value);
+        JsonObject after = panel.draft().project().toJson();
+        click("undo");
+        assertEquals(before, panel.draft().project().toJson());
+        assertFalse(panel.canUndo());
+        click("redo");
+        assertEquals(after, panel.draft().project().toJson());
+        TitleLibrary library = new TitleLibrary(dir, sound.media());
+        TitleLibrary.Saved saved = library.save(new TitleDocument("截图绑定", panel.draft()), null);
+        assertEquals(after, library.open(saved.id).doc.project.toJson());
+    }
+
+    @Test void explicitTargetCanReplaceAnotherBindingAndNewLayerIsAlwaysAvailable() throws Exception {
+        List<Layer> rows = panel.draft().style().layers;
+        rows.get(0).source = Source.CURRENT;
+        rows.add(new Layer(Source.CURRENT));
+        rows.add(new Layer(Source.UP));
+        screenshot(2);
+        click("shot_current", "shot_target", "shot_layer_2", "shot_style", "shot_next", "shot_current");
+        click("shot_target", "shot_layer_3", "shot_apply");
+        assertNull(rows.get(0).color);
+        assertEquals("#11FFFF", rows.get(2).color);
+        assertEquals(Source.CURRENT, rows.get(3).source);
+        assertEquals(4, rows.size());
+        screenshot(2);
+        click("shot_current", "shot_target", "shot_new", "shot_next", "shot_current", "shot_apply");
+        assertEquals(5, rows.size());
+        assertEquals(Source.CURRENT, rows.get(4).source);
+    }
+
+    @Test void aSecondMainLineCannotOverwriteTheFirstOrALockedLayer() throws Exception {
+        width = 320;
+        height = 180;
+        List<Layer> rows = panel.draft().style().layers;
+        rows.get(0).locked = true;
+        rows.add(new Layer(Source.CURRENT));
+        screenshot(2);
+        click("shot_current", "shot_next", "shot_current", "shot_target");
+        panel.draw(this, width, height, 0, 0, ++now);
+        List<?> hits = (List<?>) get(panel, "hits");
+        assertFalse(hits.stream().anyMatch(hit -> "shot_layer_0".equals(get(hit, "id"))));
+        assertFalse(hits.stream().anyMatch(hit -> "shot_layer_2".equals(get(hit, "id"))));
+        click("shot_target_back", "shot_style", "shot_apply");
+        assertEquals(Source.TITLE, rows.get(0).source);
+        assertNull(rows.get(2).color);
+        assertEquals(4, rows.size());
+        assertEquals("#11FFFF", rows.get(3).color);
     }
 
     @Test void cancelReturnsToTheExactDraftInCompactMode() {

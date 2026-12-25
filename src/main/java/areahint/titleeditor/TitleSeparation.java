@@ -127,6 +127,8 @@ final class TitleSeparation {
         boolean outline, shadow, blocky, style, raw;
         String text = "";
         TitleProject.Source binding;
+        // 对照页打开期间时间轴不变，负数表示插入新层。
+        int target = -1;
 
         Part(Rectangle box, boolean[] keep) {
             this.box = box;

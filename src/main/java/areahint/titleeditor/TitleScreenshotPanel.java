@@ -20,7 +20,7 @@ final class TitleScreenshotPanel {
     private final TitleWorkspace work;
     private final TitleSeparation shot;
     private boolean original = true, append;
-    private int selected, left, top, w, h, screenWidth, screenHeight;
+    private int selected, left, top, w, h, screenWidth, screenHeight, targetPage = -1;
     private Rectangle drag;
 
     TitleScreenshotPanel(TitleArtPanel parent, BufferedImage image) {
@@ -133,11 +133,69 @@ final class TitleScreenshotPanel {
 
     private void bind(Part part, Source source) {
         part.binding = part.binding == source ? null : source;
+        part.target = -1;
+        if (part.binding != Source.CURRENT && part.binding != Source.SUBTITLE) return;
+        // 优先精确匹配。原主字幕只是当前域名的后备，画布上的选择不表示允许覆盖。
+        List<Layer> rows = work.style().layers;
+        for (int i = 0; i < rows.size(); i++) {
+            Layer row = rows.get(i);
+            if (!available(part, i)) continue;
+            if (row.source == part.binding) {
+                part.target = i;
+                return;
+            }
+            if (part.target < 0 && part.binding == Source.CURRENT && row.source == Source.TITLE) part.target = i;
+        }
+    }
+
+    private boolean available(Part part, int index) {
+        Layer row = work.style().layers.get(index);
+        if (row.locked || row.source == Source.IMAGE) return false;
+        for (Part other : shot.parts) if (other != part && other.target == index) return false;
+        return true;
+    }
+
+    private String targetName(int index) {
+        if (index < 0) return "+ " + t("layer");
+        Layer row = work.style().layers.get(index);
+        String source = t(TitleStudioPanel.SOURCES[row.source.ordinal()]).replace("%s", String.valueOf(row.n));
+        if (row.source == Source.TEXT) source += " · " + row.text.replace('\n', ' ');
+        return t("update") + " " + (index + 1) + " · " + source;
+    }
+
+    // 单独列出可替换的文字层，避免在循环切换绑定时误选上级域名或固定文字。
+    private void targets(Canvas c, int width, int height) {
+        Part p = shot.parts.get(selected);
+        List<Integer> choices = new ArrayList<>();
+        for (int i = 0; i < work.style().layers.size(); i++) if (available(p, i)) choices.add(i);
+        int span = Math.min(420, width - 12), x = (width - span) / 2;
+        int visible = Math.max(1, (height - 52) / 20), pages = Math.max(1, (choices.size() + visible - 1) / visible);
+        targetPage = Math.min(targetPage, pages - 1);
+        work.button(c, "shot_target_back", t("project_back"), x, 4, span / 4, 18, false, () -> targetPage = -1);
+        work.panel.label(c, t("binding") + " · " + t(TitleStudioPanel.SOURCES[p.binding.ordinal()]),
+                x + span / 4 + 5, 9, span / 2 - 10, WHITE);
+        work.button(c, "shot_new", targetName(-1), x + 3 * span / 4, 4, span / 4, 18,
+                p.target < 0, () -> { p.target = -1; targetPage = -1; });
+        for (int i = 0, start = visible * targetPage; i < visible && start + i < choices.size(); i++) {
+            int index = choices.get(start + i);
+            work.button(c, "shot_layer_" + index, targetName(index), x, 26 + 20 * i, span, 18,
+                    index == p.target, () -> { p.target = index; targetPage = -1; });
+        }
+        if (pages > 1) {
+            int y = height - 22;
+            work.button(c, "shot_target_prev", "<", x, y, 24, 18, false, () -> targetPage = Math.floorMod(targetPage - 1, pages));
+            work.panel.label(c, (targetPage + 1) + " / " + pages, x + 30, y + 5, span - 60, WHITE);
+            work.button(c, "shot_target_next", ">", x + span - 24, y, 24, 18, false, () -> targetPage = (targetPage + 1) % pages);
+        }
     }
 
     void draw(Canvas c, int width, int height) {
         screenWidth = width;
         screenHeight = height;
+        if (targetPage >= 0) {
+            targets(c, width, height);
+            return;
+        }
         int panel = Math.min(250, Math.max(142, width * 36 / 100));
         int x = width - panel - 3, half = panel / 2;
         preview(c, x - 3, height);
@@ -148,8 +206,8 @@ final class TitleScreenshotPanel {
         work.button(c, "shot_apply", t("tracks") + " >", 3 + 3 * slot, 2, slot - 1, 17, true, this::submit);
         work.panel.label(c, t("shot_review"), 4, height - 14, x - 10, 0xffffc359);
 
-        int row = Math.min(21, (height - 25) / 11), bh = row - 1;
-        int count = shot.parts.size(), visible = Math.max(2, (height - 25) / row - 9);
+        int row = Math.min(21, (height - 25) / 12), bh = row - 1;
+        int count = shot.parts.size(), visible = Math.max(2, (height - 25) / row - 10);
         int first = Math.max(0, Math.min(count - visible, selected - visible / 2));
         int y = 22;
         work.button(c, "shot_prev", "<", x, y, 18, bh, false, () -> selected = Math.floorMod(selected - 1, count));
@@ -161,6 +219,7 @@ final class TitleScreenshotPanel {
             int index = i;
             String name = item.raw ? t("background") : t(KINDS[item.kind.ordinal()]) + " ?";
             if (item.binding != null) name = "> " + t(TitleStudioPanel.SOURCES[item.binding.ordinal()]);
+            if (item.binding != null) name += item.target < 0 ? " +" : " → " + (item.target + 1);
             work.button(c, "shot_row_" + i, (i + 1) + " · " + name + "  " + item.box.width + "×" + item.box.height,
                     x, y + (i - first) * row, panel, bh, i == selected, () -> selected = index);
         }
@@ -182,14 +241,19 @@ final class TitleScreenshotPanel {
         y += row;
         work.button(c, "shot_text", t("text"), x, y, half - 1, bh, p.binding == Source.TEXT, () -> bind(p, Source.TEXT));
         work.field(c, "shot_fixed", p.text.isEmpty() ? t("content") : p.text, p.text, x + half, y, half, bh, value -> {
-            p.binding = Source.TEXT;
+            if (p.binding != Source.TEXT) bind(p, Source.TEXT);
             p.text = value;
         });
         y += row;
         work.button(c, "shot_image", t("image"), x, y, half - 1, bh, p.binding == Source.IMAGE, () -> bind(p, Source.IMAGE));
         work.button(c, "shot_raw", t(p.raw ? "background" : "paint_cutout"), x + half, y, half, bh, p.raw, () -> p.raw = !p.raw);
         y += row;
-        work.button(c, "shot_style", t("shot_style"), x, y, panel, bh, p.style, () -> p.style = !p.style);
+        if (p.binding != null && p.binding != Source.IMAGE) {
+            work.button(c, "shot_target", targetName(p.target), x, y, panel, bh, false, () -> targetPage = 0);
+        }
+        y += row;
+        if (p.binding != Source.IMAGE)
+            work.button(c, "shot_style", (p.style ? "[+] " : "[ ] ") + t("shot_style"), x, y, panel, bh, p.style, () -> p.style = !p.style);
         work.panel.label(c, t("shot_private"), x, y + row + (bh - 8) / 2, panel, MUTED);
     }
 
@@ -221,44 +285,30 @@ final class TitleScreenshotPanel {
 
     private static float bound(double value) { return (float) Math.max(.1, Math.min(10, value)); }
 
-    // 首条同用途的动态绑定沿用原来的片段与关键帧；其余图块各自成为可移动的轨道。
+    // 预检副本和实际草稿按对照页显示的同一组目标下标提交，不在提交时重新推测用途。
     private void submit() {
         List<Layer> layers = new ArrayList<>();
-        List<Boolean> styles = new ArrayList<>();
+        List<Part> parts = new ArrayList<>();
         try {
             for (Part p : shot.parts) if (p.binding != null) {
                 if (p.binding == Source.TEXT && p.text.trim().isEmpty()) { parent.error("invalid"); return; }
                 layers.add(make(p));
-                styles.add(p.style);
+                parts.add(p);
             }
         } catch (IOException | RuntimeException failed) { parent.error("project_write_error"); return; }
         if (layers.isEmpty()) { parent.error("shot_review"); return; }
-        int selected = work.index();
         java.util.function.Consumer<TitleDraft> apply = draft -> {
             List<Layer> rows = draft.style().layers;
-            List<Layer> used = new ArrayList<>();
             for (int i = 0; i < layers.size(); i++) {
                 Layer layer = layers.get(i);
-                Layer match = null;
-                if (layer.source == Source.CURRENT || layer.source == Source.SUBTITLE) {
-                    for (Layer existing : rows) {
-                        if (existing.locked || used.contains(existing) || existing.source == Source.IMAGE) continue;
-                        if (existing.source == layer.source || layer.source == Source.CURRENT
-                                && (existing.source == Source.TITLE || rows.indexOf(existing) == selected
-                                && existing.source != Source.SUBTITLE)) {
-                            match = existing;
-                            if (rows.indexOf(existing) == selected) break;
-                        }
-                    }
-                }
-                if (match == null) {
+                Part part = parts.get(i);
+                if (part.target < 0) {
                     rows.add(layer);
-                    used.add(layer);
                 } else {
+                    Layer match = rows.get(part.target);
                     match.source = layer.source;
-                    match.text = "";
-                    match.real = false;
-                    if (styles.get(i)) {
+                    if (layer.source == Source.TEXT) match.text = layer.text;
+                    if (part.style) {
                         match.scale = layer.scale;
                         match.color = layer.color;
                         match.x = layer.x;
@@ -266,13 +316,12 @@ final class TitleScreenshotPanel {
                         match.floating = true;
                         match.format = layer.format;
                     }
-                    used.add(match);
                 }
             }
         };
         if (!parent.fits(apply)) return;
         apply.accept(work.panel.draft());
-        if (selected < 0) work.select(work.style().layers.get(work.style().layers.size() - 1), false);
+        if (work.index() < 0) work.select(work.style().layers.get(work.style().layers.size() - 1), false);
         parent.finish();
     }
 }

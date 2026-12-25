@@ -180,6 +180,64 @@ class TitleWorkspaceTest implements TitleEditorPanel.Canvas {
         assertEquals(old, layer(0).x);
     }
 
+    @Test void legacySoundKeepsCanvasSelectionOnDraftLayersAndHudOnItsOwnSnapshot() {
+        TitleAudio.Track track = new TitleAudio.Track();
+        TitleAudio.Clip sound = new TitleAudio.Clip("minecraft:block.note_block.harp", 5000);
+        sound.time.animation.put(Property.OPACITY, new TitleAnimation.Key(0, .2f));
+        sound.time.animation.put(Property.OPACITY, new TitleAnimation.Key(800, .9f));
+        track.clips.add(sound);
+        panel.draft().style().audio.add(track);
+        click("create");
+        move(0, 20, 0);
+        int expected = Math.round(20f * width / w);
+        assertEquals(expected, layer(0).x);
+        click("undo");
+        click("audio");
+        click("legacy_sound");
+        click("create");
+        TitleProject project = panel.draft().project();
+        assertTrue(project.legacySound);
+        assertTrue(project.effectiveStyle(0).audio.isEmpty());
+        TitleSequence hud = new TitleSequence();
+        TitleContext entry = TitleContext.create("world", null, null, "simple",
+                new TitleContext.Node("港", 1, null, null, null, null, null), key -> null);
+        hud.trigger(project, entry, TitleProject.Visit.FIRST, 0);
+
+        draw();
+        drag(x(width / 2f), y(height / 4f + 10), 20, 0);
+        assertEquals(1, panel.workspace.selected.size());
+        assertSame(layer(0), panel.workspace.layer());
+        assertEquals(expected, layer(0).x);
+        assertEquals(0, hud.frames(500).get(0).rows.get(0).layer.x);
+        assertTrue(hud.frames(4000).isEmpty(), "旧提示音不保留多轨尾声");
+        draw();
+        TitleLayout.Bounds b = bounds.get(layer(0));
+        assertNotNull(b);
+        drag(x(b.right) + 2, y(b.bottom) + 2, 13, 4);
+        assertTrue(layer(0).scale > 1);
+        click("undo");
+        assertEquals(1, layer(0).scale);
+        assertEquals(expected, layer(0).x);
+        draw();
+        drag(left + 2, top + 2, w - 5, h - 5);
+        assertEquals(2, panel.workspace.selected.size());
+        assertTrue(panel.workspace.selected.containsAll(panel.draft().style().layers));
+
+        click("apply");
+        panel.mergeInto(config);
+        panel = open();
+        assertEquals(expected, layer(0).x);
+        assertTrue(panel.draft().project().legacySound);
+        click("audio");
+        click("custom_sound");
+        assertFalse(panel.draft().project().legacySound);
+        assertTrue(TitleAudio.same(List.of(track), panel.draft().style().audio));
+        click("create");
+        panel.workspace.canvas.guides = false;
+        move(0, 20, 0);
+        assertEquals(2 * expected, layer(0).x);
+    }
+
     @Test void componentsAndMotionLibrarySaveBindingsAndKeysWithoutSampleText() {
         click("create");
         click("effects");

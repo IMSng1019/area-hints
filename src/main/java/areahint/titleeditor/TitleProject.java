@@ -376,17 +376,18 @@ public final class TitleProject {
     // 旧样式指令只临时切回标准主副行，等级条件和每套样式自己的时间不变。
     public Style effectiveStyle(int index) {
         Style style = styles.get(index);
+        if (!legacyLayout && (!legacySound || style.audio.isEmpty())) return style;
+        Style effective = new Style();
+        effective.timing = style.timing;
+        effective.startMs = style.startMs;
+        // 切回旧提示音只移除播放视图的音轨，画布命中仍引用草稿层。HUD 在到达时另行深拷贝。
         if (!legacyLayout) {
-            if (!legacySound || style.audio.isEmpty()) return style;
-            Style visual = style.copy();
-            visual.audio.clear();
-            return visual;
+            effective.markers.addAll(style.markers);
+            effective.layers.clear();
+            effective.layers.addAll(style.layers);
         }
-        Style standard = new Style();
-        standard.timing = style.timing;
-        standard.startMs = style.startMs;
-        if (!legacySound) standard.audio.addAll(style.audio);
-        return standard;
+        if (!legacySound) effective.audio.addAll(style.audio);
+        return effective;
     }
 
     public JsonObject toJson() { return TitleProjectCodec.write(this); }

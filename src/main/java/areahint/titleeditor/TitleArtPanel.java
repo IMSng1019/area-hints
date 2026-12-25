@@ -261,6 +261,10 @@ final class TitleArtPanel {
         size(c, right + part / 2, y, part / 2 - 2, false);
         work.button(c, "art_gold", t("art_gold"), left, y + 20, part - 2, 17, false, this::foil);
         work.button(c, "art_screenshot", t("art_screenshot"), right, y + 20, part - 2, 17, false, () -> waiting = true);
+        work.button(c, "art_vector", "+ " + t("paint_vector"), right, y + 86, part - 2, 17, false, () -> {
+            start(blank(width, height, ""), false);
+            paint.tool("vector");
+        });
         if (work.panel.sound() != null)
             work.button(c, "art_import", t("import_audio") + " PNG", left, y + 40, part - 2, 17, false, work.panel.sound()::choose);
         if (!files.isEmpty()) {

@@ -225,6 +225,7 @@ final class TitlePaint {
     boolean canMerge() {
         if (selected == 0) return false;
         Plane bottom = art.layers.get(selected - 1), top = plane();
+        if (top.path != null || bottom.path != null) return false;
         if (bottom.frame != top.frame || bottom.clip || bottom.adjustment || bottom.hidden || top.hidden) return false;
         if (selected > 1 && (bottom.blend != 0 || top.blend != 0 || top.adjustment)) return false;
         for (int i = selected + 1; i < art.layers.size(); i++) {
@@ -233,6 +234,17 @@ final class TitlePaint {
             if (!next.adjustment) break;
         }
         return true;
+    }
+
+    // 保留可替换的源图、滤镜、变换和旧历史，只把作者选定的路径并入笔迹或蒙版。
+    void rasterize() {
+        Plane plane = plane();
+        if (plane.path == null || plane.path.mode == TitlePath.Mode.MOTION) return;
+        change(() -> {
+            if (plane.path.mode == TitlePath.Mode.MASK) plane.mask = edit(raster.mask(plane));
+            else plane.ink = edit(raster.marks(plane, new int[art.width * art.height]));
+            plane.path = null;
+        });
     }
 
     void merge() {
@@ -505,7 +517,8 @@ final class TitlePaint {
             else layer.ink = id;
             edits.put(id, raster.image(pixels));
             // 普通橡皮擦到导入的底图时，另存蒙版，不改写原始文件。
-            if (!masking && tool == ERASE && !layer.source.isEmpty()) {
+            if (!masking && tool == ERASE && (!layer.source.isEmpty()
+                    || layer.path != null && layer.path.mode == TitlePath.Mode.DRAW)) {
                 int[] opacity = raster.read(layer.mask, -1);
                 for (int i = erased.nextSetBit(0); i >= 0; i = erased.nextSetBit(i + 1)) opacity[i] = 0xff000000;
                 layer.mask = id + ":mask";

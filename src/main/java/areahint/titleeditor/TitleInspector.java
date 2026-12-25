@@ -93,8 +93,9 @@ final class TitleInspector {
 
     private void imageTools(Layer layer) {
         if (layer.art == null || !work.panel.canPaint()) return;
-        button(0, "image_paint", t("paint") + " · " + layer.art.width + "×" + layer.art.height,
-                false, () -> work.panel.paint(null, true));
+        part(0, 0, 2, "image_paint", t("paint") + " · " + layer.art.width + "×" + layer.art.height,
+                () -> work.panel.paint(null, true));
+        part(0, 1, 2, "image_vector", t("paint_vector"), () -> work.panel.paintTool("vector"));
         String[] tools = {"crop", "mirror", "mask"};
         for (int i = 0; i < tools.length; i++) {
             String tool = tools[i];

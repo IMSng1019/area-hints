@@ -4,7 +4,10 @@ import areahint.AreashintClient;
 import areahint.config.ClientConfig;
 import areahint.i18n.I18nManager;
 import areahint.render.TitlePreviewRenderer;
+import areahint.titleeditor.TitleAudio;
+import areahint.titleeditor.TitleContext;
 import areahint.titleeditor.TitleEditorPanel;
+import areahint.titleeditor.TitleProject;
 import areahint.titleeditor.TitleSequence;
 import areahint.titleeditor.TitleSound;
 import net.minecraft.client.MinecraftClient;
@@ -87,6 +90,12 @@ public final class TitleAudioClient {
     }
 
     public static int generation() { return generation; }
+
+    public static TitleAudio.Clip prompt(TitleProject project, TitleContext context, TitleProject.Visit visit) {
+        String id = ClientConfig.getSoundEvent();
+        if (!TitleSound.validEvent(id)) return null;
+        return current().prompt(project, context, visit, id, ClientConfig.getSoundPitch());
+    }
 
     private static void reloadResources() {
         sound.reload();

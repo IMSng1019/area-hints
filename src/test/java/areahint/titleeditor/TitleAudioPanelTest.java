@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class TitleAudioPanelTest implements TitleEditorPanel.Canvas {
     @TempDir Path folder;
     private final ConfigData config = new ConfigData();
-    private final TitleEditorPanel panel = new TitleEditorPanel(config, "Minecraft", false,
+    private TitleEditorPanel panel = new TitleEditorPanel(config, "Minecraft", false,
             id -> id.substring(id.lastIndexOf('.') + 1));
     private int width = 720, height = 450, started, stopped;
     private long now = 1000;
@@ -271,6 +271,36 @@ class TitleAudioPanelTest implements TitleEditorPanel.Canvas {
         draw();
         panel.closeAudio();
         assertEquals(4, stopped);
+    }
+
+    @Test void legacySoundFromTheAudioPageIsAudibleInSimulationOnlyWhenItsQueueItemStarts() {
+        config.setSoundEvent("minecraft:block.note_block.harp");
+        TitleProject project = new TitleProject(TitleTiming.DEFAULT);
+        project.mode = TitleProject.Mode.QUEUE;
+        config.setTitleProject(project);
+        panel = new TitleEditorPanel(config, "Minecraft", false, id -> id.substring(id.lastIndexOf('.') + 1));
+        sound.attach(panel);
+        click("tab_audio");
+        drop();
+        click("legacy_sound", "tab_simulate", "trigger");
+        long first = now;
+        draw();
+        assertEquals(1, started);
+        click("repeat", "trigger");
+        draw();
+        assertEquals(1, started);
+        now = first + 3798;
+        draw();
+        assertEquals(1, stopped);
+        assertEquals(1, started);
+        draw();
+        assertEquals(2, started);
+        click("stop");
+        draw();
+        panel.closeAudio();
+        assertEquals(2, stopped);
+        assertTrue(panel.draft().project().legacySound);
+        assertEquals(1, style().audio.size());
     }
 
     @Test void singleAxisDragsPreserveUnsnappedTimeAndFractionalGain() {

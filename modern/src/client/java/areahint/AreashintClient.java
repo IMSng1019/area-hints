@@ -592,9 +592,9 @@ public class AreashintClient implements ClientModInitializer {
 				area == null ? null : area.getName(), area == null ? null : area.getId());
 		TitleProject project = ClientConfig.getTitleProject();
 		TitleContext context = visit != null && project != null && project.advanced() ? titleContext(area) : null;
-		// 被接管的到达也写入旧追踪器去重，切回旧选项时不会重播已经抵达的域名。
+		// 完整工程统一按实际出队时刻播放，即便沿用旧提示音也只在此记录到达，不提前发声。
 		areahint.soundevent.DomainSoundTracker.update(area, currentDimension,
-				project != null && (visit == null || context != null && project.handlesSound(context, visit)));
+				project != null && (visit == null || context != null));
 		boolean wasVisible = titleVisibility.isVisible();
 		if (!titleVisibility.update(area == null ? null : area.getName(),
 				ClientConfig.shouldHideParentTitleOnReturn(), areaDetector::getParentAreaName)) {

@@ -151,10 +151,13 @@ class CompatRegressions(unittest.TestCase):
                     """,
                     "areahint/soundevent/TitleAudioClient.java": """
                     package areahint.soundevent;
-                    import areahint.titleeditor.TitleSequence;
+                    import areahint.titleeditor.*;
                     public class TitleAudioClient {
                         public static int generation;
                         public static int generation() { return generation; }
+                        public static TitleAudio.Clip prompt(TitleProject p, TitleContext c, TitleProject.Visit visit) {
+                            return null;
+                        }
                         public static void update(TitleSequence sequence, long ms) { sequence.advance(ms); }
                         public static void stop(TitleSequence sequence) {}
                     }

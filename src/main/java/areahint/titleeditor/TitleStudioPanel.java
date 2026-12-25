@@ -98,7 +98,9 @@ final class TitleStudioPanel {
 
     private void trigger() {
         if (sequence == null) sequence = new TitleSequence();
-        sequence.trigger(project(), context(), visit, now);
+        TitleSound sound = panel.sound();
+        sequence.trigger(project(), context(), visit, now, sound == null ? null
+                : sound.prompt(project(), context(), visit, draft().soundEvent(), draft().pitch()));
         panel.still();
     }
 

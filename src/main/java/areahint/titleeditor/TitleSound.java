@@ -53,7 +53,7 @@ public final class TitleSound {
     private List<Asset> assets;
     private TitleEditorPanel panel;
     private Supplier<Path> chooser;
-    private Clip sample;
+    private Clip sample, previewPrompt;
     private Style sampleStyle;
     private long sampleStart, lastPosition = -1, pass;
     private float sampleVolume;
@@ -113,6 +113,7 @@ public final class TitleSound {
     // 切换草稿时终止编辑器声音并刷新文件索引，保留 HUD 的会话和音符盒目录。
     void refreshPreview() {
         stop();
+        previewPrompt = null;
         previewSprites = null;
         editor.fired.clear();
         media.clear();
@@ -164,6 +165,15 @@ public final class TitleSound {
         return clip;
     }
 
+    // 真实到达和模拟进入均冻结当时的事件与音高。空轨、静音轨仍表示作者主动接管声音。
+    public Clip prompt(TitleProject project, TitleContext context, TitleProject.Visit visit, String id, float pitch) {
+        return visit == null || project.handlesSound(context, visit) ? null : prompt(id, pitch);
+    }
+
+    private Clip prompt(String id, float pitch) {
+        return validEvent(id) ? clip(new Asset(id, id, "sound", pitch, -1)) : null;
+    }
+
     public boolean audition(Asset asset, float volume) {
         return audition(new Style(), clip(asset), volume);
     }
@@ -196,7 +206,7 @@ public final class TitleSound {
             editor.end();
         } else if (simulation != null) {
             editor.sequence(simulation, now, draft.volume());
-        } else if (playing && !draft.project().legacySound) {
+        } else if (playing) {
             long ms = transport.position();
             if (pass != transport.pass() || ms < lastPosition) {
                 editor.stop();
@@ -205,7 +215,15 @@ public final class TitleSound {
             }
             lastPosition = ms;
             editor.begin();
-            editor.style(draft.style(), ms, draft.volume(), transport.speed);
+            if (draft.project().legacySound || draft.style().audio.isEmpty()) {
+                // 同一播放轮次内沿用实例，暂停恢复不会把无法定位的原生事件当成新片段。
+                if (previewPrompt == null || !previewPrompt.id.equals(draft.soundEvent()) || previewPrompt.pitch != draft.pitch()) {
+                    previewPrompt = prompt(draft.soundEvent(), draft.pitch());
+                }
+                if (previewPrompt != null && ms < previewPrompt.time.end(draft.style())) {
+                    editor.play(draft.style(), previewPrompt, ms, draft.volume(), transport.speed);
+                }
+            } else editor.style(draft.style(), ms, draft.volume(), transport.speed);
             editor.end();
         } else if (editor.active || lastPosition >= 0) stop();
     }
@@ -236,6 +254,7 @@ public final class TitleSound {
     public void reload() {
         stopHud();
         stop();
+        previewPrompt = null;
         media.clear();
         game.clear();
         previewSprites = hudSprites = null;

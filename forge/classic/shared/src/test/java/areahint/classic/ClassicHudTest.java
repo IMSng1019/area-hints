@@ -131,6 +131,23 @@ final class ClassicHudTest {
             hud.projectApplied();
             if (hud.update(editor,"Root","Wilderness","#ffffff",now+6_100_000_000L)
                     || plays.size()!=4 || stops[0]!=4) throw new AssertionError("切换工程重复触发或遗留音轨");
+
+            // 只有完整工程接管旧提示，宿主收到 customSound 后不得在入队瞬间额外响一次。
+            hud.clear();
+            project.legacySound=true;
+            project.mode=TitleProject.Mode.QUEUE;
+            active.setTitleProject(project);
+            ClassicClientSettings.save(active);
+            long first=now+7_000_000_000L;
+            if (!hud.update(editor,"Root","Wilderness","#ffffff",first) || !hud.customSound()
+                    || !hud.update(editor,"Child","Wilderness","#ffffff",first+100_000_000L) || !hud.customSound())
+                throw new AssertionError("旧提示未接管");
+            hud.due(first+3_799_000_000L);
+            if (plays.size()!=5 || plays.get(4)!=1 || stops[0]!=5) throw new AssertionError("旧提示提前响起");
+            hud.due(first+3_800_000_000L);
+            hud.due(first+3_801_000_000L);
+            hud.clear();
+            if (plays.size()!=6 || stops[0]!=6) throw new AssertionError("旧提示出队未响或重播");
         } finally {
             hud.clear();
             ClassicClientSettings.save(original);

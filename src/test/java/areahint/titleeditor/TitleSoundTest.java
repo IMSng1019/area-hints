@@ -48,6 +48,49 @@ class TitleSoundTest {
         sound.update(sequence, now, .8f);
     }
 
+    @Test void legacyEventMatchesAuditionAndWholePreviewEvenWithMutedCustomTracks() {
+        ConfigData config = new ConfigData();
+        config.setSoundEvent("test:bell");
+        config.setSoundPitch(1.25f);
+        config.setSoundLevel(.6f);
+        TitleSound sound = session();
+        TitleEditorPanel panel = new TitleEditorPanel(config, "", false, k -> k);
+        sound.attach(panel);
+        TitleDraft draft = panel.draft();
+        PreviewTransport transport = new PreviewTransport(draft.style());
+        sound.configured(draft.soundEvent(), draft.pitch());
+        assertTrue(sound.audition(sound.assets().get(0), draft.volume()));
+        sound.preview(draft, transport, null, 0);
+        sound.stop();
+        assertEquals(List.of("test:bell 0.6 1.25", "stop test:bell"), calls);
+        calls.clear();
+        transport.toggle(10, draft.style());
+        sound.preview(draft, transport, null, 10);
+        sound.preview(draft, transport, null, 11);
+        transport.toggle(20, draft.style());
+        sound.preview(draft, transport, null, 20);
+        transport.toggle(21, draft.style());
+        sound.preview(draft, transport, null, 21);
+        transport.seek(200, draft.style());
+        sound.preview(draft, transport, null, 25);
+        assertEquals(List.of("test:bell 0.6 1.25", "stop test:bell"), calls);
+        Track track = new Track();
+        track.clips.add(new Clip("test:other", 500));
+        track.muted = true;
+        draft.style().audio.add(track);
+        transport.seek(0, draft.style());
+        transport.toggle(30, draft.style());
+        sound.preview(draft, transport, null, 30);
+        assertEquals(2, calls.size());
+        draft.project().legacySound = true;
+        transport.seek(0, draft.style());
+        transport.toggle(40, draft.style());
+        sound.preview(draft, transport, null, 40);
+        sound.closePreview();
+        assertEquals(List.of("test:bell 0.6 1.25", "stop test:bell", "test:bell 0.6 1.25", "stop test:bell"), calls);
+        assertEquals(1, draft.style().audio.size());
+    }
+
     @Test void onlyMatchingAudioTakesOverAndLayoutAndSoundCanRevertSeparately() {
         Clip clip = add("minecraft:block.note_block.harp", 563);
         clip.pitch = .5f;
@@ -78,6 +121,92 @@ class TitleSoundTest {
         assertEquals("minecraft:ui.button.click", config.getSoundEvent());
         loaded.legacySound = false;
         assertTrue(loaded.sameAs(project));
+    }
+
+    @Test void eachLegacyArrivalUsesItsOwnClockAndTextModeKeepsTheRunningPrompt() {
+        style.timing = new TitleTiming(0, 300, 0);
+        project.overlapMs = 80;
+        for (TitleProject.Mode mode : TitleProject.Mode.values()) {
+            calls.clear();
+            sequence.clear();
+            project.mode = mode;
+            TitleSound sound = session();
+            Clip first = sound.prompt(project, context, Visit.FIRST, "test:first", 1.25f);
+            sequence.trigger(project, context, Visit.FIRST, 0, first);
+            sound.update(sequence, 0, .8f);
+            String name = mode == TitleProject.Mode.TEXT ? "test:first" : "test:second";
+            Clip next = sound.prompt(project, context, Visit.RETURN, name, 1.25f);
+            sequence.trigger(project, context, Visit.RETURN, 50, next);
+            next.id = "test:changed";
+            sound.update(sequence, 50, .8f);
+            sound.update(sequence, 51, .8f);
+            var starts = calls.stream().filter(s -> !s.startsWith("stop ")).toList();
+            if (mode == TitleProject.Mode.QUEUE || mode == TitleProject.Mode.TEXT) {
+                assertEquals(List.of("test:first 0.8 1.25"), starts, mode.name());
+            } else assertEquals(List.of("test:first 0.8 1.25", "test:second 0.8 1.25"), starts, mode.name());
+            sound.update(sequence, 130, .8f);
+            int stopped = mode == TitleProject.Mode.CROSSFADE || mode == TitleProject.Mode.REPLACE ? 1 : 0;
+            assertEquals(stopped, calls.stream().filter(s -> s.startsWith("stop ")).count(), mode.name());
+            sound.update(sequence, 299, .8f);
+            if (mode == TitleProject.Mode.QUEUE) assertEquals(List.of("test:first 0.8 1.25"), calls);
+            sound.update(sequence, 300, .8f);
+            sound.update(sequence, 301, .8f);
+            sound.update(sequence, 600, .8f);
+            sound.clear();
+            int total = mode == TitleProject.Mode.TEXT ? 1 : 2;
+            assertEquals(total, calls.stream().filter(s -> !s.startsWith("stop ")).count(), mode.name());
+            assertEquals(total, calls.stream().filter(s -> s.startsWith("stop ")).count(), mode.name());
+            if (total == 2) assertTrue(calls.contains("test:second 0.8 1.25"));
+            assertTrue(style.audio.isEmpty());
+        }
+    }
+
+    @Test void returnWithoutTracksQueuesBehindTheFirstVisitsCustomAudioTail() {
+        add("test:custom", 3900);
+        project.mode = TitleProject.Mode.QUEUE;
+        project.styles.add(new Style());
+        TitleProject.Rule rule = new TitleProject.Rule();
+        rule.style = 1;
+        rule.visit = Visit.RETURN;
+        project.rules.add(rule);
+        TitleSound sound = session();
+        assertNull(sound.prompt(project, context, Visit.FIRST, "test:old", 1));
+        assertNull(sound.prompt(project, context, Visit.RETURN, "none", 1));
+        play(sound, 0);
+        sequence.trigger(project, context, Visit.RETURN, 200, sound.prompt(project, context, Visit.RETURN, "test:old", 1));
+        sound.update(sequence, 3899, .8f);
+        assertEquals(List.of("test:custom 0.8 1.0"), calls);
+        sound.update(sequence, 3900, .8f);
+        sound.stopHud();
+        sound.update(sequence, 3901, .8f);
+        sound.stopHud();
+        assertEquals(List.of("test:custom 0.8 1.0", "test:old 0.8 1.0", "stop test:custom", "stop test:old"), calls);
+    }
+
+    @Test void decodedPromptUsesTheAuditionSourceAndCanBeSampledAtTheQueuedStart() throws Exception {
+        TitleSound sound = session();
+        // 模拟游戏事件已经解码成 PCM。只采一帧，避免测试占用声卡或依赖安装的游戏资源。
+        byte[] wav = TitleArchiveTest.silence(1600);
+        wav[44] = (byte) 192;
+        TitleSamplesPcm data = TitleSamplesPcm.wave(wav);
+        var cache = TitleMedia.class.getDeclaredMethod("cache", String.class, TitleSamplesPcm.class);
+        cache.setAccessible(true);
+        cache.invoke(sound.media(), "test:decoded", data);
+        sound.configured("test:decoded", 1);
+        Clip prompt = sound.prompt(project, context, Visit.FIRST, "test:decoded", 1);
+        assertTrue(prompt.sameAs(sound.clip(sound.assets().get(0))));
+        assertEquals(200, prompt.time.length(style));
+        project.mode = TitleProject.Mode.QUEUE;
+        sequence.trigger(project, context, Visit.FIRST, 0);
+        sequence.trigger(project, context, Visit.RETURN, 100, prompt);
+        float[] pcm = new float[2];
+        sequence.audio(3799, (s, ms, gain) -> fail("旧提示音提前播放"));
+        sequence.audio(3800, (s, ms, gain) -> {
+            Clip clip = s.audio.get(0).clips.get(0);
+            assertSame(data, sound.media().samples(clip.id));
+            TitlePcm.mix(data, s, clip, ms, gain * .25f, 1, pcm);
+        });
+        assertArrayEquals(new float[]{4096, 4096}, pcm);
     }
 
     @Test void audioOnlyTailDelaysQueueAndUsesTheSameClockAsHud() {

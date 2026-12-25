@@ -42,6 +42,7 @@ public final class TitleSequence {
     // 一次触发占用一个播放项，其中可包含多个图层和时间轴片段。
     private static final class Entry {
         final Style style;
+        Style soundStyle;
         final int index;
         final boolean legacyFont, typography;
         final List<Row> rows = new ArrayList<>();
@@ -49,6 +50,7 @@ public final class TitleSequence {
 
         Entry(Style style, TitleContext context, int index, long start, boolean legacyFont) {
             this.style = style;
+            soundStyle = style;
             this.legacyFont = legacyFont;
             this.index = index;
             this.start = start;
@@ -78,6 +80,17 @@ public final class TitleSequence {
             for (Row row : rows) status[row.index] = 1;
             rows.removeIf(row -> !available(row.index, status));
             retime();
+        }
+
+        // 旧提示音只在播放快照里成为片头音，不给草稿添加音轨，也不延长原样式的排队时长。
+        void prompt(TitleAudio.Clip clip) {
+            if (clip == null || !style.audio.isEmpty()) return;
+            soundStyle = new Style();
+            soundStyle.timing = style.timing;
+            soundStyle.startMs = style.startMs;
+            TitleAudio.Track track = new TitleAudio.Track();
+            track.clips.add(clip.copy());
+            soundStyle.audio.add(track);
         }
 
         private boolean available(int index, byte[] status) {
@@ -142,7 +155,7 @@ public final class TitleSequence {
         boolean compatible(Entry next) {
             return index == next.index && legacyFont == next.legacyFont && style.startMs == next.style.startMs
                     && style.timing.sameAs(next.style.timing) && style.sameLayout(next.style)
-                    && TitleAudio.same(style.audio, next.style.audio);
+                    && TitleAudio.same(soundStyle.audio, next.soundStyle.audio);
         }
     }
 
@@ -203,10 +216,15 @@ public final class TitleSequence {
     }
 
     public void trigger(TitleProject project, TitleContext context, Visit visit, long now) {
+        trigger(project, context, visit, now, null);
+    }
+
+    public void trigger(TitleProject project, TitleContext context, Visit visit, long now, TitleAudio.Clip prompt) {
         if (visit == null) return;
         int rule = project.match(context, visit);
         int index = rule < 0 ? 0 : project.rules.get(rule).style;
         Entry next = new Entry(project.effectiveStyle(index).copy(), context, index, now, project.legacyFont);
+        next.prompt(prompt);
         if (mode != project.mode) clear();
         mode = project.mode;
         advance(now);
@@ -223,8 +241,8 @@ public final class TitleSequence {
                     if (now - last.start < Math.min(last.reusableUntil(), next.reusableUntil()) && last.compatible(next)) {
                         next.start = last.start;
                         // 复用同一播放实例，换字时不重启正在响的片段。
-                        next.style.audio.clear();
-                        next.style.audio.addAll(last.style.audio);
+                        next.soundStyle.audio.clear();
+                        next.soundStyle.audio.addAll(last.soundStyle.audio);
                     }
                     clear();
                     break;
@@ -275,9 +293,9 @@ public final class TitleSequence {
         // 新地点先分配音轨额度，避免交叠或并行时旧地点的尾声挤掉本次提示音。
         for (int i = clips.size() - 1; i >= 0; i--) {
             Entry item = clips.get(i);
-            if (now < item.start || item.style.audio.isEmpty()) continue;
+            if (now < item.start || item.soundStyle.audio.isEmpty()) continue;
             float opacity = item.fadeMs == 0 ? 1 : Math.max(0, 1 - (float) (now - item.fadeAt) / item.fadeMs);
-            consumer.sample(item.style, now - item.start, opacity);
+            consumer.sample(item.soundStyle, now - item.start, opacity);
         }
     }
 

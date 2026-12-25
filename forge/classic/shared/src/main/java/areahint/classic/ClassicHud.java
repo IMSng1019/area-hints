@@ -5,6 +5,7 @@ import areahint.font.TitleFont;
 import areahint.font.TitleSprites;
 import areahint.titleeditor.TitleMedia;
 import areahint.data.ConfigData;
+import areahint.titleeditor.TitleAudio;
 import areahint.titleeditor.TitleContext;
 import areahint.titleeditor.TitleContext.Part;
 import areahint.titleeditor.TitleEditorPanel;
@@ -264,10 +265,14 @@ public final class ClassicHud {
         syncAudio(now);
         String normalized = TitlePlayback.normalizeSubtitle(sub);
         String body = normalized == null ? "" : normalized;
-        TitleProject project = ClassicClientSettings.get().getTitleProject();
+        ConfigData config = ClassicClientSettings.get();
+        TitleProject project = config.getTitleProject();
         // 工程以真实到达为准，纯时长方案也能区分同名联合域名。无工程时保留原来的文本去重。
         boolean managed = context != null && project != null;
-        customSound = managed && project.handlesSound(context,visit);
+        // 所有完整工程的旧提示音都随队列启动；宿主仍负责未启用工程和纯时长方案的旧提示。
+        TitleAudio.Clip prompt = managed && project.advanced() && sound != null
+                ? sound.prompt(project,context,visit,config.getSoundEvent(),config.getSoundPitch()) : null;
+        customSound = prompt != null || managed && project.handlesSound(context,visit);
         boolean trigger = managed ? visit != null : sequenced || started == 0 || !next.equals(path)
                 || !body.equals(subtitle) || !Objects.equals(color,subtitleColor);
         // 即使不播放动画也更新当前域名文本，供调试信息和后续切换使用。
@@ -280,12 +285,11 @@ public final class ClassicHud {
             sequenced = managed && project.advanced();
             if (sequenced) {
                 // 静音工程也会排队和并行，仅在设置快照发生变化且下一次触发时比较创作内容。
-                ConfigData config = ClassicClientSettings.get();
                 if (sequenceConfig != null && sequenceConfig != config
                         && !Objects.equals(sequenceConfig.titleProjectJson(), config.titleProjectJson())) stopSequence();
                 sequenceConfig = config;
-                if (!project.legacySound && project.hasCustomSound()) audioConfig = config;
-                sequence.trigger(project,context,visit,sequenceMs(now));
+                if (prompt != null || !project.legacySound && project.hasCustomSound()) audioConfig = config;
+                sequence.trigger(project,context,visit,sequenceMs(now),prompt);
                 syncAudio(now);
             } else {
                 stopSequence();

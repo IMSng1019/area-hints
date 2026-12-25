@@ -43,7 +43,7 @@ public final class TitleSequence {
     private static final class Entry {
         final Style style;
         final int index;
-        final boolean legacyFont;
+        final boolean legacyFont, typography;
         final List<Row> rows = new ArrayList<>();
         long start, fadeAt, fadeMs, duration, visualEnd, textEnd;
 
@@ -53,7 +53,7 @@ public final class TitleSequence {
             this.index = index;
             this.start = start;
             boolean solo = style.soloing();
-            boolean typography = style.typeset();
+            typography = style.typeset(solo);
             for (int i = 0; i < style.layers.size(); i++) {
                 Layer layer = style.layers.get(i);
                 if (layer.hidden || solo && !layer.solo || layer.clips.isEmpty()) {
@@ -63,7 +63,9 @@ public final class TitleSequence {
                 // 图片没有文字占位。切换来源时也要清掉上一次的字素计划，避免沿用旧时长。
                 boolean image = layer.source == Source.IMAGE;
                 List<TitleContext.Part> parts = image ? Collections.emptyList() : context.parts(layer);
-                boolean visible = layer.bind(style, parts, typography);
+                // 只有旧版标准主副行沿用平台的整行排版。自定义来源即使未调整外观也要按字素实测。
+                boolean standard = layer.source == Source.TITLE || layer.source == Source.SUBTITLE;
+                boolean visible = layer.bind(style, parts, typography || !standard);
                 if (image ? layer.art == null : !visible) continue;
                 for (TitleTimeline.Clip clip : layer.clips) {
                     if (clip.length(style) <= 0) continue;
@@ -171,6 +173,8 @@ public final class TitleSequence {
             this.gap = gap;
             this.columns = columns;
         }
+
+        boolean typography() { return entry.typography; }
 
         // 自动换行可能改变按行固定间隔的真实入场时长，首帧就用新时钟重新采样。
         void reflow() {

@@ -23,6 +23,7 @@ final class TitleTypeset {
     private final float size, stretch;
     private final boolean subtitle, decorated;
     final int[] lines;
+    final boolean singleLine;
     final float width, height, scale, inset;
     private final List<Cell> cells = new ArrayList<>();
 
@@ -148,6 +149,7 @@ final class TitleTypeset {
         float w = Math.max(.1f, vertical ? cross : longest), h = vertical ? longest : cross;
         float fit = f.fit == Fit.MANUAL ? size : Math.min(size, Math.min(limit / w, room / Math.max(1, h)));
         scale = fit;
+        singleLine = line == 1 && fit == size;
         width = Math.max(Math.min(limit, f.minWidth), w * fit);
         height = h * fit;
         inset = margin;

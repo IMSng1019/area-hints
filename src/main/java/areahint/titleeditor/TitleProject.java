@@ -173,8 +173,11 @@ public final class TitleProject {
 
         public boolean visible(Layer layer) { return !layer.hidden && (layer.solo || !soloing()); }
 
-        boolean typeset() {
-            for (Layer layer : layers) if (layer.typeset()) return true;
+        boolean typeset(boolean solo) {
+            // 没有参与排版的轨道不能让标准主副行改用逐字绘制。
+            for (Layer layer : layers) {
+                if (!layer.hidden && (!solo || layer.solo) && !layer.clips.isEmpty() && layer.typeset()) return true;
+            }
             return false;
         }
 

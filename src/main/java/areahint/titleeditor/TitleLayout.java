@@ -136,8 +136,12 @@ public final class TitleLayout {
             }
             boolean subtitle = layer.source == Source.SUBTITLE;
             scale = layer.scale * (subtitle ? subtitleScale : titleScale);
-            if (layer.glyphs != null) {
-                text = TitleTypeset.measure(layer, screenW, screenH, scale, fontHeight, painter);
+            TitleTypeset layout = layer.glyphs == null ? null
+                    : TitleTypeset.measure(layer, screenW, screenH, scale, fontHeight, painter);
+            // 先确定是否需要缩小或换行，只有无需逐字处理的普通短行可交回平台整行绘制。
+            if (layout != null && (frame.typography() || !layout.singleLine || row.parts.size() != 1
+                    || row.parts.get(0).text.indexOf('§') >= 0)) {
+                text = layout;
                 height = text.height;
                 width = text.width;
                 advance = layer.floating || layer.format.anchor != TitleFormat.Anchor.FLOW ? 0

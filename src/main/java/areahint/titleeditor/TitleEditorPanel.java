@@ -144,8 +144,11 @@ public final class TitleEditorPanel {
     public void sound(TitleSound sound) { audio = sound; }
     TitleSound sound() { return audio; }
     boolean canPaint() { return audio != null || projectMedia != null; }
-    String addImage(Path file, TitleMedia media) throws java.io.IOException {
-        return hasProjects() ? projects.addImage(file) : media.add(file);
+    java.util.Set<String> reservedForImport() throws java.io.IOException {
+        if (hasProjects()) return projects.reservedForImport();
+        java.util.Set<String> ids = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        if (draft.canEditTiming()) ids.addAll(TitleResources.files(new TitleDocument("", draft)));
+        return ids;
     }
 
     void paint(String id, boolean edit) {

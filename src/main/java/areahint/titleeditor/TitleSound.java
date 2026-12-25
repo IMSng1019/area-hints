@@ -143,8 +143,11 @@ public final class TitleSound {
     }
 
     public String add(Path file) throws IOException {
-        String id = panel != null && file != null && file.getFileName() != null && TitleMedia.validImage(file.getFileName().toString())
-                ? panel.addImage(file, media) : media.add(file);
+        return add(file, panel == null ? Collections.<String>emptySet() : panel.reservedForImport());
+    }
+
+    String add(Path file, java.util.Set<String> reserved) throws IOException {
+        String id = media.add(file, reserved);
         assets = null;
         return id;
     }

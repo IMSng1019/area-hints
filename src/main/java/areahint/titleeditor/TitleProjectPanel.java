@@ -151,10 +151,10 @@ final class TitleProjectPanel {
         return ids;
     }
 
-    // 拖入新图与重新链接遵守同一条同名保护规则，不能在取消前自动修补别的工程。
-    String addImage(Path file) throws IOException {
+    // 一批文件只扫描一次工程目录，拖入和选择器都不能自动补齐其他工程的缺件。
+    Set<String> reservedForImport() throws IOException {
         library.refresh();
-        return media.add(file, reserved(new TitleDocument(name, panel.draft())));
+        return reserved(new TitleDocument(name, panel.draft()));
     }
 
     private TitleDocument snapshot(String title) throws IOException {

@@ -104,7 +104,7 @@ final class TitleArtPanel {
                 screenshot = new TitleScreenshotPanel(this, TitleMedia.reference(paths.get(0)));
                 waiting = false;
             } else {
-                String id = work.panel.addImage(paths.get(0), media);
+                String id = media.add(paths.get(0), work.panel.reservedForImport());
                 if (paint != null) paint.add(id);
                 else open(id);
             }

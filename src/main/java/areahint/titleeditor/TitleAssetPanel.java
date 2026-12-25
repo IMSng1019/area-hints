@@ -63,9 +63,16 @@ final class TitleAssetPanel {
         work.tracks.seek(work.transport.position());
         String id = null;
         boolean failed = false;
+        java.util.Set<String> reserved;
+        try {
+            reserved = work.panel.reservedForImport();
+        } catch (IOException | RuntimeException unavailable) {
+            importFailed();
+            return;
+        }
         for (Path file : paths) {
             try {
-                id = work.panel.sound().add(file);
+                id = work.panel.sound().add(file, reserved);
             } catch (IOException | RuntimeException badFile) {
                 failed = true;
             }

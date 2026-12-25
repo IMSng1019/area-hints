@@ -59,7 +59,7 @@ class TitleArchiveTest {
         return clip;
     }
 
-    private static byte[] silence(int frames) {
+    static byte[] silence(int frames) {
         ByteBuffer data = ByteBuffer.allocate(44 + frames).order(ByteOrder.LITTLE_ENDIAN);
         data.putInt(0x46464952).putInt(36 + frames).putInt(0x45564157);
         data.putInt(0x20746d66).putInt(16).putShort((short) 1).putShort((short) 1);

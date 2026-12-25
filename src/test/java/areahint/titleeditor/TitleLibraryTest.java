@@ -230,6 +230,94 @@ class TitleLibraryTest implements TitleEditorPanel.Canvas {
         return png;
     }
 
+    private TitleSound attach() {
+        TitleSound sound = new TitleSound(dir, (namespace, path) -> null, (id, gain, pitch) -> () -> {});
+        sound.attach(panel);
+        panel.projects(dir, () -> {});
+        return sound;
+    }
+
+    private static TitleAudio.Clip missingBell(TitleProject.Style style, String id) {
+        TitleAudio.Track track = new TitleAudio.Track();
+        style.audio.add(track);
+        TitleAudio.Clip clip = new TitleAudio.Clip(id, 1000);
+        track.clips.add(clip);
+        clip.time.trim(style, 100, 1000);
+        clip.time.animation.put(TitleAnimation.Property.OPACITY, new TitleAnimation.Key(200, .4f));
+        return clip;
+    }
+
+    @Test void droppingAudioThenCancelingDoesNotRepairAnotherProjectOrExportItsData() throws Exception {
+        var a = new TitleDocument("A", panel.draft());
+        missingBell(a.project.styles.get(0), "bell.wav");
+        var saved = library.save(a, null);
+        var sound = attach();
+        Path wav = Files.write(dir.resolve("bell.wav"), TitleArchiveTest.silence(8000));
+        panel.importFiles(List.of(wav));
+        assertEquals(Action.CANCEL, click("cancel"));
+        sound.closePreview();
+        media.clear();
+        assertFalse(media.available("bell.wav"));
+        assertTrue(media.available("bell-2.wav"));
+        assertEquals(List.of("bell.wav"), TitleResources.files(library.open(saved.id).doc));
+        open();
+        attach();
+        click("projects", "project_open", "project_confirm");
+        try (var zip = new java.util.zip.ZipFile(dir.resolve("title-exports/A.areahints").toFile())) {
+            assertEquals(2, zip.size(), "缺件工程仅导出清单和工程");
+        }
+        click("project_export");
+        panel.importFiles(List.of(wav));
+        var linked = panel.draft().style().audio.get(0).clips.get(0);
+        assertEquals("bell-2.wav", linked.id);
+        assertEquals(100, linked.time.headMs);
+        assertEquals(.4f, linked.time.animation.value(TitleAnimation.Property.OPACITY, 200));
+        click("project_back", "project_back");
+        assertTrue(panel.key(90, 100, true, false));
+        assertEquals("bell.wav", panel.draft().style().audio.get(0).clips.get(0).id);
+        assertFalse(media.available("bell.wav"));
+        assertEquals(List.of("bell-2.wav"), media.files());
+    }
+
+    @Test void pickerRespectsActiveSavedAndDraftReservationsEvenAfterSaveAndApply() throws Exception {
+        var project = new TitleProject(TitleTiming.DEFAULT);
+        missingBell(project.styles.get(0), "BELL.WAV");
+        active.setTitleProject(project);
+        open();
+        var sound = attach();
+        var a = new TitleDocument("A", panel.draft());
+        missingBell(a.project.styles.get(0), "bell-2.wav");
+        library.save(a, null);
+        click("projects");
+        name("project_new", "B");
+        missingBell(panel.draft().style(), "Bell-3.wav");
+        Path wav = Files.write(dir.resolve("bell.wav"), TitleArchiveTest.silence(8000));
+        sound.chooser(() -> wav);
+        sound.choose();
+        assertEquals(List.of("bell-4.wav"), media.files());
+        panel.importFiles(List.of(Files.copy(wav, dir.resolve("other.wav"))));
+        click("projects", "project_save", "project_confirm", "project_back", "apply");
+        panel.mergeInto(active);
+        assertEquals(List.of("bell-4.wav"), media.files());
+        for (String id : List.of("BELL.WAV", "bell-2.wav", "Bell-3.wav")) assertFalse(media.available(id));
+    }
+
+    @Test void fontAndImageImportsProtectMissingLayerAndAttachmentNames() throws Exception {
+        Path font = List.of("C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/System/Library/Fonts/Supplemental/Arial.ttf").stream().map(Path::of).filter(Files::isRegularFile)
+                .findFirst().orElse(null);
+        org.junit.jupiter.api.Assumptions.assumeTrue(font != null);
+        var a = new TitleDocument("A", panel.draft());
+        a.project.styles.get(0).layers.get(0).format.font = "Bell.TTF";
+        a.images.add("ICON.png");
+        library.save(a, null);
+        attach();
+        panel.importFiles(List.of(image(), Files.copy(font, dir.resolve("bell.ttf"))));
+        assertEquals(List.of("bell-2.ttf", "icon-2.png"), media.files());
+        assertFalse(media.available("Bell.TTF"));
+        assertFalse(media.available("ICON.png"));
+    }
+
     @Test void linkingTheSameBasenameLeavesTheActiveMissingReferenceUntouchedUntilApply() throws Exception {
         Path png = image();
         String id = png.getFileName().toString();

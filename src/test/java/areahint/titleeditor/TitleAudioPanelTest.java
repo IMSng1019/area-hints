@@ -303,6 +303,36 @@ class TitleAudioPanelTest implements TitleEditorPanel.Canvas {
         assertEquals(1, style().audio.size());
     }
 
+    @Test void visualAndAudioTargetButtonsFollowTheSubtitleAndUndoTogetherWithTheirOwnClip() {
+        click("tab_create", "show_clip", "clip_follow", "clip_anchor", "clip_anchor");
+        var visual = panel.workspace.clip();
+        assertSame(style().layers.get(1), visual.target);
+        assertEquals(3500, visual.start(style()));
+        click("tab_audio");
+        drop();
+        click("audio_follow", "audio_follow", "audio_anchor", "audio_anchor");
+        enter("audio_start", "71");
+        Clip note = panel.workspace.audio.clip();
+        assertSame(style().layers.get(1), note.time.target);
+        assertEquals(3550, note.time.start(style()));
+        click("audio_follow");
+        assertFalse(note.time.linked);
+        click("undo");
+        note = panel.workspace.audio.clip();
+        assertSame(style().layers.get(1), note.time.target);
+        click("tab_simulate", "sample_no_sub", "tab_audio", "restart");
+        now += 3550;
+        draw();
+        assertEquals(0, started);
+        click("tab_simulate", "sample_example", "tab_audio", "restart");
+        now += 3550;
+        draw();
+        assertEquals(1, started);
+        draw();
+        panel.closeAudio();
+        assertEquals(1, stopped);
+    }
+
     @Test void singleAxisDragsPreserveUnsnappedTimeAndFractionalGain() {
         click("tab_audio");
         drop();

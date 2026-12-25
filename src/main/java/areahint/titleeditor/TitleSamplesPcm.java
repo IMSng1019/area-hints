@@ -31,8 +31,10 @@ final class TitleSamplesPcm {
     static final class Waveform {
         private static final int BLOCK = 32;
         private final char[] peaks, blocks;
+        final int decodedBytes;
 
         Waveform(TitleSamplesPcm data) {
+            decodedBytes = data.bytes();
             peaks = new char[(int) data.duration];
             blocks = new char[(peaks.length + BLOCK - 1) / BLOCK];
             for (int ms = 0; ms < peaks.length; ms++) {

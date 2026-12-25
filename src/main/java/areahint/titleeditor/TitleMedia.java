@@ -357,6 +357,12 @@ public final class TitleMedia {
         return data == null ? null : data.waveform;
     }
 
+    // 采样被淘汰后波形仍保留实际解码大小，预算预检不能触发文件读取。
+    int knownBytes(String id) {
+        TitleSamplesPcm.Waveform wave = waves.get(id);
+        return wave == null ? 0 : wave.decodedBytes;
+    }
+
     // 客户端线程只在首次引用或重载后解码，失败同样缓存，播放线程仅接收不可变的采样。
     TitleSamplesPcm samples(String id) {
         if (id == null) return null;

@@ -72,6 +72,35 @@ class TitleMediaTest {
         assertEquals(0, media.peak(original, 0, 100));
     }
 
+    @Test void saturatedMixerDoesNotDecodeAnEvictedSampleAgainUntilThereIsRoom() throws Exception {
+        TitleMedia media = new TitleMedia(root, null);
+        String id = media.add(Files.write(root.resolve("outside.wav"), wave(800, 1, 2).array()));
+        assertEquals(100, media.duration(id));
+        // 模拟大工程占满并发预算、PCM 缓存已淘汰该文件，但存有波形的情形，不实际分配数百 MiB。
+        var entries = TitleMedia.class.getDeclaredField("loaded");
+        entries.setAccessible(true);
+        var samples = (java.util.Map<?, ?>) entries.get(media);
+        samples.remove(id);
+        var used = TitlePcm.class.getDeclaredField("bytes");
+        used.setAccessible(true);
+        TitlePcm mixer = new TitlePcm(media);
+        Style style = new Style();
+        Clip clip = new Clip(id, 100);
+        for (int ms = 0; ms < 64; ms++) {
+            mixer.begin();
+            used.setInt(mixer, 128 * 1024 * 1024 - 1);
+            assertTrue(mixer.play(clip, style, clip, ms, 1, 1));
+            assertFalse(samples.containsKey(id), "没有容量仍在读取已淘汰的采样");
+        }
+        mixer.begin();
+        assertTrue(mixer.play(clip, style, clip, 64, 1, 1));
+        assertNotNull(samples.get(id));
+        assertEquals(1600, used.getInt(mixer));
+        assertTrue(mixer.play(new Object(), style, clip, 64, 1, 1));
+        assertEquals(1600, used.getInt(mixer));
+        mixer.close();
+    }
+
     @Test void imageAndLayerFontShareTheCatalogWithoutChangingThePublicFont() throws Exception {
         var media = new TitleMedia(root, null);
         Path png = root.resolve("图像.png");

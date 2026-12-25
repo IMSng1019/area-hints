@@ -297,13 +297,15 @@ final class TitleAudioPanel {
             });
         }
         work.button(c, "audio_anchor", t(TitleTracksPanel.BINDINGS[time.anchor.ordinal()]), x, y + row * 5,
-                half - 1, bh, false, () -> {
+                w / 3 - 1, bh, false, () -> {
                     Anchor next = Anchor.values()[(time.anchor.ordinal() + 1) % Anchor.values().length];
                     time.bind(style(), next);
                     if (next != Anchor.FIXED && next != Anchor.RATIO) time.offsetMs = 0;
                 });
+        tracks.follow(c, "audio_follow", time, null, x + w / 3, y + row * 5, w / 3 - 1, bh);
         String start = tracks.format(time.start(style()));
-        work.field(c, "audio_start", t("start") + " " + start + " " + tracks.unit(), start, x + half, y + row * 5, half, bh, raw -> {
+        work.field(c, "audio_start", t("start") + " " + start + " " + tracks.unit(), start,
+                x + w / 3 * 2, y + row * 5, w - w / 3 * 2, bh, raw -> {
             long value = tracks.parse(raw);
             if (value > time.latestStart(style())) throw new IllegalArgumentException();
             if (raw.equals(start)) time.restore(initial);
@@ -327,7 +329,7 @@ final class TitleAudioPanel {
                     });
         }
         int space = h - row * 7;
-        if (space >= 42) source(c, time, clip.id, x + 4, y + row * 7, w - 8, space);
+        if (space >= 42) source(c, clip.playback(style()).time, clip.id, x + 4, y + row * 7, w - 8, space);
     }
 
     // 在完整源波形上标出保留区间，便于分割后找回两个切点外的素材。
@@ -449,13 +451,15 @@ final class TitleAudioPanel {
     private int pointY(int y, int h, float value) { return y + h - 4 - Math.round((h - 8) * value); }
 
     private void waveform(Canvas c, Clip clip, TitleTrackAxis axis, int y, int h, boolean focus, boolean dim) {
-        TitleTimeline.Clip time = clip.time;
         Style s = style();
+        // 波形逐列采样，仅在本行开始时解析一次可能嵌套的图层时钟。
+        Clip resolved = clip.playback(s);
+        TitleTimeline.Clip time = resolved.time;
         long start = time.start(s), end = time.end(s);
         int a = axis.pixel(start), b = axis.pixel(end);
         int l = Math.max(axis.x, a), r = Math.min(axis.right + 1, Math.max(a + 1, b));
         if (r <= l) return;
-        dim |= clip.muted;
+        dim |= clip.muted || !clip.time.available(s);
         c.box(l, y, r, y + h, dim ? 0xff3a4350 : focus ? 0xff145157 : 0xff253f59);
         TitleSound sound = work.panel.sound();
         boolean samples = sound != null && sound.duration(clip.id) > 0;
@@ -470,7 +474,7 @@ final class TitleAudioPanel {
                 int peak = Math.round(sound.peak(clip.id, source, Math.max(source + 1, to)) * (h / 2 - 2));
                 c.box(px, mid - peak, px + 1, mid + peak + 1, dim ? 0xff666e7a : focus ? 0xff45acac : 0xff5280ab);
             }
-            float value = envelope ? time.animation.value(Property.OPACITY, source, time.timing) : clip.gain(s, ms);
+            float value = envelope ? time.animation.value(Property.OPACITY, source, time.timing) : resolved.gain(s, ms);
             int py = pointY(y, h, value);
             if (previous == -1) previous = py;
             c.box(px, Math.min(previous, py), px + 1, Math.max(previous, py) + 1, dim ? MUTED : 0xffffc574);
@@ -483,10 +487,10 @@ final class TitleAudioPanel {
         if (b == r) c.box(Math.max(l, r - 2), y + 2, r, y + h - 2, MUTED);
         if (!envelope && work.studio.audio()) return;
         Key active = envelope && focus ? keys.current() : null;
-        for (Key key : time.animation.channel(Property.OPACITY)) {
+        for (Key key : clip.time.animation.channel(Property.OPACITY)) {
             long ms = time.keyTime(s, key);
             if (ms < 0 || !axis.visible(ms)) continue;
-            int px = axis.pixel(ms), py = pointY(y, h, envelope ? key.value : clip.gain(s, Math.min(ms, end - 1)));
+            int px = axis.pixel(ms), py = pointY(y, h, envelope ? key.value : resolved.gain(s, Math.min(ms, end - 1)));
             c.box(px - 2, py - 2, px + 3, py + 3, key == active ? WHITE : 0xffffc574);
         }
     }

@@ -3,6 +3,7 @@ package areahint.titleeditor;
 import areahint.titleeditor.TitleAudio.Clip;
 import areahint.titleeditor.TitleProject.Style;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.concurrent.locks.LockSupport;
@@ -14,13 +15,14 @@ import javax.sound.sampled.SourceDataLine;
 
 /** 客户端每帧提交一次播放快照。所有游戏采样和本地音频在同一条输出线上按播放头混音。 */
 public final class TitlePcm implements AutoCloseable {
+    private static final int BYTE_LIMIT = 128 * 1024 * 1024;
     private static final int RATE = 48000, BLOCK_MS = 5, BLOCK = RATE * BLOCK_MS / 1000;
     private static final AudioFormat OUTPUT = new AudioFormat(RATE, 16, 2, true, false);
     private static volatile long retryAt;
     private static boolean prepared;
     private final TitleMedia media;
     private Map<Object, Voice> active = new IdentityHashMap<>(), pending = new IdentityHashMap<>();
-    private final Map<TitleSamplesPcm, Boolean> sources = new IdentityHashMap<>();
+    private final Map<String, TitleSamplesPcm> sources = new HashMap<>();
     private long now;
     private int bytes;
     private boolean seek;
@@ -61,14 +63,17 @@ public final class TitlePcm implements AutoCloseable {
         Voice old = active.get(token);
         boolean unchanged = old != null && old.clip.sameAs(clip) && old.style.startMs == style.startMs
                 && old.style.timing.sameAs(style.timing);
-        TitleSamplesPcm data = unchanged ? old.data : media.samples(clip.id);
-        if (data == null) return false;
-        // 同一采样只计一次，限制同时引用的解码内存，避免超大工程挤占整个客户端。
-        if (!sources.containsKey(data)) {
-            if (bytes + data.bytes() > 128 * 1024 * 1024) return true;
+        TitleSamplesPcm data = sources.get(clip.id);
+        // 已知超预算的采样等容量恢复后再读。同帧重复引用复用已提交数据，不受素材缓存淘汰影响。
+        if (data == null) {
+            if (!unchanged && media.knownBytes(clip.id) > BYTE_LIMIT - bytes) return true;
+            data = unchanged ? old.data : media.samples(clip.id);
+            if (data == null) return false;
+            if (data.bytes() > BYTE_LIMIT - bytes) return true;
             bytes += data.bytes();
-            sources.put(data, true);
+            sources.put(clip.id, data);
         }
+        unchanged = unchanged && old.data == data;
         boolean running = unchanged && speed == old.speed && elapsedMs >= old.elapsed
                 && Math.abs(old.position(now) - elapsedMs) < 20 * speed;
         if (old != null && !running) seek = true;

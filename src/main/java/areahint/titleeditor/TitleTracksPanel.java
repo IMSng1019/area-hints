@@ -516,6 +516,33 @@ final class TitleTracksPanel {
         }
     }
 
+    // 视觉和音频共用同一组目标。× 为独立播放，? 表示原图层已被删除。
+    void follow(Canvas c, String id, Clip clip, Layer owner, int x, int y, int w, int h) {
+        Style style = work.style();
+        List<Layer> layers = style.layers;
+        int selected = layers.indexOf(clip.target);
+        String label = work.t("layer") + (clip.linked ? " ?" : " ×");
+        if (selected >= 0) {
+            String type = work.t(TitleStudioPanel.SOURCES[clip.target.source.ordinal()]);
+            label = "#" + (selected + 1) + " " + type.replace("%s", Integer.toString(clip.target.n));
+        }
+        work.button(c, id, label, x, y, w, h, clip.linked, () -> {
+            for (int i = selected + 1; i < layers.size(); i++) {
+                Layer next = layers.get(i);
+                if (owner != null && !TitleFollow.accepts(layers, owner, next)) continue;
+                clip.follow(style, next);
+                return;
+            }
+            clip.follow(style, null);
+        });
+        if (work.mouseX >= x && work.mouseX < x + w && work.mouseY >= y && work.mouseY < y + h) {
+            String offset = clip.offsetMs == 0 || clip.anchor == Anchor.FIXED ? ""
+                    : (clip.offsetMs < 0 ? " " : " +") + format(clip.offsetMs) + " " + unit();
+            work.hint(work.t("binding") + " · " + label + " · " + work.t(BINDINGS[clip.anchor.ordinal()])
+                    + offset + " → " + format(clip.start(style)) + " " + unit());
+        }
+    }
+
     // 右侧显示整份素材的三段源时长，同时显示实际裁剪、拉伸后的片长与结束点。
     void clipProperties(Canvas c, int x, int y, int w, int h) {
         Layer layer = work.layer();
@@ -535,11 +562,12 @@ final class TitleTracksPanel {
             return;
         }
         work.button(c, "clip_anchor", work.t("binding") + " · " + work.t(BINDINGS[clip.anchor.ordinal()]),
-                x, y + step, w, row, false, () -> {
+                x, y + step, w / 2 - 1, row, false, () -> {
                     Anchor next = Anchor.values()[(clip.anchor.ordinal() + 1) % Anchor.values().length];
                     clip.bind(style, next);
                     if (next != Anchor.FIXED && next != Anchor.RATIO) clip.offsetMs = 0;
                 });
+        follow(c, "clip_follow", clip, layer, x + w / 2, y + step, w - w / 2, row);
         Clip snapshot = new Clip();
         snapshot.restore(clip);
         String start = format(clip.start(style));

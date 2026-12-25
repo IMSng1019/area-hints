@@ -28,7 +28,7 @@ final class TitleStudioPanel {
 
     private final TitleEditorPanel panel;
     private final Function<String, String> translate;
-    private final String titleStyle;
+    private String titleStyle;
     private int tab, rule, layer;
     private int sampleLevel = 4;
     private Kind kind = Kind.NORMAL;
@@ -50,6 +50,14 @@ final class TitleStudioPanel {
     private TitleDraft draft() { return panel.draft(); }
     private TitleProject project() { return draft().project(); }
     private String t(String name) { return panel.t(name); }
+    String styleLabel(String id) { return translate.apply("screen.areahint.config.value.style." + id); }
+    // 改公共格式和撤销只更新文字来源，保留当前编辑样式、播放头及分配规则。
+    void formatChanged(String style) {
+        if (style.equals(titleStyle)) return;
+        titleStyle = style;
+        if (live != null) live = live.withStyle(style);
+        sample = null;
+    }
     boolean quick() { return tab == QUICK; }
     boolean creating() { return tab == CREATE || audio(); }
     boolean audio() { return tab == AUDIO; }

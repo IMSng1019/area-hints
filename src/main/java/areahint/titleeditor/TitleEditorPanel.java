@@ -31,6 +31,7 @@ public final class TitleEditorPanel {
     private TitleDraft draft, beforeInput;
     private PreviewTransport transport;
     private TitleStudioPanel studio;
+    private TitleQuickPanel quickOptions;
     TitleWorkspace workspace;
     private TitleProjectPanel projects;
     private TitleArtPanel art;
@@ -79,12 +80,14 @@ public final class TitleEditorPanel {
         transport = new PreviewTransport(draft.timing());
         studio = new TitleStudioPanel(this, translate, draft.titleStyle());
         workspace = new TitleWorkspace(this, studio, transport);
+        quickOptions = new TitleQuickPanel(workspace);
         liveContext(localContext);
         still();
         updateInfo();
     }
 
     void updateInfo() {
+        studio.formatChanged(draft.titleStyle());
         String id = draft.fontId();
         fontInfo = t("font") + " " + (id.isEmpty() ? initialFont : "minecraft".equals(id) ? "Minecraft" : id);
         titleStyle = translate.apply("screen.areahint.config.value.style." + draft.titleStyle());
@@ -111,6 +114,7 @@ public final class TitleEditorPanel {
         option(c, "projects", t("projects"), x, y, w, h, false, null);
     }
     boolean hasProjects() { return projects != null && draft.canEditTiming(); }
+    String projectHeading() { return hasProjects() ? projects.heading() : t("untitled"); }
 
     String t(String name) { return translate.apply("areahint.title_editor." + name); }
     String panLabel() { return translate.apply("vizedit.tool.pan"); }
@@ -195,6 +199,12 @@ public final class TitleEditorPanel {
             }
         }
         if (audio == null) return;
+        if (quickOptions.fonts()) {
+            quickOptions.importFonts(paths);
+            hits.clear();
+            return;
+        }
+        if (quickOptions.visible()) quickOptions.close();
         openAudio();
         expanded = false;
         workspace.audio.library.importFiles(paths);
@@ -246,6 +256,11 @@ public final class TitleEditorPanel {
         studio.now(nowMs);
         transport.advance(nowMs, draft.style());
         if (audio != null) audio.preview(draft, transport, studio.simulation(), nowMs);
+        if (quickOptions.visible()) {
+            quickOptions.draw(c, width, height);
+            showTooltip(c, width);
+            return;
+        }
         if (studio.creating() && !expanded) {
             workspace.draw(c, width, height, mouseX, mouseY, nowMs, hasLive, failed);
             showTooltip(c, width);
@@ -276,15 +291,21 @@ public final class TitleEditorPanel {
         c.box(0, 0, width, height, 0xe00b1019);
         c.box(x, y, right, bottom, 0xff141e2c);
         c.box(x, y, x + 3, y + 20, ACCENT);
-        int badge = Math.min(w / 3, Math.max(76, c.width(t(live ? "live" : "example")) + 18));
-        int expand = Math.min(w / 3, c.width(t("expand")) + 16);
+        int badge = Math.min(w / 4, Math.max(76, c.width(t(live ? "live" : "example")) + 18));
+        int expand = Math.min(w / 4, c.width(t("expand")) + 16);
         String heading = draft.canEditTiming() ? (hasProjects() ? projects.heading() : t("title")) + studio.suffix() : t("unreadable");
         if (failed) heading = t("failed");
         if (invalid) heading = t(editing < 2 ? "size_hint" : "time_hint");
         if (studio.invalid()) heading = t("invalid");
         int fileWidth = hasProjects() ? Math.min(w / 5, c.width(t("projects")) + 16) : 0;
         if (hasProjects()) projectButton(c, x + 5, y + 1, fileWidth, 18);
-        label(c, heading, x + 9 + fileWidth, y + 6, w - badge - expand - fileWidth - 20,
+        int headingWidth = w - badge - expand - fileWidth - 16;
+        if (quick && draft.canEditTiming() && !invalid && !failed) {
+            String caption = t("quick_settings") + " · " + studio.styleName(draft.styleIndex());
+            if (hasProjects()) caption += " / " + projects.heading();
+            option(c, "quick_settings", caption, x + 7 + fileWidth, y + 1, headingWidth, 18,
+                    false, () -> quickOptions.open(TitleQuickPanel.STYLE));
+        } else label(c, heading, x + 9 + fileWidth, y + 6, headingWidth - 4,
                 invalid || studio.invalid() || failed || !draft.canEditTiming() ? 0xffff897e : WHITE);
         button(c, "expand", t("expand"), right - badge - expand - 4, y, expand, 20);
         if (hasLive) {
@@ -314,7 +335,8 @@ public final class TitleEditorPanel {
                 int volume = Math.min(room / 2, c.width(t("master") + " 100%") + 10);
                 String name = mixed ? t("sound") + " " + custom : sound;
                 if (draft.canEditTiming()) {
-                    option(c, "quick_audio", name, x, baseline - 22, room - volume - 2, 19, mixed, this::openAudio);
+                    option(c, "quick_audio", name, x, baseline - 22, room - volume - 2, 19, mixed,
+                            () -> { if (mixed) openAudio(); else quickOptions.open(TitleQuickPanel.SOUND); });
                     workspace.audio.master(c, x + room - volume, baseline - 22, volume, 19);
                     if (mouseX >= x && mouseX < x + room - volume && mouseY >= baseline - 22 && mouseY < baseline - 3)
                         hint(mixed ? name : name + " · " + pitch);
@@ -325,6 +347,8 @@ public final class TitleEditorPanel {
             int fontWidth = Math.min(room / (customLayout ? 3 : 2), c.width(font) + 12);
             if (draft.canEditTiming()) {
                 option(c, "quick_font", font, x, infoY + 1, fontWidth - 2, 14, customFonts, this::openFonts);
+                if (mouseX >= x && mouseX < x + fontWidth && mouseY >= infoY && mouseY < infoY + 16)
+                    hint(t("layer_fonts") + " · " + font + " / " + t("quick_settings") + " > " + t("public_font"));
             } else label(c, font, x + 5, infoY + 4, fontWidth - 8, MUTED);
             if (customLayout) {
                 if (studio.legacy()) studio.restore(c, x + fontWidth, infoY + 1, room - fontWidth, 14);
@@ -335,6 +359,9 @@ public final class TitleEditorPanel {
                                 still();
                             });
                 }
+            } else if (draft.canEditTiming()) {
+                option(c, "quick_format", t("style") + " " + titleStyle, x + fontWidth, infoY + 1,
+                        room - fontWidth, 14, false, () -> quickOptions.open(TitleQuickPanel.FORMAT));
             } else label(c, t("style") + " " + titleStyle, x + fontWidth + 4, infoY + 4, room - fontWidth - 7, MUTED);
             properties(c, split, top, sidebar, baseline - top);
             controls(c, x, baseline + 1, w);
@@ -647,6 +674,10 @@ public final class TitleEditorPanel {
             boolean handled = studio.key(key);
             finishStep();
             return handled;
+        }
+        if (quickOptions.visible()) {
+            if (key == 256) quickOptions.close();
+            return true;
         }
         if (studio.creating() && !expanded && (key == 261 || ctrl && (key == 65 || key == 68 || key == 71))) {
             release();

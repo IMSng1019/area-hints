@@ -373,7 +373,7 @@ public final class TitleProject {
         return false;
     }
 
-    // 旧样式指令只临时切回标准主副行，等级条件和每套样式自己的时间不变。
+    // 旧样式指令只切回标准主行，保留独立副字幕的字体、动画和原有引用关系。
     public Style effectiveStyle(int index) {
         Style style = styles.get(index);
         if (!legacyLayout && (!legacySound || style.audio.isEmpty())) return style;
@@ -385,6 +385,17 @@ public final class TitleProject {
             effective.markers.addAll(style.markers);
             effective.layers.clear();
             effective.layers.addAll(style.layers);
+        } else {
+            for (Layer layer : style.layers) {
+                if (layer.source != Source.SUBTITLE) continue;
+                Layer subtitle = layer.copy();
+                if (TitleFormat.parent(style.layers, layer) != null) {
+                    subtitle.format.anchor = TitleFormat.Anchor.LAYER;
+                    subtitle.format.relative = effective.layers.get(0);
+                }
+                effective.layers.set(1, subtitle);
+                break;
+            }
         }
         if (!legacySound) effective.audio.addAll(style.audio);
         return effective;

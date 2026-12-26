@@ -14,6 +14,7 @@ import areahint.util.GuiMatrixCompat;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
+import net.minecraft.client.util.SelectionManager;
 
 /** 只在打开时获取当前域名和生效配置，调整预览不会改动外层设置草稿。 */
 public final class TitleEditorScreen extends Screen {
@@ -30,6 +31,8 @@ public final class TitleEditorScreen extends Screen {
         TitleFont titleFont = ClientConfig.titleFont();
         panel = new TitleEditorPanel(ClientConfig.copy(), titleFont == null ? "Minecraft" : titleFont.name(),
                 live != null, I18nManager::translate);
+        panel.clipboard(SelectionManager.makeClipboardGetter(net.minecraft.client.MinecraftClient.getInstance()),
+                SelectionManager.makeClipboardSetter(net.minecraft.client.MinecraftClient.getInstance()));
         panel.fonts(ClientConfig.titleFonts().names());
         areahint.soundevent.TitleAudioClient.attach(panel);
         panel.projects(AreashintClient.getConfigDir(), () -> panel.fonts(ClientConfig.titleFonts().names()));

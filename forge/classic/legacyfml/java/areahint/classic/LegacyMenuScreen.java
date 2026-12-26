@@ -103,6 +103,9 @@ class LegacyMenuScreen extends GuiScreen implements ClassicMenuFlow.Host, Classi
         }
     }
     @Override public boolean doesGuiPauseGame() { return false; }
+    @Override public void clipboard(areahint.titleeditor.TitleEditorPanel panel) {
+        panel.clipboard(GuiScreen::getClipboardString,GuiScreen::setClipboardString);
+    }
     @Override public boolean inWorld() { return LegacyClientEvents.player()!=null && ClassicClientSurface.world()!=null; }
     @Override public ClassicHud hud() { return LegacyPersonal.HUD; }
     @Override public int fontHeight() { return LegacyClientEvents.font().FONT_HEIGHT; }

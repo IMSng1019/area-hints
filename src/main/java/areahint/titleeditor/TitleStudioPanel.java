@@ -40,7 +40,7 @@ final class TitleStudioPanel {
     private TitleContext live, sample;
     private TitleSequence sequence;
     private long now;
-    private Input input;
+    private TitleInput input;
 
     TitleStudioPanel(TitleEditorPanel panel, Function<String, String> translate, String titleStyle) {
         this.panel = panel;
@@ -606,37 +606,18 @@ final class TitleStudioPanel {
                     });
         }
         void field(String id, String label, String original, Consumer<String> update) {
-            boolean focused = focused(id);
-            button(id, focused ? input.value() + "|" : label, focused, () -> input = new Input(id, original, update));
+            if (focused(id)) panel.editBox(canvas, input, x, y, w, h);
+            else button(id, label, () -> input = createInput(id, original, update));
         }
     }
 
-    // 输入暂时越界或尚未构成颜色时回到原值，不能把输入到一半的数字提交。
-    private static final class Input {
-        final String id, original;
-        final Consumer<String> update;
-        String typed;
-        boolean invalid;
-        Input(String id, String original, Consumer<String> update) {
-            this.id = id;
-            this.original = original;
-            this.update = update;
-        }
-        String value() { return typed == null ? original : typed; }
-        void set(String text) {
-            typed = text;
-            try {
-                update.accept(text);
-                invalid = false;
-            } catch (IllegalArgumentException incomplete) {
-                invalid = true;
-                update.accept(original);
-            }
-        }
+    private TitleInput createInput(String id, String original, Consumer<String> update) {
+        int limit = id.startsWith("preview_") || id.equals("audio_search") ? 256 : id.endsWith("fixed") ? 128 : 16;
+        return new TitleInput(id, original, limit, update);
     }
 
     boolean editing() { return input != null; }
-    void editFixed(Layer target) { input = new Input("fixed", target.text, value -> fixed(target, value)); }
+    void editFixed(Layer target) { input = createInput("fixed", target.text, value -> fixed(target, value)); }
 
     private static void fixed(Layer target, String value) {
         validateText(value);
@@ -654,31 +635,16 @@ final class TitleStudioPanel {
     boolean focused(String id) { return input != null && input.id.equals(id); }
     boolean invalid() { return editing() && input.invalid; }
     void endEdit() { input = null; }
-    boolean key(int key) {
-        switch (key) {
-            case 256:
-                input.update.accept(input.original);
-                endEdit();
-                break;
-            case 257: case 335:
-                if (!invalid()) endEdit();
-                break;
-            case 259:
-                String text = input.value();
-                if (!text.isEmpty()) input.set(text.substring(0, text.offsetByCodePoints(text.length(), -1)));
-                break;
-            default: return false;
-        }
+    boolean key(int key, boolean ctrl, boolean shift) {
+        if (input.key(panel, key, ctrl, shift)) return true;
+        if (key == 256) {
+            input.cancel();
+            endEdit();
+        } else if (key == 257 || key == 335) {
+            if (!invalid()) endEdit();
+        } else return false;
         return true;
     }
 
-    boolean type(int cp) {
-        if (Character.isISOControl(cp) || !Character.isValidCodePoint(cp)) return false;
-        String prior = input.typed == null ? "" : input.typed;
-        String next = prior + new String(Character.toChars(cp));
-        int limit = input.id.startsWith("preview_") || input.id.equals("audio_search") ? 256
-                : input.id.endsWith("fixed") ? 128 : 16;
-        if (next.codePointCount(0, next.length()) <= limit) input.set(next);
-        return true;
-    }
+    boolean type(int cp) { return input.type(cp); }
 }

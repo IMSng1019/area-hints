@@ -8,7 +8,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** 各版本共用快捷编辑界面。宿主只负责原生文字、矩形、HUD 预览和输入事件转换。 */
 public final class TitleEditorPanel {
@@ -52,7 +54,9 @@ public final class TitleEditorPanel {
     private boolean live, expanded, failed, openFonts;
     private int mouseX, mouseY;
     private int editing = -1;
-    private String input;
+    private TitleInput input;
+    private Supplier<String> readClipboard;
+    private Consumer<String> writeClipboard;
     private boolean invalid;
     private String tooltip;
 
@@ -64,6 +68,24 @@ public final class TitleEditorPanel {
         load(new TitleDraft(active));
     }
 
+    // 仅在显式复制、剪切或粘贴时调用宿主，剪贴板暂不可用时保留原文和选区。
+    public void clipboard(Supplier<String> read, Consumer<String> write) {
+        readClipboard = read;
+        writeClipboard = write;
+    }
+
+    boolean copy(String value) {
+        if (writeClipboard == null) return false;
+        try { writeClipboard.accept(value); return true; }
+        catch (RuntimeException unavailable) { return false; }
+    }
+
+    String paste() {
+        if (readClipboard == null) return null;
+        try { return readClipboard.get(); }
+        catch (RuntimeException unavailable) { return null; }
+    }
+
     // 各平台给出相同的客户端目录，字体纹理和平台资源仍由宿主释放。
     public void projects(Path config, Runnable refresh) {
         projectMedia = audio == null ? new TitleMedia(config, null) : audio.media();
@@ -73,6 +95,10 @@ public final class TitleEditorPanel {
     void load(TitleDraft next) {
         scene.clear();
         art = null;
+        editing = -1;
+        invalid = false;
+        input = null;
+        beforeInput = null;
         pending = null;
         dragging = null;
         expanded = failed = openFonts = false;
@@ -450,11 +476,11 @@ public final class TitleEditorPanel {
                 continue;
             }
             button(c, id + "-", "-", left, top, step, fh);
-            String value = editing == i ? (input == null ? number(i) : input) + "|" : display(i);
             if (mouseX >= left + step && mouseX < left + control - step && mouseY >= top && mouseY < top + fh) {
                 tooltip = t(i < 2 ? "size_hint" : "time_hint");
             }
-            button(c, id, value, left + step + 1, top, control - 2 * step - 2, fh);
+            if (editing == i) editBox(c, input, left + step + 1, top, control - 2 * step - 2, fh);
+            else button(c, id, display(i), left + step + 1, top, control - 2 * step - 2, fh);
             button(c, id + "+", "+", left + control - step, top, step, fh);
         }
     }
@@ -495,6 +521,13 @@ public final class TitleEditorPanel {
         option(c, id, text, x, y, w, h, editing >= 0 && id.equals(FIELDS[editing]), null);
     }
 
+    void editBox(Canvas c, TitleInput field, int x, int y, int w, int h) {
+        hit(field.id, x, y, w, h).input = field;
+        c.box(x, y, x + w, y + h, 0xff0b1624);
+        c.box(x, y + h - 1, x + w, y + h, field.invalid || invalid ? 0xffff736b : ACCENT);
+        field.draw(c, x, y, w, h);
+    }
+
     void option(Canvas c, String id, String text, int x, int y, int w, int h, boolean selected, Runnable action) {
         Hit target = hit(id, x, y, w, h);
         target.action = action;
@@ -506,7 +539,7 @@ public final class TitleEditorPanel {
             boolean bad = selected && (invalid || studio.invalid() && studio.focused(id));
             c.box(x, y + h - 1, x + w, y + h, bad ? 0xffff736b : ACCENT);
         }
-        String shown = studio.focused(id) || id.equals("project_name") ? tail(c, text, w - 4) : fit(c, text, w - 4);
+        String shown = fit(c, text, w - 4);
         if (hovered && !shown.equals(text)) tooltip = text;
         c.text(shown, x + (w - c.width(shown)) / 2, y + (h - 8) / 2, WHITE);
     }
@@ -528,17 +561,6 @@ public final class TitleEditorPanel {
         return text.substring(0, end) + "..";
     }
 
-    // 长文字和十位数等级的输入框始终露出光标及末尾，截取时保留完整码点。
-    private static String tail(Canvas c, String text, int width) {
-        int start = text.length();
-        while (start > 0) {
-            int next = text.offsetByCodePoints(start, -1);
-            if (c.width(text.substring(next)) > width) break;
-            start = next;
-        }
-        return text.substring(start);
-    }
-
     void region(String id, int x, int y, int w, int h, Runnable action) {
         hit(id, x, y, w, h).action = action;
     }
@@ -554,6 +576,7 @@ public final class TitleEditorPanel {
         final String id;
         final int x, y, w, h;
         Runnable action;
+        TitleInput input;
         Hit(String id, int x, int y, int w, int h) {
             this.id = id;
             this.x = x;
@@ -578,6 +601,12 @@ public final class TitleEditorPanel {
         for (Hit hit : hits) {
             if (!hit.contains(x, y)) continue;
             String id = hit.id;
+            if (hit.input != null) {
+                if (id.equals("project_name") && x < hit.x + 3) hit.input.selectAll();
+                else hit.input.point(x, additive);
+                workspace.drag((mx, my) -> hit.input.point(mx, true));
+                return Action.NONE;
+            }
             if (hasProjects() && projects.visible()) {
                 hits.clear();
                 if (hit.action != null) {
@@ -636,6 +665,7 @@ public final class TitleEditorPanel {
                         if (id.equals(FIELDS[i])) {
                             editing = i;
                             beforeInput = pending.data;
+                            input = new TitleInput(id, number(i), 7, this::updateNumber);
                         }
                         if (id.equals(FIELDS[i] + "-")) adjust(i, -1);
                         if (id.equals(FIELDS[i] + "+")) adjust(i, 1);
@@ -688,7 +718,7 @@ public final class TitleEditorPanel {
         }
         if (art != null) {
             if (studio.editing()) {
-                boolean handled = studio.key(key);
+                boolean handled = studio.key(key, ctrl, shift);
                 if (!studio.editing()) release();
                 return handled;
             }
@@ -697,7 +727,7 @@ public final class TitleEditorPanel {
         }
         if (hasProjects() && projects.visible()) {
             hits.clear();
-            projects.key(key, ctrl);
+            projects.key(key, ctrl, shift);
             return true;
         }
         if (hasProjects() && ctrl && key == 83) {
@@ -708,6 +738,20 @@ public final class TitleEditorPanel {
             projects.shortcut(shift);
             return true;
         }
+        if (studio.editing()) {
+            boolean handled = studio.key(key, ctrl, shift);
+            finishStep();
+            return handled;
+        }
+        if (editing >= 0) {
+            if (key == 256) {
+                invalid = true;
+                endEdit();
+            } else if (key == 257 || key == 335) {
+                if (!invalid) endEdit();
+            } else return input.key(this, key, ctrl, shift);
+            return true;
+        }
         if (ctrl || key == 32 || key == 263 || key == 262 || key == 268 || key == 269 || key == 256)
             workspace.audio.stopAudition();
         if (ctrl && (key == 90 || key == 89)) {
@@ -715,11 +759,6 @@ public final class TitleEditorPanel {
             endEdit();
             restore(key == 89 || shift);
             return true;
-        }
-        if (studio.editing()) {
-            boolean handled = studio.key(key);
-            finishStep();
-            return handled;
         }
         if (quickOptions.visible()) {
             if (key == 256) quickOptions.close();
@@ -749,15 +788,6 @@ public final class TitleEditorPanel {
             case 262: step(1); break;
             case 268: transport.seek(0, draft.style()); break;
             case 269: transport.seek(draft.style().totalMs(), draft.style()); break;
-            case 257: case 335:
-                if (!invalid) endEdit();
-                break;
-            case 259:
-                if (editing < 0) return false;
-                if (input == null) input = number(editing);
-                if (!input.isEmpty()) input = input.substring(0, input.length() - 1);
-                updateNumber();
-                break;
             default: return false;
         }
         return true;
@@ -766,21 +796,14 @@ public final class TitleEditorPanel {
     public boolean type(int cp) {
         if (hasProjects() && projects.visible()) return projects.type(cp);
         if (studio.editing()) return studio.type(cp);
-        if (editing < 0 || (cp != '.' && (cp < '0' || cp > '9'))) return false;
-        if (input == null) input = "";
-        if (input.length() < 7 && (cp != '.' || !input.contains("."))) {
-            input += (char) cp;
-            updateNumber();
-        }
-        return true;
+        return editing >= 0 && input.type(cp);
     }
 
     private void endEdit() {
         studio.endEdit();
         if (invalid) {
-            draft = beforeInput;
-            workspace.sync(false);
-            still();
+            restoreNumber();
+            transport.seek(pending.position, draft.style());
         }
         beforeInput = null;
         editing = -1;
@@ -871,10 +894,21 @@ public final class TitleEditorPanel {
     }
 
     // 输入过程只预览合法值，倍率沿用旧配置的两位小数，时长精确到一毫秒。
-    private void updateNumber() {
+    private void restoreNumber() {
+        if (editing < 2) draft.size(editing == 1, editing == 0 ? beforeInput.titleSize() : beforeInput.subtitleSize());
+        else if (beforeInput.legacy()) draft.resetTiming();
+        else draft.timing(beforeInput.timing());
+    }
+
+    private void updateNumber(String raw) {
+        if (raw.equals(input.original)) {
+            invalid = false;
+            restoreNumber();
+            return;
+        }
         invalid = true;
-        if (input.isEmpty() || input.equals(".")) return;
-        BigDecimal value = new BigDecimal(input);
+        if (!raw.matches("[0-9]*[.]?[0-9]*") || raw.isEmpty() || raw.equals(".")) return;
+        BigDecimal value = new BigDecimal(raw);
         if (value.scale() > 2) return;
         if (editing < 2) {
             if (value.floatValue() < ConfigData.CUSTOM_SIZE_MIN || value.floatValue() > ConfigData.CUSTOM_SIZE_MAX) return;

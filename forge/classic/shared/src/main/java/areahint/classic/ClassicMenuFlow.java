@@ -22,6 +22,7 @@ public final class ClassicMenuFlow {
         default java.nio.file.Path pickAsset(Runnable pastePath) { pastePath.run(); return null; }
         default boolean supportsFontDrop() { return false; }
         default boolean inWorld() { return false; }
+        default void clipboard(areahint.titleeditor.TitleEditorPanel panel) {}
         default ClassicHud hud() { return null; }
     }
     public static final class Entry {

@@ -32,8 +32,9 @@ final class TitleProjectPanel {
     private final TitleDraft applied;
     private TitleDraft baseline;
     private Saved current, target;
-    private String name, activeName, message, input;
-    private boolean dirty, unsaved, overwriteName, failed;
+    private String name, activeName, message;
+    private TitleInput input;
+    private boolean dirty, unsaved, failed;
     private int selected, resource;
     private Page page = Page.CLOSED;
     private Operation operation;
@@ -253,8 +254,7 @@ final class TitleProjectPanel {
 
     private void ask(Operation op, String suggested) {
         operation = op;
-        input = suggested;
-        overwriteName = true;
+        input = new TitleInput("project_name", suggested, 80, text -> status(null));
         page = Page.NAME;
         status(null);
     }
@@ -282,7 +282,7 @@ final class TitleProjectPanel {
     }
 
     private Action confirm() throws IOException {
-        String title = input.trim();
+        String title = input.value().trim();
         if (!TitleDocument.validName(title)) {
             error("bad_name");
             return Action.NONE;
@@ -371,7 +371,7 @@ final class TitleProjectPanel {
                 case "project_export":
                     review(snapshot(name));
                     break;
-                case "project_name": overwriteName = true; break;
+                case "project_name": input.selectAll(); break;
             }
         } catch (IOException | RuntimeException invalid) {
             // 失败后仍持有当前草稿，允许另存。不可让失败的切换继续挂在下次保存上。
@@ -390,26 +390,16 @@ final class TitleProjectPanel {
         status(null);
     }
 
-    void key(int key, boolean ctrl) {
+    void key(int key, boolean ctrl, boolean shift) {
         if (key == 256) back();
         else if (page == Page.NAME) {
-            if (key == 259) {
-                if (overwriteName) input = "";
-                else if (!input.isEmpty()) input = input.substring(0, input.offsetByCodePoints(input.length(), -1));
-                overwriteName = false;
-                status(null);
-            } else if (ctrl && key == 65) overwriteName = true;
-            else if ((key == 257 || key == 335) && afterSave == null) press("project_confirm");
+            if ((key == 257 || key == 335) && afterSave == null) press("project_confirm");
+            else input.key(panel, key, ctrl, shift);
         }
     }
 
     boolean type(int cp) {
-        if (page == Page.NAME && Character.isValidCodePoint(cp) && !Character.isISOControl(cp)) {
-            if (overwriteName) input = "";
-            overwriteName = false;
-            if (input.length() + Character.charCount(cp) <= 80) input += new String(Character.toChars(cp));
-            status(null);
-        }
+        if (page == Page.NAME) input.type(cp);
         return true;
     }
 
@@ -442,7 +432,7 @@ final class TitleProjectPanel {
             String action = operation == Operation.RENAME ? "project_rename" : operation == Operation.COPY ? "duplicate"
                     : operation == Operation.NEW ? "project_new" : operation == Operation.SAVE ? "save" : "project_save_as";
             panel.label(c, t(action) + " · " + t("project_name"), x + 4, y + 27, w - 8, MUTED);
-            panel.option(c, "project_name", input + (overwriteName ? "" : "|"), x, y + 43, w - 2, 20, overwriteName, null);
+            panel.editBox(c, input, x, y + 43, w - 2, 20);
             row(c, x, bottom - 19, w, "back", "project_back", "confirm", "project_confirm");
         } else if (page == Page.GUARD) {
             panel.label(c, t("project_dirty"), x + 5, y + 38, w - 10, 0xffffbc7a);

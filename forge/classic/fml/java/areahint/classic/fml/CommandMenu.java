@@ -97,6 +97,9 @@ public final class CommandMenu extends NativeMenuScreen implements ClassicMenuFl
         return super.charTyped(c,mods);
     }
     @Override public boolean isPauseScreen() { return false; }
+    @Override public void clipboard(areahint.titleeditor.TitleEditorPanel panel) {
+        panel.clipboard(minecraft.keyboardListener::getClipboardString,minecraft.keyboardListener::setClipboardString);
+    }
     @Override public boolean inWorld() { return minecraft.player!=null && minecraft.world!=null; }
     @Override public ClassicHud hud() { return ClientPresentation.HUD; }
     @Override public int fontHeight() { return minecraft.fontRenderer.FONT_HEIGHT; }

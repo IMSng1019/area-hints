@@ -36,6 +36,7 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         ConfigData active = ClassicClientSettings.get();
         cpu = "CPU".equals(active.getHintRender());
         panel = new TitleEditorPanel(active,font == null ? "Minecraft" : font.name(),live,ui::t);
+        ui.host.clipboard(panel);
         panel.fonts(ClassicClientSettings.titleFonts.names());
         if (hud != null) hud.attach(panel,ui.host,this::pastePath);
         panel.projects(ClassicClientSettings.configDir(),() -> panel.fonts(ClassicClientSettings.titleFonts.names()));

@@ -51,6 +51,7 @@ public final class TitleMedia {
     }
 
     Path assetIndex() { return config.resolve("title-collections.json"); }
+    Path exports() { return config.resolve("title-exports"); }
 
     // 文件名禁止分隔符、备用数据流、设备名和控制字符，资源 ID 与本地文件使用不同的命名空间。
     public static boolean validId(String id) {
@@ -95,10 +96,14 @@ public final class TitleMedia {
     }
 
     private static byte[] read(Path path) throws IOException {
+        return readLocal(path, limit(path.getFileName().toString()));
+    }
+
+    static byte[] readLocal(Path path, int limit) throws IOException {
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw new IOException("无效的素材文件");
         try (SeekableByteChannel file = Files.newByteChannel(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
             long size = file.size();
-            if (size <= 0 || size > limit(path.getFileName().toString())) throw new IOException("素材为空或过大");
+            if (size <= 0 || size > limit) throw new IOException("素材为空或过大");
             ByteBuffer data = ByteBuffer.allocate((int) size);
             while (data.hasRemaining()) if (file.read(data) <= 0) throw new IOException("素材文件已更改");
             if (file.size() != size) throw new IOException("素材文件已更改");

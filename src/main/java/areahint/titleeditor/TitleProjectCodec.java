@@ -215,6 +215,7 @@ final class TitleProjectCodec {
 
     // 读写共用能力判定。原稿历史、组件和未启用样式中的高级功能同样需要保留。
     private static int extensionVersion(TitleProject project, List<TitleArtwork> art) {
+        for (TitleArtwork original : art) if (original.hasCustomGeometry()) return 17;
         for (Style style : project.styles) for (Layer layer : style.layers) if (layer.format.ramp.advanced()) return 16;
         for (List<Layer> group : project.components) for (Layer layer : group) if (layer.format.ramp.advanced()) return 16;
         for (TitleArtwork original : art) if (original.hasAdvancedGradients()) return 16;
@@ -272,7 +273,7 @@ final class TitleProjectCodec {
         if (raw == null || !raw.isJsonObject()) return null;
         JsonObject data = raw.getAsJsonObject();
         try {
-            int version = integer(data, "version", 1, 16);
+            int version = integer(data, "version", 1, 17);
             if (version == 1) return new TitleProject(readTiming(data));
             List<TitleArtwork> art = new ArrayList<>();
             if (version >= 6) {

@@ -90,6 +90,12 @@ public final class TitleArtwork {
         return false;
     }
 
+    boolean hasCustomGeometry() {
+        for (Plane plane : layers) for (int i = 0; i < plane.count(); i++) if (plane.path(i).customGeometry()) return true;
+        for (TitleArtwork old : history) if (old.hasCustomGeometry()) return true;
+        return false;
+    }
+
     boolean hasAdvancedGradients() {
         for (Plane plane : layers) for (int i = 0; i < plane.count(); i++) if (plane.path(i).ramp.advanced()) return true;
         for (TitleArtwork old : history) if (old.hasAdvancedGradients()) return true;
@@ -121,7 +127,7 @@ public final class TitleArtwork {
                 TitlePath.Node first = path.nodes.get(0);
                 offset += TitlePaintComposite.target(plane, width, height, path.point(progress, false),
                         path.point(progress, true), vertical)
-                        - TitlePaintComposite.target(plane, width, height, first.x, first.y, vertical);
+                        - TitlePaintComposite.target(plane, width, height, first.px(), first.py(), vertical);
             }
         }
         return (float) offset;

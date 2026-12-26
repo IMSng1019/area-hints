@@ -58,6 +58,26 @@ public final class ClassicTitleArchiveTest {
                 || doc.volume != imported.volume || !doc.images.equals(imported.images))
             throw new AssertionError("分享包往返损失工程内容");
         artwork(game, active, project);
+        interchange(game);
+    }
+
+    // 由各旧版实际使用的 XML 和 Gson 读写器检查独立透明度、曲线路径及 SVG 往返。
+    private static void interchange(Path game) throws IOException {
+        Path file = game.resolve("晨岬.svg");
+        String source = "<svg viewBox='0 0 32 32'><defs><linearGradient id='sea'>"
+                + "<stop offset='0' stop-color='#0ca' stop-opacity='.15'/><stop offset='1' stop-color='#dee'/>"
+                + "</linearGradient></defs><path d='M2.25 3.5H28V28H2Z' fill='url(#sea)'/></svg>";
+        Files.write(file, source.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        TitleArtwork art = TitleSvg.read(file, 0, 0);
+        TitleMedia media = new TitleMedia(game.resolve("vectors"), null);
+        Path exported = TitleSvg.write(media, "夕岬", art);
+        if (!TitleArtwork.same(art, TitleSvg.read(exported, 0, 0))) throw new AssertionError("旧版 SVG 往返损失");
+        TitleProject project = new TitleProject(TitleTiming.DEFAULT);
+        TitleProject.Layer image = new TitleProject.Layer(TitleProject.Source.IMAGE);
+        image.art = art;
+        project.styles.get(0).layers.add(image);
+        if (project.toJson().get("version").getAsInt() != 17 || !project.sameAs(TitleProject.read(project.toJson())))
+            throw new AssertionError("旧版工程损失透明度或矢量节点");
     }
 
     // 旧 Gson 也必须能在同一次往返中保留图片、动态剪贴的共享关系及蒙版修改前的像素。

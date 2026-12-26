@@ -7,7 +7,6 @@ import areahint.titleeditor.TitleSamples.Kind;
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
@@ -437,10 +436,15 @@ final class TitleStudioPanel {
             colorField.part(4, 5, 5).button("clear_color", "×", () -> target.color = null);
             colorField = colorField.part(0, 4, 5);
         }
-        colorField.field("color", t("color") + " " + (color.isEmpty() ? t("inherit") : color), color, value -> {
-            if (!value.isEmpty() && !value.matches("#?[a-fA-F0-9]{6}")) throw new IllegalArgumentException();
-            target.color = value.isEmpty() ? null : ("#" + value.replace("#", "")).toUpperCase(Locale.ROOT);
-        });
+        List<TitleContext.Part> parts = color.isEmpty() ? context().parts(target) : Collections.emptyList();
+        int rgb = TitleColor.display(parts.isEmpty() ? color : parts.get(0).color);
+        int chip = Math.max(10, Math.min(20, colorField.w / 6));
+        panel.colors.swatch(colorField.canvas, "color", t("color"), colorField.x, colorField.y, chip,
+                colorField.h, rgb, false, value -> target.color = TitleColor.hex(value, false),
+                () -> target.color = color.isEmpty() ? null : color);
+        colorField.part(chip + 2, colorField.w, colorField.w).field("color",
+                t("color") + " " + (color.isEmpty() ? t("inherit") : color), color, value ->
+                        target.color = value.isEmpty() ? null : TitleColor.hex(TitleColor.parse(value, false), false));
     }
 
     private void simulate(Cell body) {

@@ -10,7 +10,6 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.IntConsumer;
 
 import static areahint.titleeditor.TitleEditorPanel.*;
@@ -54,6 +53,7 @@ final class TitleScreenshotPanel {
         h = Math.max(1, (int) (shot.height * ratio));
         left = (room - w) / 2;
         top = (height - h) / 2;
+        work.panel.colors.source(left, top, w, h, (x, y) -> shot.image.getRGB(u(x), v(y)));
         int step = Math.max(1, (int) Math.ceil(Math.sqrt(w * h / 14000.0)));
         for (int y = 0; y < h; y += step) {
             int py = y * shot.height / h;
@@ -73,6 +73,7 @@ final class TitleScreenshotPanel {
                 c.box(left + x, top + y, left + Math.min(w, x + step), top + Math.min(h, y + step), color);
             }
         }
+        if (work.panel.colors.sampling()) return;
         for (Part part : shot.parts) outline(c, part.box, part.binding == null ? 0xff90a5bd : ACCENT);
         if (!shot.parts.isEmpty()) {
             Part active = shot.parts.get(selected);
@@ -175,10 +176,21 @@ final class TitleScreenshotPanel {
         y += row;
         number(c, p, "size", t("font") + " · px", p.size, 1, 4096, x, y, panel, bh, n -> p.size = n);
         y += row;
-        work.field(c, "shot_color", t("color") + " " + p.ink, p.ink, x, y, panel, bh, value -> {
-            if (!value.matches("#?[a-fA-F0-9]{6}")) throw new IllegalArgumentException();
-            p.ink = "#" + value.replace("#", "").toUpperCase(Locale.ROOT);
-            p.style = p.corrected = true;
+        String ink = p.ink;
+        boolean style = p.style, corrected = p.corrected;
+        work.panel.colors.swatch(c, "shot_color", t("color"), x, y, 14, bh, TitleColor.display(ink),
+                false, rgb -> {
+                    p.ink = TitleColor.hex(rgb, false);
+                    p.style = p.corrected = true;
+                }, () -> {
+                    p.ink = ink;
+                    p.style = style;
+                    p.corrected = corrected;
+                });
+        work.field(c, "shot_color", t("color") + " " + ink, ink, x + 16, y, panel - 16, bh, value -> {
+            p.ink = TitleColor.hex(TitleColor.parse(value, false), false);
+            p.style = !p.ink.equals(ink) || style;
+            p.corrected = !p.ink.equals(ink) || corrected;
         });
         y += row;
         number(c, p, "spacing", t("spacing") + " · px", p.spacing, -4096, 4096, x, y, panel, bh, n -> p.spacing = n);

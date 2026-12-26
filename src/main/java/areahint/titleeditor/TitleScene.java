@@ -17,7 +17,7 @@ public final class TitleScene {
             "scene_live", "scene_freeze", "scene_local"};
     private static final int LIVE = 4, FREEZE = 5, LOCAL = 6;
     private final TitleEditorPanel panel;
-    private int mode;
+    private int mode, solid = 0xff213346;
     private int[] pixels;
     private int cols, rows;
     private boolean world, pending;
@@ -120,8 +120,17 @@ public final class TitleScene {
         panel.label(c, t("background") + " · " + label(), x, top + 3, w, ACCENT);
         for (int i = 0; i < OPTIONS.length; i++) {
             int index = i;
-            panel.option(c, OPTIONS[i], t(OPTIONS[i]), x + i % 2 * (w / 2), top + 20 + i / 2 * 22,
-                    w / 2 - 2, 20, mode == i, () -> choose(index));
+            int pad = i == 0 ? 23 : 0;
+            if (i == 0) {
+                int before = solid;
+                c.box(x, top + 20, x + 20, top + 40, MUTED);
+                c.box(x + 1, top + 21, x + 19, top + 39, solid);
+                panel.region("swatch_scene_solid", x, top + 20, 20, 20, () ->
+                        panel.colors.open(t(OPTIONS[0]), before, false, rgb -> solid = rgb,
+                                () -> solid = before, () -> choose(0)));
+            }
+            panel.option(c, OPTIONS[i], t(OPTIONS[i]), x + i % 2 * (w / 2) + pad, top + 20 + i / 2 * 22,
+                    w / 2 - 2 - pad, 20, mode == i, () -> choose(index));
         }
         panel.option(c, "scene_back", t("project_back"), x + w / 2, top + 86, w / 2 - 2, 20, false,
                 () -> visible = false);
@@ -135,6 +144,10 @@ public final class TitleScene {
         if (live() && full) return;
         if (pixels != null) {
             int cw = Math.min(w, cols), ch = Math.min(h, rows);
+            panel.colors.source(x, y, w, h, (px, py) -> {
+                int ix = ((px - x + 1) * cw - 1) / w, iy = ((py - y + 1) * ch - 1) / h;
+                return pixels[iy * rows / ch * cols + ix * cols / cw];
+            });
             for (int j = 0; j < ch; j++) {
                 int base = j * rows / ch * cols;
                 for (int i = 0; i < cw;) {
@@ -146,7 +159,9 @@ public final class TitleScene {
             }
             return;
         }
-        c.box(x, y, x + w, y + h, mode == 1 ? 0xffb7c9d2 : mode == 2 ? 0xff10141c : 0xff213346);
+        int base = mode == 1 ? 0xffb7c9d2 : mode == 2 ? 0xff10141c : mode == 3 ? 0xff213346 : solid;
+        c.box(x, y, x + w, y + h, base);
+        if (mode != 3) panel.colors.source(x, y, w, h, (px, py) -> base);
         if (mode == 3) {
             int size = Math.max(8, w / 48);
             for (int i = 0; i < w; i += size) {

@@ -20,10 +20,7 @@ final class TitlePaintPanel {
     private static final String[] PAGES = { "layers", "transform", "effects", "paint_frame", "paint_vector" };
     private static final int VECTOR = 4;
     private static final String[] BLENDS = { "normal", "multiply", "screen", "overlay" };
-    private static final int[] PALETTE = {
-            0xff111827, 0xff475569, 0xffb6c6da, 0xffffffff, 0xff8b4819, 0xffd98637, 0xffffce57, 0xffffefa3,
-            0xffeb4050, 0xffff8c91, 0xffa477ff, 0xff4c6de0, 0xff4bb8ff, 0xff67e5c4, 0xff208469, 0xff8ecb40
-    };
+    private static final int[] PALETTE = TitleColor.PALETTE;
 
     private final TitleWorkspace work;
     private final TitlePaint p;
@@ -32,7 +29,7 @@ final class TitlePaintPanel {
     private int page, zoom = 1, panX, panY;
     private boolean grid = true, pan, onion, original, playing;
     private int revision = -1, cachedFrame;
-    private int[] pixels;
+    private int[] pixels, samplePixels;
     private long started;
     private int x, y, w, h, left, top, right, bottom;
     private int sx, sy, sw, sh, row;
@@ -218,15 +215,12 @@ final class TitlePaintPanel {
             String text = String.format(Locale.ROOT, "#%08X", shades[i]);
             int x = 3 + i * section;
             boolean second = i == 1;
-            work.field(c, "paint_color_" + i, text, text, x + 10, first, section - 11, 15, value -> {
-                if (!value.matches("#?(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")) throw new IllegalArgumentException();
-                String raw = value.replace("#", "");
-                int color = (int) Long.parseLong(raw, 16);
-                if (raw.length() == 6) color |= 0xff000000;
-                if (second) p.secondary = color;
-                else p.color = color;
-            });
-            c.box(x, first, x + 9, first + 15, shades[i] | 0xff000000);
+            int original = shades[i], chip = Math.min(20, section / 5);
+            IntConsumer set = value -> { if (second) p.secondary = value; else p.color = value; };
+            work.panel.colors.swatch(c, "paint_color_" + i, t(second ? "picker_secondary" : "picker_primary"),
+                    x, first, chip, 15, original, true, set, () -> set.accept(original));
+            work.field(c, "paint_color_" + i, text, text, x + chip + 1, first, section - chip - 2, 15,
+                    value -> set.accept(TitleColor.parse(value, true)));
         }
         button("swap", "↔", 3 + section * 2, first, 16, 15, false, () -> {
             int old = p.secondary;
@@ -461,13 +455,20 @@ final class TitlePaintPanel {
             revision = p.revision;
             cachedFrame = frame;
             pixels = original ? p.raster.read(p.plane().source, 0) : p.raster.composite(p.art, frame);
+            samplePixels = pixels;
             if (onion && p.art.frames > 1 && !playing && !original) {
+                pixels = pixels.clone();
                 int[] under = p.raster.composite(p.art, Math.floorMod(frame - 1, p.art.frames));
                 for (int i = 0; i < pixels.length; i++)
                     pixels[i] = over(alpha(under[i], 78), pixels[i], 0);
             }
         }
         work.region("paint_canvas", left, top, right - left, bottom - top, this::start);
+        if (work.panel.colors.active()) {
+            // 取样不含棋盘格、笔尖、节点、选区高亮或前一帧的洋葱皮。
+            work.panel.colors.source(left, top, right - left, bottom - top,
+                    (px, py) -> samplePixels[v(py) * width + u(px)]);
+        }
         paint(mx, my, scale);
         if (page == VECTOR && !original && !playing) pathEditor.guides(c, x, y, w, h, left, top, right, bottom);
     }

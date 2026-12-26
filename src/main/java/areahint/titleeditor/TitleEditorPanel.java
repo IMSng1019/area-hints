@@ -34,6 +34,7 @@ public final class TitleEditorPanel {
     private PreviewTransport transport;
     private TitleStudioPanel studio;
     private TitleQuickPanel quickOptions;
+    final TitleColorPicker colors = new TitleColorPicker(this);
     final TitleScene scene = new TitleScene(this);
     TitleWorkspace workspace;
     private TitleProjectPanel projects;
@@ -223,7 +224,7 @@ public final class TitleEditorPanel {
         else workspace.audio.library.importFailed();
     }
     public void importFiles(List<Path> paths) {
-        if (!draft.canEditTiming() || paths.isEmpty()) return;
+        if (colors.active() || !draft.canEditTiming() || paths.isEmpty()) return;
         release();
         endEdit();
         if (scene.visible) {
@@ -289,6 +290,24 @@ public final class TitleEditorPanel {
         this.mouseY = mouseY;
         tooltip = null;
         hits.clear();
+        colors.pointer(mouseX, mouseY);
+        drawPage(c, width, height, mouseX, mouseY, nowMs);
+        if (colors.active()) {
+            // 下层可实时预览，弹窗只接受本帧自己的命中区，包含吸管的取样范围。
+            tooltip = null;
+            hits.clear();
+            colors.draw(c, width, height);
+            drawTooltip(c, width);
+        }
+    }
+
+    void endPicker() {
+        hits.clear();
+        workspace.release();
+        finishStep();
+    }
+
+    private void drawPage(Canvas c, int width, int height, int mouseX, int mouseY, long nowMs) {
         if (art != null) {
             workspace.pointer(mouseX, mouseY, false, nowMs);
             art.draw(c, width, height);
@@ -448,6 +467,10 @@ public final class TitleEditorPanel {
     }
 
     private void showTooltip(Canvas c, int width) {
+        if (!colors.active()) drawTooltip(c, width);
+    }
+
+    private void drawTooltip(Canvas c, int width) {
         if (tooltip != null) {
             String full = fit(c, tooltip, width - 10);
             int tx = Math.max(4, Math.min(mouseX, width - c.width(full) - 5));
@@ -532,7 +555,7 @@ public final class TitleEditorPanel {
         Hit target = hit(id, x, y, w, h);
         target.action = action;
         boolean hovered = target.contains(mouseX, mouseY);
-        boolean primary = id.equals("apply") || id.equals("project_confirm") || id.equals("project_save");
+        boolean primary = id.equals("apply") || id.equals("project_confirm") || id.equals("project_save") || id.equals("picker_ok");
         int bg = primary ? (hovered ? 0xff358675 : 0xff216858) : hovered ? 0xff405776 : 0xff2a3b52;
         c.box(x, y, x + w, y + h, selected ? 0xff0b1624 : bg);
         if (selected || hovered) {
@@ -607,6 +630,10 @@ public final class TitleEditorPanel {
                 workspace.drag((mx, my) -> hit.input.point(mx, true));
                 return Action.NONE;
             }
+            if (colors.active()) {
+                if (colors.press(id) && hit.action != null) hit.action.run();
+                return Action.NONE;
+            }
             if (hasProjects() && projects.visible()) {
                 hits.clear();
                 if (hit.action != null) {
@@ -641,6 +668,7 @@ public final class TitleEditorPanel {
             if (art == null || art.editsProject(id)) pending = new State();
             if (hit.action != null) {
                 hit.action.run();
+                if (colors.active()) hits.clear();
                 if (!studio.creating() && transport.position() > draft.style().totalMs()) still();
                 finishStep();
                 return Action.NONE;
@@ -674,7 +702,7 @@ public final class TitleEditorPanel {
             finishStep();
             return Action.NONE;
         }
-        endEdit();
+        if (!colors.active()) endEdit();
         return Action.NONE;
     }
 
@@ -708,6 +736,7 @@ public final class TitleEditorPanel {
     }
 
     public boolean key(int key, long nowMs, boolean ctrl, boolean shift) {
+        if (colors.active()) return colors.key(key, ctrl, shift);
         if (scene.visible) {
             if (key == 256) scene.visible = false;
             return true;
@@ -794,6 +823,7 @@ public final class TitleEditorPanel {
     }
 
     public boolean type(int cp) {
+        if (colors.active()) return colors.type(cp);
         if (hasProjects() && projects.visible()) return projects.type(cp);
         if (studio.editing()) return studio.type(cp);
         return editing >= 0 && input.type(cp);
@@ -814,7 +844,7 @@ public final class TitleEditorPanel {
 
     // 仅在松开鼠标或结束输入时比较一次，避免逐帧序列化或让播放头移动产生历史。
     private void finishStep() {
-        if (pending == null || editing >= 0 || studio.editing() || workspace.dragging()) return;
+        if (pending == null || colors.active() || editing >= 0 || studio.editing() || workspace.dragging()) return;
         if (!pending.data.sameContent(draft)) {
             history.push(pending);
             if (hasProjects()) projects.changed();

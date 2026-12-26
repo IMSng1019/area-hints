@@ -511,6 +511,11 @@ final class TitlePaintPanel {
         work.drag((mx, my) -> { panX = beforeX + mx - px; panY = beforeY + my - py; });
     }
 
+    void colorPreview(Canvas c, int left, int top, int width, int height) {
+        work.panel.colors.artwork(c, left, top, width, height, p.art.width, p.art.height,
+                (px, py) -> samplePixels[py * p.art.width + px]);
+    }
+
     private void sample(boolean second) {
         int value = samplePixels[v(work.mouseY) * p.art.width + u(work.mouseX)];
         if (second) p.secondary = value;
@@ -612,11 +617,6 @@ final class TitlePaintPanel {
         work.region("paint_canvas", left, top, right - left, bottom - top, this::start);
         work.panel.wheel("paint_canvas", left, top, right - left, bottom - top,
                 delta -> zoomAt(delta, work.mouseX, work.mouseY));
-        if (work.panel.colors.active()) {
-            // 取样不含棋盘格、笔尖、节点、选区高亮或前一帧的洋葱皮。
-            work.panel.colors.source(left, top, right - left, bottom - top,
-                    (px, py) -> samplePixels[v(py) * width + u(px)]);
-        }
         paint(mx, my, scale);
         if (page == VECTOR && !original && !playing) pathEditor.guides(c, x, y, w, h, left, top, right, bottom);
     }
@@ -625,7 +625,7 @@ final class TitlePaintPanel {
     private void paint(int mx, int my, double scale) {
         int width = p.art.width, height = p.art.height;
         TitlePaintComposite.Mapping map = p.raster.new Mapping(p.plane());
-        boolean hover = !pan && !moving && !work.panel.colors.sampling() && mx >= left && mx < right && my >= top && my < bottom;
+        boolean hover = !pan && !moving && mx >= left && mx < right && my >= top && my < bottom;
         int cursor = u(mx), line = v(my);
         int jump = scale >= 1 ? 1 : Math.max(1, (int) Math.ceil(Math.max(right - left, bottom - top) / 220.0));
         for (int py = top; py < bottom;) {

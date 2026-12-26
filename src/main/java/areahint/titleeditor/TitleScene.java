@@ -140,6 +140,10 @@ public final class TitleScene {
     }
 
     // 参考图按相邻同色像素合并绘制，原图在采样完毕后即可释放。
+    void solid(Canvas c, int x, int y, int w, int h) {
+        c.box(x, y, x + w, y + h, solid);
+    }
+
     void draw(Canvas c, int x, int y, int w, int h, boolean full) {
         if (live() && full) return;
         if (pixels != null) {

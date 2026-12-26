@@ -97,6 +97,7 @@ public final class TitleEditorPanel {
     public void projects(Path config, Runnable refresh) {
         projectMedia = audio == null ? new TitleMedia(config, null) : audio.media();
         projects = new TitleProjectPanel(this, config, projectMedia, refresh);
+        colors.favorites = new TitleSwatches(config);
     }
 
     void load(TitleDraft next) {
@@ -165,7 +166,7 @@ public final class TitleEditorPanel {
     String t(String name) { return translate.apply("areahint.title_editor." + name); }
     String panLabel() { return translate.apply("vizedit.tool.pan"); }
     // 视口变换仅用于创作画布，切到全屏时按 HUD 原始坐标绘制。
-    public float zoom() { return studio.creating() && !expanded ? workspace.canvas.zoom : 1; }
+    public float zoom() { return studio.creating() && !expanded && !colors.active() ? workspace.canvas.zoom : 1; }
     public float viewX() { return zoom() == 1 ? 0 : workspace.canvas.viewX; }
     public float viewY() { return zoom() == 1 ? 0 : workspace.canvas.viewY; }
     public TitleDraft draft() { return draft; }
@@ -183,7 +184,7 @@ public final class TitleEditorPanel {
     }
     public boolean useLive() { return live; }
     public boolean standardPreview() { return live && initialStyle.equals(draft.titleStyle()) && !studio.creating() && !studio.simulating() && !draft.project().advanced(); }
-    public void bounds(TitleLayout.Bounds box) { if (studio.creating() && !expanded) workspace.canvas.bounds(box); }
+    public void bounds(TitleLayout.Bounds box) { if (studio.creating() && !expanded && !colors.active()) workspace.canvas.bounds(box); }
     public void liveContext(TitleContext context) {
         localContext = context;
         studio.liveContext(context == null ? null : context.withStyle(draft.titleStyle()));
@@ -281,7 +282,7 @@ public final class TitleEditorPanel {
         workspace.audio.library.importFiles(paths);
     }
 
-    private void pauseProject() {
+    void pauseProject() {
         if (studio.simulating()) studio.stop();
         if (audio != null) audio.stop();
         if (transport.playing()) transport.seek(transport.position(), draft.style());
@@ -314,13 +315,26 @@ public final class TitleEditorPanel {
             return;
         }
         colors.pointer(mouseX, mouseY);
-        drawPage(c, width, height, mouseX, mouseY, nowMs);
         if (colors.active()) {
-            // 下层可实时预览，弹窗只接受本帧自己的命中区，包含吸管的取样范围。
-            tooltip = null;
-            hits.clear();
+            // 部分宿主将文字延后提交，不能靠覆盖矩形遮住底层工具栏。
             colors.draw(c, width, height);
             drawTooltip(c, width);
+        } else drawPage(c, width, height, mouseX, mouseY, nowMs);
+    }
+
+    void colorPreview(Canvas c, int x, int y, int w, int h, int viewportW, int viewportH) {
+        if (art != null) {
+            art.colorPreview(c, x, y, w, h);
+            return;
+        }
+        float scale = Math.min(w / (float) viewportW, h / (float) viewportH);
+        int pw = Math.max(1, Math.round(viewportW * scale)), ph = Math.max(1, Math.round(viewportH * scale));
+        int l = x + (w - pw) / 2, top = y + (h - ph) / 2;
+        if (scene.visible) scene.solid(c, l, top, pw, ph);
+        else scene.draw(c, l, top, pw, ph, false);
+        if (!colors.sampling()) {
+            long ms = transport.position();
+            c.preview(l, top, pw, ph, draft.titleSize(), draft.subtitleSize(), draft.timing().at(ms), ms);
         }
     }
 

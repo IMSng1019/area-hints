@@ -12,6 +12,56 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** 从实际入口调色，检查临时试色不会越过弹窗写入其他图层或污染工程历史。 */
 class TitleColorPickerTest extends TitleControls {
+    private int previewRight;
+    private final java.util.List<String> labels = new java.util.ArrayList<>();
+    @Override public void text(String text, int x, int y, int color) {
+        super.text(text, x, y, color);
+        labels.add(text);
+    }
+    @Override public void preview(int x, int y, int w, int h, String main, String sub, TitleTiming.Frame frame, long ms) {
+        previewRight = x + w;
+    }
+
+    @Test void separatePreviewNeverSubmitsUnderlyingToolbarTextOrTitleUnderThePicker() {
+        for (int[] size : new int[][]{{320,180},{427,240},{720,450},{1280,720}}) {
+            width = size[0]; height = size[1];
+            click("tab_layers", "swatch_color");
+            labels.clear();
+            previewRight = 0;
+            point("picker_sv");
+            var sv = ((List<?>) get(panel, "hits")).stream().filter(hit -> get(hit,"id").equals("picker_sv")).findFirst().orElseThrow();
+            assertTrue(previewRight > 0 && previewRight < (int) get(sv, "x"));
+            assertFalse(labels.contains("play"));
+            assertFalse(labels.contains("apply"));
+            click("picker_cancel");
+        }
+    }
+
+    @Test void explicitFavoritesPreserveAlphaAcrossRestartsAndNeverEnterAnArchive(@TempDir Path folder) throws Exception {
+        panel.projects(folder, () -> {});
+        click("tab_paint", "art_new", "swatch_paint_color_0");
+        enter("picker_hex", "#8000AD9F");
+        click("picker_star", "picker_cancel", "art_cancel");
+        assertFalse(panel.canUndo());
+        assertTrue(TitleResources.files(new TitleDocument("渡",panel.draft())).isEmpty());
+        open(new areahint.data.ConfigData(), s -> s.substring(s.lastIndexOf('.') + 1));
+        panel.projects(folder, () -> {});
+        click("tab_layers", "swatch_color", "picker_favorite_0", "picker_ok");
+        assertEquals("#00AD9F", first().color);
+        click("tab_paint", "art_new", "swatch_paint_color_1", "picker_favorite_0");
+        String[] clipboard = {""};
+        panel.clipboard(() -> clipboard[0], value -> clipboard[0] = value);
+        panel.key(67, ++now, true, false);
+        assertEquals("#8000AD9F", clipboard[0]);
+        click("picker_star", "picker_cancel", "art_cancel");
+        var path = folder.resolve("title-swatches.json");
+        java.nio.file.Files.writeString(path, "unknown format");
+        open(new areahint.data.ConfigData(), s -> s.substring(s.lastIndexOf('.') + 1));
+        panel.projects(folder, () -> {});
+        click("tab_layers", "swatch_color", "picker_star", "picker_cancel");
+        assertEquals("unknown format", java.nio.file.Files.readString(path));
+    }
+
     private TitleProject.Layer first() { return panel.draft().style().layers.get(0); }
     private void type(String text) { text.codePoints().forEach(cp -> assertTrue(panel.type(cp))); }
 

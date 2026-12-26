@@ -22,6 +22,9 @@ final class TitleColorPicker {
     private int original, projectOffset;
     private TitleColor color;
     private TitleInput field;
+    TitleSwatches favorites = new TitleSwatches(null);
+    private int favoriteOffset;
+    private String error;
     private int channel;
     private IntConsumer preview;
     private Runnable reset, commit;
@@ -57,7 +60,10 @@ final class TitleColorPicker {
     }
 
     void open(String title, int value, boolean withAlpha, IntConsumer update, Runnable restore, Runnable confirm) {
+        panel.pauseProject();
         label = title;
+        error = null;
+        favoriteOffset = 0;
         alpha = withAlpha;
         original = value;
         color = new TitleColor(value);
@@ -118,6 +124,7 @@ final class TitleColorPicker {
     }
 
     private void apply() {
+        error = null;
         changed = true;
         preview.accept(color.argb);
     }
@@ -314,6 +321,66 @@ final class TitleColorPicker {
         if (hover) panel.hint(hex(argb, alpha));
     }
 
+    // 在调色页独立绘制原稿。网格、选区和洋葱皮不参与取色，大图只缩减预览绘制量。
+    void artwork(Canvas c, int x, int y, int w, int h, int iw, int ih, IntBinaryOperator read) {
+        double scale = Math.min((double) w / iw, (double) h / ih);
+        int pw = Math.max(1, (int) Math.round(iw * scale)), ph = Math.max(1, (int) Math.round(ih * scale));
+        int l = x + (w - pw) / 2, t = y + (h - ph) / 2;
+        source(l, t, pw, ph, (a, b) -> read.applyAsInt((a - l) * iw / pw, (b - t) * ih / ph));
+        int cols = Math.min(180, Math.min(pw, iw)), rows = Math.min(120, Math.min(ph, ih));
+        for (int j = 0; j < rows; j++) {
+            int previous = 0, start = 0;
+            for (int i = 0; i < cols; i++) {
+                int argb = read.applyAsInt(i * iw / cols, j * ih / rows);
+                int tile = (i / 3 + j / 3) % 2 == 0 ? 0xff566780 : 0xff35465a;
+                int current = TitlePaintComposite.over(tile, argb, 0);
+                if (i > 0 && previous != current) {
+                    c.box(l + start * pw / cols, t + j * ph / rows, l + i * pw / cols, t + (j + 1) * ph / rows, previous);
+                    start = i;
+                }
+                previous = current;
+            }
+            c.box(l + start * pw / cols, t + j * ph / rows, l + pw, t + (j + 1) * ph / rows, previous);
+        }
+    }
+
+    private void toggleFavorite() {
+        try {
+            if (favorites.values().size() == TitleSwatches.LIMIT && !favorites.values().contains(color.argb)) {
+                error = t("limit") + " " + TitleSwatches.LIMIT;
+                return;
+            }
+            favorites.toggle(color.argb);
+            favoriteOffset = 0;
+            error = null;
+        } catch (java.io.IOException | SecurityException failure) {
+            error = t("project_write_error");
+        }
+    }
+
+    private void reference(Canvas c, int x, int y, int w, int h, int screenW, int screenH) {
+        int end = y + h;
+        c.box(x - 4, y - 5, x + w + 4, end + 5, 0xff121e2e);
+        panel.label(c, t("color") + "  " + raw(HEX), x + 1, y + 2, w - 1, ACCENT);
+        c.box(x, y + 17, x + w, end - 54, 0xff08111e);
+        panel.colorPreview(c, x + 1, y + 18, w - 2, h - 73, screenW, screenH);
+        List<Integer> saved = favorites.values();
+        boolean marked = saved.contains(color.argb);
+        int next = saved.size() > 8 ? 24 : 0;
+        panel.option(c, "picker_star", (marked ? "★ " : "☆ ") + t("asset_favorites"), x, end - 49, w - next, 17,
+                marked, this::toggleFavorite);
+        if (next > 0) button(c, "favorites_next", ">", x + w - next + 1, end - 49, next - 1, 17,
+                () -> favoriteOffset = favoriteOffset + 8 < saved.size() ? favoriteOffset + 8 : 0);
+        for (int i = 0; i < 8; i++) {
+            int index = i + favoriteOffset;
+            int l = x + (i % 4) * w / 4, r = x + (i % 4 + 1) * w / 4 - 1;
+            int top = end - 29 + i / 4 * 16;
+            if (index < saved.size()) choice(c, "favorite_" + i, saved.get(index), l, top, r - l);
+            else c.box(l, top, r, top + 13, 0xff243449);
+        }
+        if (error != null) panel.hint(error);
+    }
+
     private void sample(Canvas c, int screenW, int screenH) {
         if (sampler == null) { sampling = false; return; }
         int y = my < 30 ? screenH - 21 : 3;
@@ -332,10 +399,16 @@ final class TitleColorPicker {
     }
 
     void draw(Canvas c, int screenW, int screenH) {
-        if (sampling && sampler != null) { sample(c, screenW, screenH); return; }
-        sampling = false;
-        int w = Math.min(380, screenW - 20), h = Math.min(266, screenH - 16);
-        int x = screenW - w - 10, y = (screenH - h) / 2, bottom = y + h;
+        c.box(0, 0, screenW, screenH, 0xf90b121d);
+        if (sampling) {
+            panel.colorPreview(c, 5, 24, screenW - 10, screenH - 48, screenW, screenH);
+            if (sampler != null) { sample(c, screenW, screenH); return; }
+            sampling = false;
+        }
+        int window = Math.min(880, screenW), offset = (screenW - window) / 2;
+        int w = Math.min(380, Math.max(222, window * 61 / 100)), h = Math.min(266, screenH - 16);
+        int x = offset + window - w - 10, y = (screenH - h) / 2, bottom = y + h;
+        reference(c, offset + 8, y, window - w - 34, h, screenW, screenH);
         int pad = w * 49 / 100, rx = x + pad + 7, rw = w - pad - 7;
         c.box(x - 6, y - 6, x + w + 6, bottom + 6, 0xff546a80);
         c.box(x - 5, y - 5, x + w + 5, bottom + 5, 0xff121e2e);

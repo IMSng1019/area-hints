@@ -53,7 +53,6 @@ final class TitleScreenshotPanel {
         h = Math.max(1, (int) (shot.height * ratio));
         left = (room - w) / 2;
         top = (height - h) / 2;
-        work.panel.colors.source(left, top, w, h, (x, y) -> shot.image.getRGB(u(x), v(y)));
         int step = Math.max(1, (int) Math.ceil(Math.sqrt(w * h / 14000.0)));
         for (int y = 0; y < h; y += step) {
             int py = y * shot.height / h;
@@ -73,7 +72,6 @@ final class TitleScreenshotPanel {
                 c.box(left + x, top + y, left + Math.min(w, x + step), top + Math.min(h, y + step), color);
             }
         }
-        if (work.panel.colors.sampling()) return;
         for (Part part : shot.parts) outline(c, part.box, part.binding == null ? 0xff90a5bd : ACCENT);
         if (!shot.parts.isEmpty()) {
             Part active = shot.parts.get(selected);
@@ -95,6 +93,10 @@ final class TitleScreenshotPanel {
                 if (shot.parts.get(i).box.contains(sx, sy)) selected = i;
             }
         });
+    }
+
+    void colorPreview(Canvas c, int x, int y, int w, int h) {
+        work.panel.colors.artwork(c, x, y, w, h, shot.width, shot.height, shot.image::getRGB);
     }
 
     private void magnify(Canvas c, Part part, int room, int height) {

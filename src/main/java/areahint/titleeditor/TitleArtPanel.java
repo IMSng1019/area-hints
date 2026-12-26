@@ -125,6 +125,11 @@ final class TitleArtPanel {
         if (screenshot != null) screenshot.release();
     }
 
+    void colorPreview(Canvas c, int x, int y, int w, int h) {
+        if (paint != null) paint.colorPreview(c, x, y, w, h);
+        else if (screenshot != null) screenshot.colorPreview(c, x, y, w, h);
+    }
+
     void alternate(String id, int button) {
         if (!confirm && paint != null) paint.alternate(id, button);
     }

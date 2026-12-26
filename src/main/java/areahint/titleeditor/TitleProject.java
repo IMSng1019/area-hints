@@ -334,6 +334,20 @@ public final class TitleProject {
         return false;
     }
 
+    // 旧版主行只保留每套样式的第一条独立副字幕，其他层的字体此时只存在于原稿中。
+    public boolean usesCustomFonts() {
+        if (legacyFont) return false;
+        if (!legacyLayout) return hasCustomFonts();
+        for (Style style : styles) {
+            for (Layer layer : style.layers) {
+                if (layer.source != Source.SUBTITLE) continue;
+                if (!layer.format.font.isEmpty()) return true;
+                break;
+            }
+        }
+        return false;
+    }
+
     public boolean hasCustomSound() {
         for (Style style : styles) if (!style.audio.isEmpty()) return true;
         return false;

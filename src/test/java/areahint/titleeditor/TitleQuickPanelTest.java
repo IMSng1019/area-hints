@@ -10,6 +10,29 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TitleQuickPanelTest extends TitleControls {
+    @Test void legacyMainKeepsTheSubtitleFontVisibleInSettingsAndCanRestoreInheritance() {
+        var config = new ConfigData();
+        var project = new TitleProject(TitleTiming.DEFAULT);
+        var style = project.styles.get(0);
+        style.layers.get(0).source = Source.CURRENT;
+        style.layers.get(0).format.font = "main.ttf";
+        project.legacyLayout = true;
+        config.setTitleProject(project);
+        assertFalse(config.isCustomTitleFont(), "原主字幕不使用被旁路的域名层字体");
+        style.layers.get(1).format.font = "sub.ttf";
+        config.setTitleProject(project);
+        assertTrue(config.isCustomTitleFont(), "独立副字幕仍使用图层字体");
+        open(config, key -> key.substring(key.lastIndexOf('.') + 1));
+        panel.openFonts();
+        click("public_font_mode", "public_back", "apply");
+        panel.mergeInto(config);
+        assertFalse(config.isCustomTitleFont());
+        assertTrue(config.getTitleProject().legacyLayout);
+        assertEquals("sub.ttf", config.getTitleProject().styles.get(0).layers.get(1).format.font);
+        config.useLegacyTitleFont(false);
+        assertTrue(config.isCustomTitleFont());
+    }
+
     @Test void quickEditsKeepIndependentSubtitleAndRuleAssignmentsThroughArchive(@TempDir Path root) throws Exception {
         ConfigData config = new ConfigData();
         var project = new TitleProject(TitleTiming.DEFAULT);

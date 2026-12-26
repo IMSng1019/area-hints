@@ -145,7 +145,11 @@ public final class TitleEditorPanel {
         studio.liveContext(context == null ? null : context.withStyle(draft.titleStyle()));
     }
     public void openLayers() { if (draft.canEditTiming()) studio.openLayers(); }
-    public void openFonts() { openFonts = draft.canEditTiming(); }
+    public void openFonts() {
+        if (!draft.canEditTiming()) return;
+        if (studio.legacy()) quickOptions.open(TitleQuickPanel.FONT);
+        else openFonts = true;
+    }
     public void openAudio() { if (draft.canEditTiming()) studio.openAudio(); }
     public void sound(TitleSound sound) { audio = sound; }
     TitleSound sound() { return audio; }
@@ -374,7 +378,7 @@ public final class TitleEditorPanel {
                         hint(mixed ? name : name + " · " + pitch);
                 } else label(c, sound + " · " + pitch, x + 5, baseline - 16, room - 9, MUTED);
             }
-            boolean customFonts = !studio.legacy() && !draft.project().legacyFont && draft.project().hasCustomFonts();
+            boolean customFonts = draft.project().usesCustomFonts();
             String font = customFonts ? t("font") + " " + custom : fontInfo;
             int fontWidth = Math.min(room / (customLayout ? 3 : 2), c.width(font) + 12);
             if (draft.canEditTiming()) {

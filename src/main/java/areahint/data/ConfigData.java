@@ -99,7 +99,7 @@ public class ConfigData {
     // 字体覆盖和旧标题样式各自切换，恢复公共字体时保留每一层引用。
     public boolean isCustomTitleFont() {
         TitleProject project = getTitleProject();
-        return project != null && !project.legacyLayout && !project.legacyFont && project.hasCustomFonts();
+        return project != null && project.usesCustomFonts();
     }
 
     public void useLegacyTitleFont(boolean legacy) {

@@ -100,7 +100,14 @@ final class TitleQuickPanel {
                 label = t("public_font") + " · " + (draft.fontId().isEmpty() ? t("default") : draft.fontId());
                 if (panel.sound() != null)
                     work.button(c, "public_import", t("import_audio") + " TTF", x, y, half - 1, 18, false, panel.sound()::choose);
-                work.button(c, "local_font", t("layer_fonts"), x + half, y, half, 18, false,
+                if (work.studio.legacy()) {
+                    // 旧主行下创作属性页不可用，在此切换副字幕的字体继承，保留图层原始引用。
+                    if (draft.project().hasCustomFonts()) {
+                        boolean common = draft.project().legacyFont;
+                        work.button(c, "public_font_mode", t(common ? "layer_fonts" : "common_font"),
+                                x + half, y, half, 18, false, () -> draft.project().legacyFont = !common);
+                    }
+                } else work.button(c, "local_font", t("layer_fonts"), x + half, y, half, 18, false,
                         () -> { close(); panel.openFonts(); });
                 y += 20;
             } else if (page == SOUND) {

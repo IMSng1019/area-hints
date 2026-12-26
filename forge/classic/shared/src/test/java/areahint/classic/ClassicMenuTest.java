@@ -181,7 +181,14 @@ final class ClassicMenuTest {
         ConfigData changed = ClassicClientSettings.get();
         check(!changed.customTitleSound() && changed.getTitleProject().hasCustomSound());
         check(!changed.isCustomTitleStyle() && changed.getTitleProject().hasCustomLayout());
-        check(!changed.isCustomTitleFont() && changed.getTitleProject().hasCustomFonts());
+        // 简洁主行仍保留独立副字幕的局部字体，只有主动切换公共字体才旁路该引用。
+        check(changed.isCustomTitleFont() && changed.getTitleProject().hasCustomFonts());
+        ConfigData common = changed.copy();
+        common.useLegacyTitleFont(true);
+        check(!common.isCustomTitleFont() && common.getTitleProject().hasCustomFonts());
+        common.useLegacyTitleFont(false);
+        check(common.isCustomTitleFont() && "Subtitle.ttf".equals(
+                common.getTitleProject().effectiveStyle(0).layers.get(1).format.font));
         check(changed.getTitleProject().timing().holdMs()==5000);
         // 旧指令窗口也保留恢复自定义方案的入口。
         ui.command("titlestyle");

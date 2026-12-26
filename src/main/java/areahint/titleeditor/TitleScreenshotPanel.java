@@ -241,7 +241,7 @@ final class TitleScreenshotPanel {
 
     private boolean available(Part part, int index) {
         Layer row = work.style().layers.get(index);
-        if (row.locked || row.source == Source.IMAGE) return false;
+        if (row.locked || row.source == Source.IMAGE || row.source == Source.COMPONENT) return false;
         for (Part other : shot.parts) if (other != part && other.target == index) return false;
         return true;
     }

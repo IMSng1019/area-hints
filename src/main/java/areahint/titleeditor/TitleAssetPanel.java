@@ -135,16 +135,17 @@ final class TitleAssetPanel {
         starred = false;
         folder = "";
         categories.clear();
-        categories.addAll(Arrays.asList("note_block", "local"));
+        if (!work.panel.editingComponent()) categories.addAll(Arrays.asList("note_block", "local"));
         Asset chosen = null;
         if (source != null) for (Asset asset : source.assets()) {
+            if (work.panel.editingComponent() && !asset.category.equals("font") && !asset.category.equals("image")) continue;
             if (!categories.contains(asset.category)) categories.add(asset.category);
             if (asset.id.equals(selectId)) chosen = asset;
             if (asset.category.equals("font") && !work.panel.fonts.contains(asset.name)) work.panel.fonts.add(asset.name);
         }
         categories.add("component");
         categories.add("motion");
-        categories.add("preset");
+        if (!work.panel.editingComponent()) categories.add("preset");
         category = chosen == null ? 0 : categories.indexOf(chosen.category);
         filter("");
         if (chosen != null) selected = Math.max(0, filtered.indexOf(chosen));
@@ -158,6 +159,7 @@ final class TitleAssetPanel {
         if (source == null) return;
         String query = text.toLowerCase(Locale.ROOT);
         for (Asset asset : source.assets()) {
+            if (work.panel.editingComponent() && !asset.category.equals("font") && !asset.category.equals("image")) continue;
             if (starred && !index.starred(asset)) continue;
             if (!folder.isEmpty() && !folder.equals(index.folder(asset))) continue;
             if (!collection() && !kind().equals(asset.category)) continue;
@@ -220,7 +222,7 @@ final class TitleAssetPanel {
                 work.studio.openProperties(TitleInspector.CONTENT);
                 break;
             case "font":
-                if (work.layer() == null || work.layer().locked || work.layer().source == Source.IMAGE) return;
+                if (work.layer() == null || work.layer().locked || work.layer().source == Source.IMAGE || work.layer().source == Source.COMPONENT) return;
                 work.layer().format.font = asset().name;
                 work.project().legacyFont = false;
                 work.studio.openProperties(TitleInspector.TYPOGRAPHY);
@@ -420,7 +422,7 @@ final class TitleAssetPanel {
                 else error("limit");
             });
         } else if (selectedKind().equals("component") || selectedKind().equals("preset") || work.layer() != null && !work.layer().locked
-                && (selectedKind().equals("font") && work.layer().source != Source.IMAGE || selectedKind().equals("motion") && work.clip() != null)) {
+                && (selectedKind().equals("font") && work.layer().source != Source.IMAGE && work.layer().source != Source.COMPONENT || selectedKind().equals("motion") && work.clip() != null)) {
             work.button(c, "asset_insert", t(selectedKind().equals("preset") ? "select" : "insert") + " · " + t(selectedKind()), x, bottom, w, bh, false, this::insert);
         }
     }

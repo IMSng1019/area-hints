@@ -13,6 +13,8 @@ public final class TitleSequence {
         final Layer layer;
         final List<TitleContext.Part> parts;
         final List<TitleAnimation.Pose> poses = new ArrayList<>();
+        private List<Entry> sources;
+        List<Frame> children;
 
         Row(int index, Layer layer, List<TitleContext.Part> parts) {
             this.index = index;
@@ -23,18 +25,33 @@ public final class TitleSequence {
         // 行的位置只依赖最终排版，间歇性片段开关时不挤动相邻行。
         Row sample(Style style, long elapsed, float opacity) {
             Row result = new Row(index, layer, parts);
+            result.sources = sources;
             result.resample(style, elapsed, opacity);
             return result;
         }
 
         void resample(Style style, long elapsed, float opacity) {
             poses.clear();
-            for (TitleTimeline.Clip clip : layer.clips) {
+            if (sources != null) children = new ArrayList<>();
+            for (int i = 0; i < layer.clips.size(); i++) {
+                TitleTimeline.Clip clip = layer.clips.get(i);
                 if (!clip.available(style) || elapsed < clip.start(style) || elapsed >= clip.end(style)) continue;
                 TitleAnimation.Pose pose = clip.animation.pose(layer, clip.playTiming(style), clip.source(style, elapsed), opacity);
                 if (pose.units.enabled() && layer.glyphs != null)
                     pose.plan = clip.plan(style, layer.glyphs, layer.measured == null ? null : layer.measured.lines);
+                if (sources != null) {
+                    Entry child = sources.get(i);
+                    if (child.rows.isEmpty()) continue;
+                    children.add(new Frame(child, pose.ms, -1, false, false, pose.alpha));
+                }
                 poses.add(pose);
+            }
+            // 容器不在播放区间时只测量一次静态排版，避免其他自动排布的行来回跳动。
+            if (children != null && children.isEmpty()) {
+                for (Entry source : sources) if (!source.rows.isEmpty()) {
+                    children.add(new Frame(source, 0, -1, false, false, 0));
+                    break;
+                }
             }
         }
     }
@@ -49,6 +66,10 @@ public final class TitleSequence {
         long start, fadeAt, fadeMs, duration, visualEnd, textEnd;
 
         Entry(Style style, TitleContext context, int index, long start, boolean legacyFont) {
+            this(style, context, index, start, legacyFont, 0);
+        }
+
+        private Entry(Style style, TitleContext context, int index, long start, boolean legacyFont, int depth) {
             this.style = style;
             soundStyle = style;
             this.legacyFont = legacyFont;
@@ -61,6 +82,20 @@ public final class TitleSequence {
                 layer.absent = true;
                 if (layer.hidden || solo && !layer.solo || layer.clips.isEmpty()) {
                     layer.bind(style, Collections.emptyList(), false);
+                    continue;
+                }
+                if (layer.source == Source.COMPONENT) {
+                    if (depth >= TitleComponents.MAX_DEPTH || layer.definition == null) continue;
+                    Row row = new Row(i, layer, Collections.emptyList());
+                    row.sources = new ArrayList<>();
+                    boolean any = false;
+                    for (TitleTimeline.Clip clip : layer.clips) {
+                        Entry child = new Entry(TitleComponents.local(clip, layer, style), context, index, 0,
+                                legacyFont, depth + 1);
+                        row.sources.add(child);
+                        if (!child.rows.isEmpty() && clip.length(style) > 0) any = true;
+                    }
+                    if (any) rows.add(row);
                     continue;
                 }
                 // 图片没有文字占位。切换来源时也要清掉上一次的字素计划，避免沿用旧时长。
@@ -186,6 +221,10 @@ public final class TitleSequence {
         final boolean columns;
 
         private Frame(Entry clip, long now, int gap, boolean columns, boolean preview) {
+            this(clip, now, gap, columns, preview, 1);
+        }
+
+        private Frame(Entry clip, long now, int gap, boolean columns, boolean preview, float parentAlpha) {
             entry = clip;
             style = clip.style;
             legacyFont = clip.legacyFont;
@@ -193,7 +232,7 @@ public final class TitleSequence {
             rows = preview ? clip.rows : new ArrayList<>(clip.rows.size());
             elapsed = now - clip.start;
             phase = clip.style.timing.at(elapsed - clip.style.startMs);
-            opacity = clip.fadeMs == 0 ? 1 : Math.max(0, 1 - (float) (now - clip.fadeAt) / clip.fadeMs);
+            opacity = parentAlpha * (clip.fadeMs == 0 ? 1 : Math.max(0, 1 - (float) (now - clip.fadeAt) / clip.fadeMs));
             for (Row row : clip.rows) {
                 if (preview) row.resample(style, elapsed, opacity);
                 else rows.add(row.sample(style, elapsed, opacity));

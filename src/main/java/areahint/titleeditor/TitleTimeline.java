@@ -29,6 +29,7 @@ public final class TitleTimeline {
         public TitleAnimation animation = new TitleAnimation();
 
         // 测量结果只属于本次内容，不写入工程。裁切、分割和变速保留用户指定的播放长度。
+        transient Style nested;
         private transient TitleUnits.Plan plan;
         private transient TitleUnits selector;
         private transient List<TitleUnits.Glyph> glyphs;

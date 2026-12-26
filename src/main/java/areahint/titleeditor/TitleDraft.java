@@ -18,6 +18,8 @@ public final class TitleDraft {
     private float volume;
     private int selected;
     private boolean legacy;
+    private int component = -1;
+    private TitleProject.Style source;
     private final boolean unreadable;
 
     // 撤销、重做和重新链接沿用打开编辑器时的公共设置，不能把编辑中的值当成比较基准。
@@ -81,6 +83,8 @@ public final class TitleDraft {
         selected = source.selected;
         legacy = source.legacy;
         unreadable = source.unreadable;
+        editComponent(source.component);
+        if (this.source != null) this.source.timing = source.timing();
     }
 
     // 打开本地或分享工程时只带入跳字公共参数，不读取发送方的客户端配置。
@@ -148,10 +152,18 @@ public final class TitleDraft {
                 && fontId.equals(other.fontId) && images.equals(other.images) && project.sameAs(other.project);
     }
     public void selectStyle(int index) {
-        if (index >= 0 && index < project.styles.size()) selected = index;
+        if (component < 0 && index >= 0 && index < project.styles.size()) selected = index;
     }
     public int styleIndex() { return Math.min(selected, project.styles.size() - 1); }
-    public TitleProject.Style style() { return project.styles.get(styleIndex()); }
+    public TitleProject.Style style() { return source == null ? project.styles.get(styleIndex()) : source; }
+    int component() { return component; }
+
+    // 源编辑复用普通的画布和时间轴，层表直接对应本次草稿里的模板，局部时钟不写入整体样式。
+    void editComponent(int index) {
+        component = index;
+        source = index < 0 ? null : new TitleProject.Style(project.components.get(index));
+        if (source != null) source.timing = project.styles.get(styleIndex()).timing;
+    }
     public float volume() { return volume; }
     public void volume(float value) { volume = ConfigData.normalizeSoundLevel(value); }
     public String titleSize() { return titleSize; }

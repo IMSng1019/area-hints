@@ -73,6 +73,13 @@ public final class TitleLayout {
             bottom = cy + h;
         }
 
+        // 子层给出变换前的实际字形框，外层旋转与纵向拉伸后统一命中实例，避免选到模板对象。
+        Bounds instance(Layer owner, float x, float pivot, float c, float s, int flow) {
+            float dx = (left + right) / 2 - x, dy = ((top + bottom) / 2 - pivot) * owner.stretch;
+            return new Bounds(owner, x + dx * c, pivot + dx * s, dy, (right - left) / 2,
+                    (bottom - top) / 2 * owner.stretch, c, s, flow);
+        }
+
         public boolean contains(float x, float y) {
             float dx = x - cx, dy = y - cy;
             return Math.abs(dx * cos + dy * sin) <= halfWidth && Math.abs(dy * cos - dx * sin) <= halfHeight;
@@ -111,6 +118,8 @@ public final class TitleLayout {
         float referenceX, referenceY;
         boolean resolved, live;
         TextLayer parent;
+        List<Block> children;
+        float nestedX, nestedY;
         List<TextLayer> targets;
         int screenW, screenH;
         final int advance, flowY;
@@ -124,6 +133,33 @@ public final class TitleLayout {
             painter.font(font);
             x = layer.x;
             y = (layer.floating ? 0 : flowY) + layer.y;
+            if (layer.source == Source.COMPONENT) {
+                children = new ArrayList<>();
+                float left = Float.POSITIVE_INFINITY, top = left, right = -left, bottom = -left;
+                for (Frame child : row.children) {
+                    Block block = new Block(child, screenW, screenH, titleScale, subtitleScale, fontHeight, painter, true);
+                    children.add(block);
+                    block.measure();
+                    left = Math.min(left, block.left);
+                    right = Math.max(right, block.right);
+                    top = Math.min(top, block.firstY);
+                    bottom = Math.max(bottom, block.lastY);
+                }
+                // 组件内部的坐标原点与整个作品一致，首次链接时不把偏移量归零。
+                scale = layer.scale;
+                nestedX = (left + right) * .5f;
+                nestedY = top;
+                width = Math.max(1, right - left) * scale;
+                height = Math.max(1, bottom - top) * scale;
+                if (layer.format.anchor == TitleFormat.Anchor.FLOW) {
+                    x += nestedX * scale;
+                    y += nestedY * scale;
+                }
+                advance = layer.floating || layer.format.anchor != TitleFormat.Anchor.FLOW
+                        ? 0 : Math.round(height * layer.stretch) + 4;
+                text = null;
+                return;
+            }
             // 图片按原稿像素排版，不受旧字号命令影响。手动模式允许出屏，其他模式按可用空间缩小。
             if (layer.source == Source.IMAGE) {
                 TitleFormat f = layer.format;
@@ -318,6 +354,8 @@ public final class TitleLayout {
         final List<TextLayer> layers = new ArrayList<>();
         final int fontHeight;
         float top, bottom, halfWidth;
+        float left = Float.POSITIVE_INFINITY, right = -left, firstY = left, lastY = -left;
+        List<TextLayer> leaves;
 
         Block(Frame frame, int width, int height, float titleScale, float subtitleScale, int fontHeight, Painter painter,
               boolean measure) {
@@ -339,9 +377,15 @@ public final class TitleLayout {
                     row.layer.bind(frame.style, row.parts, true);
                     reflow = true;
                 }
+                if (item.children != null && leaves == null) leaves = new ArrayList<>(layers);
+                if (leaves != null) {
+                    if (item.children == null) leaves.add(item);
+                    else for (Block child : item.children) leaves.addAll(child.leaves);
+                }
                 layers.add(item);
                 y += item.advance;
             }
+            if (leaves == null) leaves = layers;
             if (reflow) frame.reflow();
             for (TextLayer item : layers) item.position(width, height, byLayer, frame);
             for (TextLayer item : layers) if (item.targets != null) item.resolve(false);
@@ -352,7 +396,7 @@ public final class TitleLayout {
         private void measure() {
             for (TextLayer item : layers) {
                 Layer layer = item.row.layer;
-                float pad = layer.source == Source.IMAGE ? 0
+                float pad = layer.source == Source.IMAGE || layer.source == Source.COMPONENT ? 0
                         : item.text == null ? Math.max(4 * item.scale, layer.decoration ? 6 : 0) : item.text.inset;
                 float w = item.width / 2 + pad;
                 float h = (item.height / 2 + pad / 2) * layer.stretch;
@@ -375,7 +419,12 @@ public final class TitleLayout {
             float extent = h * cos + w * sin;
             top = Math.min(top, y - extent);
             bottom = Math.max(bottom, y + extent);
-            halfWidth = Math.max(halfWidth, Math.abs(x) + w * cos + h * sin);
+            float dx = w * cos + h * sin;
+            halfWidth = Math.max(halfWidth, Math.abs(x) + dx);
+            left = Math.min(left, x - dx);
+            right = Math.max(right, x + dx);
+            firstY = Math.min(firstY, y - extent);
+            lastY = Math.max(lastY, y + extent);
         }
 
         void paint(Painter painter, float center, float anchor, float fit, Consumer<Bounds> bounds) {
@@ -408,6 +457,14 @@ public final class TitleLayout {
             boolean transform = pose.rotation != 0 || layer.stretch != 1;
             if (transform) painter.begin(x, pivot, pose.rotation, layer.stretch);
             try {
+                if (item.children != null) {
+                    float c = cos, s = sin;
+                    Consumer<Bounds> target = bounds == null ? null : box ->
+                            bounds.accept(box.instance(layer, x, pivot, c, s, item.flowY));
+                    item.children.get(index).paint(painter, x - item.nestedX * scale,
+                            pivot - half - item.nestedY * scale, scale, target);
+                    return;
+                }
                 if (layer.source == Source.IMAGE) {
                     float w = item.width * factor / 2;
                     if (bounds != null) bounds.accept(new Bounds(layer, x, pivot, 0, w, half * layer.stretch, cos, sin, item.flowY));
@@ -471,7 +528,7 @@ public final class TitleLayout {
         for (Frame frame : frames) {
             Block block = new Block(frame, width, height, titleScale, subtitleScale, fontHeight, painter, stack || bounds != null);
             blocks.add(block);
-            for (TextLayer item : block.layers) {
+            for (TextLayer item : block.leaves) {
                 TitleArtwork art = item.row.layer.art;
                 if (art == null && !item.row.layer.format.backdrop.glyphCrop || item.row.poses.isEmpty()) continue;
                 if (samples == null) samples = new IdentityHashMap<>();
@@ -487,7 +544,7 @@ public final class TitleLayout {
         }
         if (samples != null && painter.sprites() != null) {
             painter.sprites().begin(images);
-            for (Block block : blocks) for (TextLayer item : block.layers) item.prepare(painter);
+            for (Block block : blocks) for (TextLayer item : block.leaves) item.prepare(painter);
         }
         if (!stack) {
             for (Block block : blocks) block.paint(painter, width / 2, height / 4, 1, bounds);

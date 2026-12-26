@@ -363,7 +363,7 @@ class CompatRegressions(unittest.TestCase):
                 java_files = [client / "soundevent/DomainSoundTracker.java", common / "TitlePlayback.java",
                               common / "TitleTiming.java", common / "PreviewTransport.java"]
                 java_files.extend(common / f"{name}.java" for name in (
-                    "TitleProject", "TitleContext", "TitleSequence", "TitleTimeline", "TitleAnimation", "TitleFollow", "TitleBackdrop",
+                    "TitleProject", "TitleContext", "TitleSequence", "TitleComponents", "TitleTimeline", "TitleAnimation", "TitleFollow", "TitleBackdrop",
                     "TitleUnits", "TitleFormat", "TitleColor", "TitleGradient", "TitleTypeset", "TitleLayout", "TitleAudio", "TitleSlices"))
                 java_files.extend(common.parent / "font" / f"{name}.java" for name in (
                     "TitleFont", "TitleSprites", "TitleGlyphMasks"))

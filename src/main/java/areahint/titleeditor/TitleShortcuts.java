@@ -18,12 +18,14 @@ final class TitleShortcuts {
 
     TitleShortcuts(TitleWorkspace work) { this.work = work; }
 
+    void clearLayerClipboard() { layers = Collections.emptyList(); }
+
     void pressed(String id) {
         if (id.equals("canvas") || id.startsWith("track_") && !id.equals("track_height")
                 || id.equals("select_all") || id.equals("add_layer") || id.equals("insert_component")
                 || id.equals("duplicate") || id.equals("group") || id.equals("ungroup")
                 || id.equals("show_component") || id.equals("jump_component") || id.equals("save_component")
-                || id.equals("save_motion") || id.equals("show_arrange") || id.equals("jump_arrange")) focus = Focus.CANVAS;
+                || id.equals("save_motion") || id.equals("link_component") || id.equals("show_arrange") || id.equals("jump_arrange")) focus = Focus.CANVAS;
         else if (id.startsWith("lane_") || id.startsWith("clip_") || id.equals("new_clip") || id.equals("copy_clip")
                 || id.equals("delete_clip") || id.equals("split")) focus = Focus.CLIP;
         else if (id.startsWith("key_") || id.startsWith("channel_") || id.startsWith("point_")
@@ -93,7 +95,7 @@ final class TitleShortcuts {
     // 返回一次完整的编辑操作，交给面板统一记录历史并更新未保存标志。
     Runnable edit(int key, boolean ctrl, boolean shift) {
         if (work.studio.legacy() && !audio()) return null;
-        if (!ctrl && key == 77) return work.tracks::marker;
+        if (!ctrl && key == 77 && !work.panel.editingComponent()) return work.tracks::marker;
         if (!ctrl && key == 298 && keys()) return () -> (audio() ? work.audio.keys : work.tracks.keys).ease();
         if (key == 261 && shift) return () -> {
             if (audio() && work.audio.page == 0) work.audio.rippleDelete();
@@ -166,10 +168,11 @@ final class TitleShortcuts {
     // 格式刷只复制字形和外观，排版父链、时间、文字绑定与原稿保留在目标层上。
     private void format(boolean copy) {
         if (copy) {
-            if (work.layer() != null && work.layer().source != TitleProject.Source.IMAGE) appearance = work.layer().copy();
+            if (work.layer() != null && work.layer().source != TitleProject.Source.IMAGE
+                    && work.layer().source != TitleProject.Source.COMPONENT) appearance = work.layer().copy();
         } else if (appearance != null) {
             for (Layer layer : work.selected) {
-                if (layer.locked || layer.source == TitleProject.Source.IMAGE) continue;
+                if (layer.locked || layer.source == TitleProject.Source.IMAGE || layer.source == TitleProject.Source.COMPONENT) continue;
                 layer.color = appearance.color;
                 layer.decoration = appearance.decoration;
                 TitleFormat f = layer.format, from = appearance.format;

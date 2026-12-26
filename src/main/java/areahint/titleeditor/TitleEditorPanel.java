@@ -45,8 +45,11 @@ public final class TitleEditorPanel {
     private TitleMedia projectMedia;
     private TitleContext localContext;
     // 快照在开始手势时已深拷贝，栈中只转移所有权，避免再次复制整个工程。
-    private final DraftHistory<State> history = new DraftHistory<>(48, state -> state);
+    private DraftHistory<State> history = new DraftHistory<>(48, state -> state);
     private State pending;
+    private ComponentEdit component;
+    private boolean discardComponent;
+    private String componentError;
     private final Function<String, String> translate;
     private final boolean hasLive;
     private final String initialFont, initialStyle;
@@ -103,6 +106,9 @@ public final class TitleEditorPanel {
 
     void load(TitleDraft next) {
         scene.clear();
+        component = null;
+        componentError = null;
+        discardComponent = false;
         art = null;
         gradient = null;
         editing = -1;
@@ -162,7 +168,108 @@ public final class TitleEditorPanel {
     void projectButton(Canvas c, int x, int y, int w, int h) {
         option(c, "projects", t("projects"), x, y, w, h, false, null);
     }
-    boolean hasProjects() { return projects != null && draft.canEditTiming(); }
+    boolean hasProjects() { return component == null && projects != null && draft.canEditTiming(); }
+    boolean editingComponent() { return component != null; }
+    String componentError() { return componentError; }
+
+    private final class ComponentEdit {
+        final ComponentEdit parent = component;
+        final State before = pending == null ? new State() : pending;
+        final TitleStudioPanel tabs = studio;
+        final TitleWorkspace work = workspace;
+        final TitleQuickPanel quick = quickOptions;
+        final PreviewTransport clock = transport;
+        final DraftHistory<State> undo = history;
+        final boolean wasLive = live;
+    }
+
+    // 模板编辑使用隔离草稿和独立历史，返回父工作区时合并为一个可撤销步骤。
+    void openComponent(int index) {
+        if (index < 0 || index >= draft.project().components.size()) return;
+        for (ComponentEdit old = component; old != null; old = old.parent) {
+            if (old.before.data.component() == index) { componentFailure("component_cycle"); return; }
+        }
+        if (draft.component() == index) { componentFailure("component_cycle"); return; }
+        pauseProject();
+        // 从实例进入时反算裁切与拉伸前的源时间，直接从组件库进入则沿用当前样式的时钟。
+        TitleTiming timing = draft.timing();
+        long local = transport.position();
+        if (workspace.layer() != null && workspace.layer().source == TitleProject.Source.COMPONENT
+                && workspace.layer().n == index + 1 && workspace.clip() != null) {
+            TitleTimeline.Clip clip = workspace.clip();
+            TitleProject.Style style = draft.style();
+            local = clip.source(style, Math.max(clip.start(style), Math.min(local, clip.end(style))));
+            timing = clip.timing(style);
+        }
+        component = new ComponentEdit();
+        pending = null;
+        draft = new TitleDraft(draft);
+        draft.editComponent(index);
+        draft.style().timing = timing;
+        history = new DraftHistory<>(48, state -> state);
+        transport = new PreviewTransport(draft.style());
+        studio = new TitleStudioPanel(this, translate, draft.titleStyle());
+        workspace = new TitleWorkspace(this, studio, transport);
+        quickOptions = new TitleQuickPanel(workspace);
+        liveContext(localContext);
+        studio.timeline();
+        workspace.sync(false);
+        transport.seek(local, draft.style());
+        componentError = null;
+        hits.clear();
+    }
+
+    void componentFailure(String reason) { componentError = t(reason); }
+
+    private void leaveComponent(boolean save) {
+        if (save && draft.style().layers.isEmpty()) {
+            componentFailure("component_empty");
+            return;
+        }
+        if (!save && !discardComponent && !draft.sameContent(component.before.data)) {
+            discardComponent = true;
+            hits.clear();
+            return;
+        }
+        pauseProject();
+        ComponentEdit old = component;
+        component = old.parent;
+        State before = old.before;
+        if (save) {
+            draft.editComponent(before.data.component());
+            if (editingComponent()) draft.style().timing = before.data.timing();
+            TitleComponents.wire(draft.project());
+        } else draft = before.data;
+        studio = old.tabs;
+        workspace = old.work;
+        quickOptions = old.quick;
+        transport = old.clock;
+        history = old.undo;
+        live = old.wasLive;
+        discardComponent = false;
+        componentError = null;
+        updateInfo();
+        studio.restored(before.layer);
+        workspace.restore(before.selection);
+        workspace.audio.restore(before.audioSelection);
+        workspace.tracks.keys.restore(before.visualKeys);
+        workspace.audio.keys.restore(before.audioKeys);
+        workspace.audio.library.refresh(null);
+        transport.seek(before.position, draft.style());
+        pending = save ? before : null;
+        finishStep();
+        hits.clear();
+    }
+
+    private void confirmComponent(Canvas c, int width, int height) {
+        int w = Math.min(width - 30, 360), x = (width - w) / 2, y = height / 2;
+        c.box(0, 0, width, height, 0xf50c1420);
+        label(c, t("project_dirty"), x, y - 21, w, WHITE);
+        option(c, "component_resume", t("project_back"), x, y, w / 2 - 1, 18, false,
+                () -> discardComponent = false);
+        option(c, "component_discard", t("project_discard"), x + w / 2, y, w / 2, 18, false,
+                () -> leaveComponent(false));
+    }
     String projectHeading() { return hasProjects() ? projects.heading() : t("untitled"); }
 
     String t(String name) { return translate.apply("areahint.title_editor." + name); }
@@ -244,7 +351,7 @@ public final class TitleEditorPanel {
         else workspace.audio.library.importFailed();
     }
     public void importFiles(List<Path> paths) {
-        if (help.visible || colors.active() || gradient != null || !draft.canEditTiming() || paths.isEmpty()) return;
+        if (help.visible || colors.active() || gradient != null || discardComponent || !draft.canEditTiming() || paths.isEmpty()) return;
         release();
         endEdit();
         if (scene.visible) {
@@ -256,6 +363,15 @@ public final class TitleEditorPanel {
             art.drop(paths);
             hits.clear();
             return;
+        }
+        if (editingComponent()) {
+            for (Path path : paths) {
+                String name = path.getFileName().toString();
+                if (!TitleMedia.validImage(name) && !name.toLowerCase(Locale.ROOT).endsWith(".ttf")) {
+                    componentFailure("asset_error");
+                    return;
+                }
+            }
         }
         if (hasProjects()) {
             for (Path path : paths) {
@@ -311,6 +427,11 @@ public final class TitleEditorPanel {
         tooltip = null;
         hits.clear();
         wheelTargets.clear();
+        if (discardComponent) {
+            confirmComponent(c, width, height);
+            drawTooltip(c, width);
+            return;
+        }
         if (help.visible) {
             help.draw(c, width, height);
             drawTooltip(c, width);
@@ -374,7 +495,7 @@ public final class TitleEditorPanel {
         }
         studio.now(nowMs);
         transport.advance(nowMs, draft.style());
-        if (audio != null) audio.preview(draft, transport, studio.simulation(), nowMs);
+        if (audio != null && !editingComponent()) audio.preview(draft, transport, studio.simulation(), nowMs);
         if (scene.visible) {
             scene.menu(c, width, height);
             showTooltip(c, width);
@@ -706,7 +827,7 @@ public final class TitleEditorPanel {
         pressedButton = button;
         workspace.modifiers(ctrl, shift, alt);
         workspace.pointer(x, y, ctrl || shift, nowMs);
-        if (help.visible) {
+        if (help.visible || discardComponent) {
             if (button == 0) for (Hit hit : hits) {
                 if (!hit.contains(x, y)) continue;
                 hit.action.run();
@@ -769,6 +890,13 @@ public final class TitleEditorPanel {
                 return projects.press(id);
             }
             workspace.audio.stopAudition();
+            componentError = null;
+            if (editingComponent() && (id.equals("component_done") || id.equals("component_cancel"))) {
+                if (id.equals("component_done") && studio.invalid()) return Action.NONE;
+                endEdit();
+                leaveComponent(id.equals("component_done"));
+                return Action.NONE;
+            }
             if ("cancel".equals(id)) {
                 endEdit();
                 if (hasProjects()) {
@@ -875,6 +1003,10 @@ public final class TitleEditorPanel {
     }
 
     public boolean key(int key, long nowMs, boolean ctrl, boolean shift) {
+        if (discardComponent) {
+            if (key == 256) { discardComponent = false; hits.clear(); }
+            return true;
+        }
         if (help.visible) {
             help.key(key);
             hits.clear();
@@ -924,6 +1056,11 @@ public final class TitleEditorPanel {
             State saved = pending;
             pending = null;
             if (saved != null) restoreState(saved, false);
+            return true;
+        }
+        if (editingComponent() && !expanded && ctrl && key == 83) {
+            release();
+            if (!studio.invalid()) { endEdit(); leaveComponent(true); }
             return true;
         }
         if (hasProjects() && ctrl && key == 83) {
@@ -980,6 +1117,7 @@ public final class TitleEditorPanel {
         switch (key) {
             case 256:
                 if (!expanded) {
+                    if (editingComponent()) { release(); endEdit(); leaveComponent(false); return true; }
                     if (!hasProjects()) return false;
                     release();
                     endEdit();
@@ -1001,7 +1139,7 @@ public final class TitleEditorPanel {
     }
 
     public boolean type(int cp) {
-        if (help.visible) return true;
+        if (help.visible || discardComponent) return true;
         if (colors.active()) return colors.type(cp);
         if (gradient != null) return gradient.type(cp);
         if (hasProjects() && projects.visible()) return projects.type(cp);
@@ -1026,6 +1164,14 @@ public final class TitleEditorPanel {
     private void finishStep() {
         if (pending == null || colors.active() || gradient != null || editing >= 0 || studio.editing() || workspace.dragging()) return;
         if (!pending.data.sameContent(draft)) {
+            if (TitleComponents.used(draft.project()) && !TitleComponents.valid(draft.project())) {
+                State previous = pending;
+                pending = null;
+                restoreState(previous, false);
+                componentFailure("component_cycle");
+                return;
+            }
+            if (TitleComponents.used(draft.project())) TitleComponents.wire(draft.project());
             history.push(pending);
             if (hasProjects()) projects.changed();
         }

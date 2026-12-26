@@ -41,9 +41,14 @@ final class TitleInspector {
     private String t(String key) { return work.t(key); }
 
     private boolean image() { return work.layer() != null && work.layer().source == TitleProject.Source.IMAGE; }
-    private boolean available(int id) { return !image() || id != UNITS && id != APPEARANCE; }
+    private boolean instance() { return work.layer() != null && work.layer().source == TitleProject.Source.COMPONENT; }
+    private boolean available(int id) {
+        if (instance()) return id < UNITS || id == RELATIVE;
+        return !image() || id != UNITS && id != APPEARANCE;
+    }
     private String label(int id) {
         if (image() && id == CONTENT) return t("image");
+        if (instance() && id == CONTENT) return t("component_instance");
         return t(PAGES[id]);
     }
 
@@ -53,7 +58,7 @@ final class TitleInspector {
     }
 
     void rail(Canvas canvas, int left, int top, int w, int h) {
-        int step = Math.min(28, h / (PAGES.length - (image() ? 2 : 0))), row = 0;
+        int step = Math.min(28, h / (PAGES.length - (instance() ? 4 : image() ? 2 : 0))), row = 0;
         for (int i = 0; i < PAGES.length; i++) {
             if (!available(i)) continue;
             final int next = i;
@@ -98,7 +103,8 @@ final class TitleInspector {
         else switch (page) {
             case 0: transform(layer); break;
             case CONTENT:
-                if (image()) imageTools(layer);
+                if (instance()) linkTools(layer);
+                else if (image()) imageTools(layer);
                 else work.studio.content(c, x, y, width, space, layer);
                 break;
             case 2: work.tracks.clipProperties(c, x, y, width, space); break;
@@ -107,6 +113,38 @@ final class TitleInspector {
             default: text.draw(page, layer, c, x, y, width, row);
         }
         c = null;
+    }
+
+    private void fork() {
+        if (TitleComponents.fork(work.project(), work.layer())) component = work.layer().n - 1;
+        else work.panel.componentFailure("limit");
+    }
+
+    private void linkTools(Layer layer) {
+        labelLine(0, work.t("component_number").replace("%s", String.valueOf(layer.n)));
+        button(1, "component_open", t("edit_component"), false, () -> work.panel.openComponent(layer.n - 1));
+        button(2, "component_fork", t("fork_component"), false, this::fork);
+        button(3, "component_library", t("component"), false, () -> {
+            component = layer.n - 1;
+            work.showProperties(4);
+        });
+        if (work.project().components.size() > 1)
+            button(4, "component_replace", t("component_replace") + " · " + layer.n + " >", false, () -> {
+                int previous = layer.n;
+                // 跳过会形成循环的目标，仍可继续选择排在其后的合法源。
+                for (int i = 1; i < work.project().components.size(); i++) {
+                    layer.n = (previous - 1 + i) % work.project().components.size() + 1;
+                    if (TitleComponents.valid(work.project())) { component = layer.n - 1; return; }
+                }
+                layer.n = previous;
+                work.panel.componentFailure("component_cycle");
+            });
+        button(5, "floating", t(layer.floating ? "floating" : "flow"), false, () -> layer.floating = !layer.floating);
+        button(6, "component_time", t("clip"), false, () -> work.showProperties(2));
+    }
+
+    private void labelLine(int line, String text) {
+        work.panel.label(c, text, x + 2, y + row * line + (row - 8) / 2, width - 4, ACCENT);
     }
 
     private void imageTools(Layer layer) {
@@ -213,11 +251,26 @@ final class TitleInspector {
                     + " · " + template.size(), true, () -> component = (component + 1) % components.size());
             if (template.size() + work.style().layers.size() <= TitleProject.MAX_LAYERS)
                 part(2, 0, 3, "insert_component", t("insert"), () -> work.insert(template, true));
-            if (!work.selected.isEmpty())
-                part(2, 1, 3, "update_component", t("update"), () -> components.set(component, work.copies()));
-            part(2, 2, 3, "remove_component", t("remove"), () -> components.remove(component));
-        }
-        c.box(x + 3, y + row * 3 + row / 2, x + width - 3, y + row * 3 + row / 2 + 1, 0xff486076);
+            if (!work.panel.editingComponent()) {
+                if (!work.selected.isEmpty())
+                    part(2, 1, 3, "update_component", t("update"), () -> components.set(component, work.copies()));
+                part(2, 2, 3, "remove_component", t("remove"), () -> {
+                    if (!TitleComponents.remove(project, component)) work.panel.componentFailure("component_in_use");
+                    else work.shortcuts.clearLayerClipboard();
+                });
+            }
+            if (work.style().layers.size() < TitleProject.MAX_LAYERS)
+                part(3, 0, 3, "link_component", t("link_component"), () -> {
+                    Layer instance = TitleComponents.instance(project, component);
+                    work.style().layers.add(instance);
+                    work.select(instance, false);
+                });
+            part(3, 1, 3, "edit_component", t("edit_component"), () -> work.panel.openComponent(component));
+            if (instance() && !work.layer().locked)
+                part(3, 2, 3, "fork_component", t("fork_component"), this::fork);
+            if (work.panel.editingComponent() && instance() && !work.layer().locked)
+                part(2, 1, 3, "component_replace", t("component_replace"), () -> work.layer().n = component + 1);
+        } else c.box(x + 3, y + row * 3 + row / 2, x + width - 3, y + row * 3 + row / 2 + 1, 0xff486076);
         Clip clip = work.clip();
         if (clip != null && !clip.animation.empty() && motions.size() < TitleProject.MAX_LIBRARY)
             button(4, "save_motion", "+ " + t("save") + " · " + t("motion"), false, () -> {

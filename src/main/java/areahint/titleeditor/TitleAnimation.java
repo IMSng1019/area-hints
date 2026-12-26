@@ -218,6 +218,12 @@ public final class TitleAnimation {
         return true;
     }
 
+    int pointCount() {
+        int count = 0;
+        for (List<Key> row : channels.values()) count += row.size();
+        return count;
+    }
+
     boolean colors() {
         return !channel(Property.COLOR).isEmpty() || !channel(Property.GRADIENT).isEmpty() || !channel(Property.INK).isEmpty();
     }

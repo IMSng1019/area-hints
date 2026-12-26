@@ -243,6 +243,11 @@ final class TitleCanvas {
             if (!work.selected.contains(box.layer)) work.select(box.layer, false);
             else work.focus(box.layer);
             if (clicked == box.layer && work.now - clickAt < 320) {
+                if (box.layer.source == TitleProject.Source.COMPONENT) {
+                    clicked = null;
+                    work.panel.openComponent(box.layer.n - 1);
+                    return;
+                }
                 if (box.layer.art != null && work.panel.canPaint()) {
                     clicked = null;
                     work.panel.paint(null, true);

@@ -42,7 +42,7 @@ final class TitleArtPanel {
         until = work.now + 4000;
     }
 
-    private boolean editable() { return target != null && !target.locked; }
+    private boolean editable() { return target != null && !target.locked && target.source != Source.COMPONENT; }
 
     boolean editsProject(String id) {
         switch (id) {

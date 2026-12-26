@@ -338,9 +338,18 @@ final class TitleWorkspace {
         c.box(0, 0, width, height, 0xfa0d1521);
         int file = panel.hasProjects() && (!tight || studio.audio()) ? Math.min(w / 10, c.width(t("projects")) + 12) : 0;
         if (file > 0) panel.projectButton(c, 3, 2, file - 1, 16);
-        studio.tabs(c, 3 + file, 2, w - actions - 3 - file);
+        if (panel.editingComponent()) {
+            int room = w - actions - 3;
+            int paint = panel.canPaint() ? Math.min(82, room / 4) : 0;
+            panel.label(c, t("edit_component") + " #" + (panel.draft().component() + 1), 6, 6,
+                    room - paint - 24, ACCENT);
+            if (paint > 0) button(c, "tab_paint", t("paint"), 3 + room - paint - 18, 2, paint - 2, 16,
+                    false, () -> panel.paint(null, false));
+            panel.helpButton(c, 3 + room - 16, 2);
+        } else studio.tabs(c, 3 + file, 2, w - actions - 3 - file);
         int left = width - actions - 3;
-        String[] commands = {"undo", "redo", "cancel", "apply"};
+        String[] commands = panel.editingComponent() ? new String[]{"undo", "redo", "component_cancel", "component_done"}
+                : new String[]{"undo", "redo", "cancel", "apply"};
         for (int i = 0; i < commands.length; i++) {
             String id = commands[i];
             int x = left + actions * i / 4, next = left + actions * (i + 1) / 4;
@@ -359,6 +368,7 @@ final class TitleWorkspace {
             if (available) button(c, id, t(id), x, 2, next - x - 1, 16, false, null);
             else panel.label(c, t(id), x + 2, 6, next - x - 5, 0xff71849b);
         }
+        if (panel.componentError() != null) hint(panel.componentError());
         if (studio.audio()) {
             audio.draw(c, width, height, failed);
             return;
@@ -415,7 +425,9 @@ final class TitleWorkspace {
         int part = Math.max(45, Math.min(86, w / 6)), fold = 25;
         int at = 3 + w - fold - part * 2;
         int name = Math.min(at - 5, Math.max(82, w / 4));
-        if (tight) button(c, "projects", t("projects") + " · " + panel.projectHeading(), 3, y, name - 2, 16, false, null);
+        if (panel.editingComponent()) panel.label(c, t("component") + " #" + (panel.draft().component() + 1),
+                5, y + 4, name - 4, ACCENT);
+        else if (tight) button(c, "projects", t("projects") + " · " + panel.projectHeading(), 3, y, name - 2, 16, false, null);
         else panel.label(c, panel.projectHeading(), 5, y + 4, name - 4, ACCENT);
         String label = layer() == null ? "" : (index() + 1) + " · "
                 + t(TitleStudioPanel.SOURCES[layer().source.ordinal()]).replace("%s", String.valueOf(layer().n));
@@ -502,6 +514,11 @@ final class TitleWorkspace {
     private void timing(Canvas c, int w, boolean failed) {
         TitleDraft draft = panel.draft();
         TitleTiming timing = draft.timing();
+        if (panel.editingComponent()) {
+            panel.label(c, t("component_clock") + " · " + tracks.format(timing.totalMs()) + " " + tracks.unit(),
+                    6, 42, w - 6, MUTED);
+            return;
+        }
         int size = project().styles.size();
         button(c, "style", studio.styleName(draft.styleIndex()), 3, 38, w / 6 - 2, 16, false,
                 () -> { if (size > 1) studio.selectStyle((draft.styleIndex() + 1) % size); });

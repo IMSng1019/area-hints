@@ -79,6 +79,35 @@ class TitleArtworkLayoutTest implements TitleLayout.Painter {
         return art;
     }
 
+    @Test void linkedArtworkAndGlyphClippingShareOneAtlasAndKeepTheirInstanceTransforms() throws IOException {
+        Layer banner = new Layer(Source.IMAGE);
+        banner.art = art();
+        banner.motion = TitleProject.Motion.STATIC;
+        banner.floating = true;
+        project.components.add(new ArrayList<>(List.of(banner)));
+        Layer link = TitleComponents.instance(project,0);
+        link.x=10; link.y=4; link.scale=2;
+        project.components.add(new ArrayList<>(List.of(link)));
+        Layer root = TitleComponents.instance(project,1);
+        root.opacity=.5f;
+        root.x=15;
+        style.layers.clear();
+        style.layers.add(root);
+        style.layers.add(banner.copy());
+        var first=render(TitleSequence.preview(style,name("H"),500));
+        assertEquals(2,first.size());
+        assertEquals(0xffffce57,first.get(0).argb);
+        assertEquals(.5f,first.get(0).alpha,.001);
+        assertEquals(first.get(1).scale*2,first.get(0).scale,.01);
+        assertSame(root,boxes.get(0).layer);
+        assertTrue(boxes.get(0).contains(345,95));
+        var loaded=TitleProject.read(project.toJson());
+        assertNotNull(loaded);
+        var hud=new TitleSequence();
+        hud.trigger(loaded,name("H"),TitleProject.Visit.FIRST,5000);
+        assertEquals(first,render(hud.frames(5500)));
+    }
+
     @Test void imageLayerCanExistWithoutText() throws IOException {
         Layer layer = new Layer(Source.IMAGE);
         layer.art = art();

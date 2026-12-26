@@ -60,6 +60,7 @@ final class TitleKeyPanel {
     private Clip clip() { return audio == null ? work.clip() : audio.clip() == null ? null : audio.clip().time; }
     private static final Property[] ALL = Property.values();
     boolean animated;
+    private static final Property[] INSTANCE = {Property.X, Property.Y, Property.SCALE, Property.ROTATION, Property.OPACITY};
     private static final Property[] IMAGE = {Property.X, Property.Y, Property.SCALE, Property.ROTATION,
             Property.OPACITY, Property.REVEAL, Property.APERTURE};
     static boolean imageChannel(Property property) {
@@ -68,7 +69,8 @@ final class TitleKeyPanel {
     }
 
     private Property[] channels() {
-        Property[] base = work.layer() != null && work.layer().source == TitleProject.Source.IMAGE ? IMAGE : ALL;
+        Property[] base = work.layer() != null && work.layer().source == TitleProject.Source.IMAGE ? IMAGE
+                : work.layer() != null && work.layer().source == TitleProject.Source.COMPONENT ? INSTANCE : ALL;
         Clip clip = clip();
         if (!animated || clip == null) return base;
         int count = 0;

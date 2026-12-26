@@ -17,7 +17,7 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 final class TitleStudioPanel {
     private static final String[] TABS = {"quick", "rules", "layers", "simulate", "crossing", "create", "audio", "paint"};
     private static final int QUICK = 0, RULES = 1, LAYERS = 2, SIMULATE = 3, CROSSING = 4, CREATE = 5, AUDIO = 6;
-    static final String[] SOURCES = {"legacy", "current", "up", "absolute", "root", "path", "dimension", "sub", "text", "image"};
+    static final String[] SOURCES = {"legacy", "current", "up", "absolute", "root", "path", "dimension", "sub", "text", "image", "component_number"};
     static final String[] MOTIONS = {"inherit", "fade", "rise", "static"};
     private static final String[] VISITS = {"any", "first", "repeat"};
     private static final String[] FILTERS = {"any", "yes", "no"};
@@ -71,7 +71,7 @@ final class TitleStudioPanel {
         layerIndex(index);
         rule = Math.max(0, Math.min(rule, project().rules.size() - 1));
     }
-    boolean legacy() { return project().legacyLayout; }
+    boolean legacy() { return !panel.editingComponent() && project().legacyLayout; }
     boolean simulating() { return sequence != null; }
     private boolean followsRule() { return tab == SIMULATE || tab == CROSSING; }
     void now(long value) {
@@ -94,7 +94,8 @@ final class TitleStudioPanel {
     // 连续试播只由“模拟进入”追加；预览重绘、改样本和拖动播放头均不产生触发。
     List<TitleSequence.Frame> frames(long elapsedMs) {
         if (sequence != null) return sequence.frames(now);
-        return TitleSequence.preview(project().effectiveStyle(draft().styleIndex()), context(), elapsedMs, project().legacyFont);
+        Style source = panel.editingComponent() ? draft().style() : project().effectiveStyle(draft().styleIndex());
+        return TitleSequence.preview(source, context(), elapsedMs, project().legacyFont);
     }
 
     private void trigger() {
@@ -239,6 +240,7 @@ final class TitleStudioPanel {
                 String source = t(SOURCES[item.source.ordinal()]).replace("%s", Integer.toString(item.n));
                 String value = context().value(item);
                 if (item.source == Source.IMAGE) value = dimensions(item);
+                else if (item.source == Source.COMPONENT) value = source;
                 else if (value == null || value.isEmpty()) {
                     value = item.source == Source.SUBTITLE ? t("no_sub") : item.source == Source.TEXT ? "—" : t("missing");
                 }
@@ -428,7 +430,15 @@ final class TitleStudioPanel {
     }
 
     private void binding(Layer target, Cell source, Cell valueRow) {
-        int count = target.art == null ? SOURCES.length - 1 : SOURCES.length;
+        if (target.source == Source.COMPONENT) {
+            source.label(t("component_number").replace("%s", String.valueOf(target.n)));
+            valueRow.button("component_open", t("edit_component"), () -> {
+                panel.workspace.sync(tab == LAYERS);
+                panel.openComponent(target.n - 1);
+            });
+            return;
+        }
+        int count = target.art == null ? Source.IMAGE.ordinal() : Source.COMPONENT.ordinal();
         source.named(t("binding")).choose("layer_source", t(SOURCES[target.source.ordinal()]).replace("%s", "N"),
                 delta -> {
                     target.source = Source.values()[wrap(target.source.ordinal() + delta, count)];
@@ -462,10 +472,10 @@ final class TitleStudioPanel {
                     if (n < 0.1f || n > 10f) throw new IllegalArgumentException();
                     target.scale = n;
                 });
-        color(target, body.row(5).right());
+        if (target.source != Source.COMPONENT) color(target, body.row(5).right());
         body.row(6).part(0, 2, 3).named(t("motion")).choose("motion", t(MOTIONS[target.motion.ordinal()]),
                 delta -> target.motion = Motion.values()[wrap(target.motion.ordinal() + delta, MOTIONS.length)]);
-        body.row(6).part(2, 3, 3).button("decoration", t("underline"), target.decoration, () -> target.decoration = !target.decoration);
+        if (target.source != Source.COMPONENT) body.row(6).part(2, 3, 3).button("decoration", t("underline"), target.decoration, () -> target.decoration = !target.decoration);
     }
 
     int displayColor(Layer target) {
@@ -543,14 +553,16 @@ final class TitleStudioPanel {
             String binding = t(SOURCES[item.source.ordinal()]).replace("%s", Integer.toString(item.n));
             body.row(3).choose("inspect_layer", (inspected + 1) + "/" + count + " · " + binding,
                     delta -> inspected = wrap(inspected + delta, count));
-            String value = item.source == Source.IMAGE ? dimensions(item) : context().value(item);
+            String value = item.source == Source.IMAGE ? dimensions(item)
+                    : item.source == Source.COMPONENT ? binding : context().value(item);
             String reason = "";
             for (Layer node = item; node != null; node = TitleFormat.parent(style.layers, node)) {
                 if (node.hidden) reason = t("hide");
                 else if (!style.visible(node)) reason = t("solo");
                 else if (node.clips.isEmpty()) reason = t("no_clip");
                 else if (node.source == Source.IMAGE && node.art == null) reason = t("asset_missing");
-                else if (node.source != Source.IMAGE && context().parts(node).isEmpty())
+                else if (node.source == Source.COMPONENT && node.absent) reason = t("missing");
+                else if (node.source != Source.IMAGE && node.source != Source.COMPONENT && context().parts(node).isEmpty())
                     reason = node.source == Source.SUBTITLE ? t("no_sub") : node.source == Source.TEXT ? "—" : t("missing");
                 if (!reason.isEmpty()) {
                     if (node != item) reason = t("relative") + " " + (style.layers.indexOf(node) + 1) + " · " + reason;

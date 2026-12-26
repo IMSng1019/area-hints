@@ -207,8 +207,8 @@ final class TitleTracksPanel {
         int at = x + tab * 3;
         work.button(c, "unit", unit(), at, y, control - 1, 15, false, () -> unit = (unit + 1) % UNITS.length);
         work.button(c, "snap", work.t("snap"), at + control, y, control - 1, 15, snap, () -> snap = !snap);
-        work.button(c, "marker", work.t("marker"), at + control * 2, y, control - 1, 15,
-                work.style().markers.contains(position()), this::marker);
+        if (!work.panel.editingComponent()) work.button(c, "marker", work.t("marker"), at + control * 2, y,
+                control - 1, 15, work.style().markers.contains(position()), this::marker);
         int tools = at + control * 3;
         int size = (x + w - tools) / 5;
         work.button(c, "pan_back", "<", tools, y, size - 1, 15, false, () -> start = Math.max(0, start - axis.span / 3));
@@ -324,7 +324,7 @@ final class TitleTracksPanel {
     // 标尺数字区定位；颜色条边界可拖动对应阶段，其余阶段时长保持不变。
     private void rulerPress(TitleTrackAxis axis, long[] phases, int y) {
         int x = work.mouseX;
-        int edge = work.mouseY < y + 9 ? -1 : nearest(axis, phases, x);
+        int edge = work.panel.editingComponent() || work.mouseY < y + 9 ? -1 : nearest(axis, phases, x);
         if (edge < 0) {
             seek(axis.snap(axis.time(x), null, true));
             work.drag((mx, my) -> seek(axis.snap(axis.time(mx), null, true)));

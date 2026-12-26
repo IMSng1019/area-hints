@@ -10,7 +10,7 @@ import java.util.Objects;
 public final class TitleProject {
     public static final int MAX_STYLES = 128, MAX_RULES = 512, MAX_LAYERS = 128, MAX_LIBRARY = 64;
     public enum Mode { REPLACE, CROSSFADE, QUEUE, TEXT, PARALLEL }
-    public enum Source { TITLE, CURRENT, UP, LEVEL, TOP, PATH, DIMENSION, SUBTITLE, TEXT, IMAGE }
+    public enum Source { TITLE, CURRENT, UP, LEVEL, TOP, PATH, DIMENSION, SUBTITLE, TEXT, IMAGE, COMPONENT }
     public enum Motion { INHERIT, FADE, RISE, STATIC }
     public enum Visit { ANY, FIRST, RETURN }
     public enum Filter {
@@ -20,6 +20,7 @@ public final class TitleProject {
 
     public static final class Layer {
         public Source source;
+        transient List<Layer> definition;
         public int n = 1, x, y;
         public boolean real, decoration;
         public float scale = 1;
@@ -80,6 +81,7 @@ public final class TitleProject {
         public Layer copy() {
             Layer copy = new Layer(source);
             copy.n = n;
+            copy.definition = definition;
             copy.x = x;
             copy.y = y;
             copy.real = real;
@@ -131,12 +133,15 @@ public final class TitleProject {
 
     public static final class Style {
         public TitleTiming timing = TitleTiming.DEFAULT;
-        public final List<Layer> layers = new ArrayList<>();
+        public final List<Layer> layers;
         public final List<TitleAudio.Track> audio = new ArrayList<>();
         public final List<Long> markers = new ArrayList<>();
         public long startMs;
 
+        Style(List<Layer> layers) { this.layers = layers; }
+
         public Style() {
+            this(new ArrayList<>());
             layers.add(new Layer(Source.TITLE));
             layers.add(new Layer(Source.SUBTITLE));
         }
@@ -251,6 +256,7 @@ public final class TitleProject {
             next.components.add(TitleFormat.copies(component));
         }
         for (TitleAnimation animation : animations) next.animations.add(animation.copy());
+        if (!components.isEmpty()) TitleComponents.wire(next);
         return next;
     }
 
@@ -329,7 +335,16 @@ public final class TitleProject {
 
     public boolean hasCustomFonts() {
         for (Style style : styles) {
-            for (Layer layer : style.layers) if (!layer.format.font.isEmpty()) return true;
+            if (usesFont(style.layers, new java.util.HashSet<>())) return true;
+        }
+        return false;
+    }
+
+    private static boolean usesFont(List<Layer> rows, java.util.Set<Integer> seen) {
+        for (Layer layer : rows) {
+            if (!layer.format.font.isEmpty()) return true;
+            if (layer.source == Source.COMPONENT && layer.definition != null && seen.add(layer.n)
+                    && usesFont(layer.definition, seen)) return true;
         }
         return false;
     }

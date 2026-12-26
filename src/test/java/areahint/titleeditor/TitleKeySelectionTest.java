@@ -75,6 +75,39 @@ class TitleKeySelectionTest extends TitleControls {
         assertEquals(List.of(3700L),times(OPACITY));
     }
 
+    @Test void openingTheCurveFromTheLastSelectedPointKeepsTheIncomingBezierAndThePlayhead() {
+        setup();
+        keys(X).get(1).curve = Curve.BEZIER;
+        drag(2250, x, 2250, x, false, false);
+        click("view_curve");
+        point("handle_0");
+        assertEquals(2250, panel.workspace.transport.position());
+        assertSame(keys(X).get(1), panel.workspace.tracks.keys.current());
+        enter("curve_x0", "0.65");
+        assertEquals(.65f, keys(X).get(1).x1);
+        assertEquals(.25f, keys(X).get(2).x1);
+        key(90, true);
+        point("handle_1");
+        assertEquals(.25f, keys(X).get(1).x1);
+        click("view_keys");
+        key(261, false);
+        assertEquals(List.of(500L, 2250L), times(X));
+    }
+
+    @Test void openingACurveNeverSilentlyAddsAnUnselectedPointToAMultiChannelGroup() {
+        setup();
+        drag(2250, x, 2250, x, false, false);
+        drag(750, y, 750, y, true, false);
+        click("view_curve");
+        key(298, false);
+        assertEquals(Curve.LINEAR, keys(X).get(1).curve);
+        assertEquals(Curve.EASE, keys(X).get(2).curve);
+        assertEquals(Curve.EASE, keys(Y).get(0).curve);
+        key(261, false);
+        assertEquals(List.of(500L, 1000L), times(X));
+        assertEquals(List.of(1850L), times(Y));
+    }
+
     @Test void modifiedChannelButtonsSelectAndToggleOnlyTheVisibleKeysOnThatChannel() {
         setup();
         for (String name : List.of("X", "Y", "X")) {

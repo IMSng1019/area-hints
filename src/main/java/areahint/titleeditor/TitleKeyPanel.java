@@ -447,7 +447,15 @@ final class TitleKeyPanel {
         if (key == null) return;
         List<Key> points = ordered();
         if (points.size() > 1 && key == points.get(points.size() - 1)) {
-            selected = points.get(points.size() - 2);
+            Key previous = points.get(points.size() - 2);
+            // 切换曲线只移动属性焦点，播放头仍在末点。多选时不能顺带选中原来未选的点。
+            if (multiple()) {
+                if (chosen.containsKey(previous)) selected = previous;
+            } else {
+                clear(false);
+                chosen.put(previous, property());
+                selected = previous;
+            }
         }
     }
 

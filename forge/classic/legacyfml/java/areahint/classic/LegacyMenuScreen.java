@@ -90,7 +90,7 @@ class LegacyMenuScreen extends GuiScreen implements ClassicMenuFlow.Host, Classi
             // 旧版在同一回调里交付字符和按键，先给名称输入框，避免文件页拦截按键时吞字。
             if (!isCtrlKeyDown() && c>=32 && c!=127 && layout.titleEditor().type(c)) return;
             layout.titleEditor().key(LegacyClientEvents.toConfigKey(key),System.nanoTime()/1_000_000L,
-                    isCtrlKeyDown(),isShiftKeyDown());
+                    isCtrlKeyDown(),isShiftKeyDown(),alt());
             return;
         }
         if (ui.page!=null && ui.page.key!=null) { ui.page.key.accept(LegacyClientEvents.toConfigKey(key)); return; }

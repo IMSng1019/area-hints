@@ -93,8 +93,12 @@ final class TitleShortcuts {
     }
 
     // 返回一次完整的编辑操作，交给面板统一记录历史并更新未保存标志。
-    Runnable edit(int key, boolean ctrl, boolean shift) {
+    Runnable edit(int key, boolean ctrl, boolean shift, boolean alt) {
         if (work.studio.legacy() && !audio()) return null;
+        if (alt && !ctrl && (key == 263 || key == 262) && keys()) {
+            int delta = (key == 263 ? -1 : 1) * (shift ? 10 : 1);
+            return () -> (audio() ? work.audio.keys : work.tracks.keys).nudge(delta);
+        }
         if (!ctrl && key == 77 && !work.panel.editingComponent()) return work.tracks::marker;
         if (!ctrl && key == 298 && keys()) return () -> (audio() ? work.audio.keys : work.tracks.keys).ease();
         if (key == 261 && shift) return () -> {
@@ -153,6 +157,10 @@ final class TitleShortcuts {
         if (layer == null || layer.locked) return;
         if (key == 86) {
             if (clip == null || layer.clips.size() >= TitleTimeline.MAX_CLIPS) return;
+            if (!TitleKeyPanel.supports(layer.source, clip.animation)) {
+                work.panel.warn("motion_unsupported");
+                return;
+            }
             Clip next = clip.copy();
             if (next.linked && !TitleFollow.accepts(work.style().layers, layer, next.target)) next.target = null;
             next.move(work.style(), work.transport.position());

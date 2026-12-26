@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "SHOWN NAEM",
   "areahint.title_editor.scale": "SCALE",
   "areahint.title_editor.color": "COLUR",
+  "areahint.title_editor.key_nudge": "NUDGE KEYS A TICK, OR 1 MS WITH SNAP OFF. SHIFT ×10.",
+  "areahint.title_editor.key_select_channel": "CTRL OR SHIFT + PROPERTY NAME PICKS OR DROPS THE ROW",
   "areahint.title_editor.motion_unsupported": "THIS LAYER CAN’T USE ALL THEM MOVES. NO CHANGES, MATEY!",
   "areahint.title_editor.component_number": "PART #%s",
   "areahint.title_editor.component_instance": "LINKD PART",

@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "顯示名稱",
   "areahint.title_editor.scale": "倍率",
   "areahint.title_editor.color": "顏色",
+  "areahint.title_editor.key_nudge": "移動選取的點一刻，關閉吸附時為 1 毫秒，Shift ×10",
+  "areahint.title_editor.key_select_channel": "Ctrl 或 Shift 點屬性名稱，選取或取消整列",
   "areahint.title_editor.motion_unsupported": "目前圖層不支援此動效的部分屬性，未套用",
   "areahint.title_editor.component_number": "元件 #%s",
   "areahint.title_editor.component_instance": "元件實例",

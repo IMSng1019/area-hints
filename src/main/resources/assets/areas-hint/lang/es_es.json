@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "Nombre visible",
   "areahint.title_editor.scale": "Escala",
   "areahint.title_editor.color": "Color",
+  "areahint.title_editor.key_nudge": "Mover puntos un tick o 1 ms sin ajuste. Mayús ×10.",
+  "areahint.title_editor.key_select_channel": "Ctrl o Mayús + nombre de propiedad selecciona o desmarca la fila",
   "areahint.title_editor.motion_unsupported": "Esta capa no admite algunas propiedades de la animación. No se aplicaron cambios.",
   "areahint.title_editor.component_number": "Componente n.º %s",
   "areahint.title_editor.component_instance": "Instancia",

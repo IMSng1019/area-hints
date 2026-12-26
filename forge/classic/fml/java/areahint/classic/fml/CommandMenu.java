@@ -81,7 +81,7 @@ public final class CommandMenu extends NativeMenuScreen implements ClassicMenuFl
             return true;
         }
         if (layout.titleEditor()!=null)
-            return layout.titleEditor().key(key,System.nanoTime()/1_000_000L,hasControlDown(),hasShiftDown());
+            return layout.titleEditor().key(key,System.nanoTime()/1_000_000L,hasControlDown(),hasShiftDown(),hasAltDown());
         if (ui.page!=null && ui.page.key!=null) { ui.page.key.accept(key); return true; }
         if (layout.multiline()) return layout.editor.key(key,hasControlDown(),hasShiftDown(),
                 minecraft.keyboardListener::getClipboardString,minecraft.keyboardListener::setClipboardString);

@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "Display name",
   "areahint.title_editor.scale": "Scale",
   "areahint.title_editor.color": "Color",
+  "areahint.title_editor.key_nudge": "Nudge keys by one tick or 1 ms with snap off. Shift ×10.",
+  "areahint.title_editor.key_select_channel": "Ctrl or Shift + property name toggles the row",
   "areahint.title_editor.motion_unsupported": "Some animation properties are unavailable on this layer. No changes made.",
   "areahint.title_editor.component_number": "Component #%s",
   "areahint.title_editor.component_instance": "Instance",

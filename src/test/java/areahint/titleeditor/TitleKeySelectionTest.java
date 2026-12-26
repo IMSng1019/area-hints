@@ -75,6 +75,61 @@ class TitleKeySelectionTest extends TitleControls {
         assertEquals(List.of(3700L),times(OPACITY));
     }
 
+    @Test void modifiedChannelButtonsSelectAndToggleOnlyTheVisibleKeysOnThatChannel() {
+        setup();
+        for (String name : List.of("X", "Y", "X")) {
+            int[] label = point("channel_" + name);
+            panel.press(label[0], label[1], 0, ++now, name.equals("Y"), name.equals("X"), false);
+            panel.release();
+        }
+        key(298, false);
+        assertTrue(keys(X).stream().allMatch(k -> k.curve == Curve.LINEAR));
+        assertTrue(keys(Y).stream().allMatch(k -> k.curve == Curve.EASE));
+        assertEquals(Curve.LINEAR, keys(OPACITY).get(0).curve);
+        key(90, true);
+        key(261, false);
+        assertEquals(List.of(500L,1000L,2250L), times(X));
+        assertTrue(keys(Y).isEmpty());
+    }
+
+    private void nudge(int direction, boolean ten) {
+        assertTrue(panel.key(direction < 0 ? 263 : 262, ++now, false, ten, true));
+    }
+
+    @Test void altArrowsMoveOneOrTenStepsAndAnOccupiedDestinationKeepsBindingsAndHistory() {
+        setup();
+        box();
+        nudge(1, false);
+        assertEquals(List.of(550L, 1050L, 2250L), times(X));
+        assertEquals(List.of(800L, 1850L), times(Y));
+        assertEquals(Anchor.ENTER, keys(X).get(1).anchor);
+        nudge(-1, true);
+        assertEquals(List.of(50L, 550L, 2250L), times(X));
+        nudge(-1, true);
+        assertEquals(List.of(50L, 550L, 2250L), times(X));
+        key(90, true);
+        key(90, true);
+        assertFalse(panel.canUndo());
+        key(83, false);
+        nudge(-1, false);
+        assertEquals(List.of(499L, 999L, 2250L), times(X));
+        assertEquals(List.of(749L, 1850L), times(Y));
+        key(90, true);
+        // 撤销会恢复整组选区，先按 Esc 取消多选，再移动单点。
+        key(256, false);
+        drag(500, x, 500, x, false, false);
+        key(83, false);
+        nudge(1, true);
+        assertEquals(List.of(500L, 1000L, 2250L), times(X));
+        assertFalse(panel.canUndo());
+        nudge(-1, false);
+        assertEquals(List.of(450L, 1000L, 2250L), times(X));
+        assertEquals(450L, panel.workspace.transport.position());
+        panel.workspace.layer().locked = true;
+        nudge(-1, false);
+        assertEquals(List.of(450L, 1000L, 2250L), times(X));
+    }
+
     @Test void shiftToggleAndCurveChangeAffectOnlyTheRemainingSelection() {
         setup();
         drag(500, x, 500, x, false, false);
@@ -223,5 +278,9 @@ class TitleKeySelectionTest extends TitleControls {
         assertEquals(1,points.get(1).value,.001f);
         key(90,true);
         assertEquals(500,panel.workspace.audio.clip().time.animation.keys(OPACITY).get(0).ms);
+        nudge(1, false);
+        var shifted = panel.workspace.audio.clip().time.animation.keys(OPACITY);
+        assertEquals(List.of(550L, 1150L, 2100L), shifted.stream().map(k -> k.ms).toList());
+        assertEquals(.25f, shifted.get(0).value);
     }
 }

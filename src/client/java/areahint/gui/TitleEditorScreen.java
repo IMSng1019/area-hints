@@ -189,7 +189,7 @@ public final class TitleEditorScreen extends Screen {
 
     @Override public boolean keyPressed(net.minecraft.client.input.KeyInput event) {
         return panel.key(event.key(), now(), GuiInputCompat.hasControl(event.key(), event.scancode(), event.modifiers()),
-                GuiInputCompat.hasShift(event.modifiers())) || super.keyPressed(event);
+                GuiInputCompat.hasShift(event.modifiers()), GuiInputCompat.isAltPressed()) || super.keyPressed(event);
     }
 
     @Override public boolean charTyped(net.minecraft.client.input.CharInput event) {
@@ -213,7 +213,7 @@ public final class TitleEditorScreen extends Screen {
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
         return panel.key(key, now(), GuiInputCompat.hasControl(key, scan, modifiers),
-                GuiInputCompat.hasShift(modifiers)) || super.keyPressed(key, scan, modifiers);
+                GuiInputCompat.hasShift(modifiers), GuiInputCompat.isAltPressed()) || super.keyPressed(key, scan, modifiers);
     }
 
     @Override public boolean charTyped(char chr, int modifiers) {

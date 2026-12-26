@@ -263,6 +263,36 @@ final class TitleKeyPanel {
         focusFirst();
     }
 
+    // 通道名上的修饰键选择该行裁切范围内的全部点，已有完整选择则仅移除这一行。
+    private void channelPress(Property property) {
+        if (!(work.ctrl || work.shift) || !editable()) {
+            clear(false);
+            work.property = property;
+            return;
+        }
+        sync();
+        boolean all = true;
+        for (Key key : clip().animation.channel(property)) {
+            if (available(key) && !chosen.containsKey(key)) { all = false; break; }
+        }
+        if (all) chosen.values().removeIf(p -> p == property);
+        else for (Key key : clip().animation.channel(property)) if (available(key)) chosen.put(key, property);
+        focusFirst();
+    }
+
+    void nudge(int delta) {
+        if (!editable()) return;
+        sync();
+        if (chosen.isEmpty()) return;
+        TitleKeyGroup group = group();
+        long step = tracks.snap ? TitleTiming.TICK_MS : 1;
+        if (!group.setTime(group.first + delta * step, false)) {
+            work.panel.warn("key_conflict");
+            return;
+        }
+        tracks.seek(time(selected));
+    }
+
     private void focusFirst() {
         deselected = chosen.isEmpty();
         selected = deselected ? null : chosen.keySet().iterator().next();
@@ -614,7 +644,9 @@ final class TitleKeyPanel {
         String value = display(property, value(property, local(work.transport.position())));
         int width = header - 23;
         work.button(c, "channel_" + property, name(property) + " · " + value, x, y, width - 1, h,
-                row == 0, () -> { clear(false); work.property = property; });
+                row == 0, () -> channelPress(property));
+        if (work.mouseX >= x && work.mouseX < x + width && work.mouseY >= y && work.mouseY < y + h)
+            work.hint(name(property) + " · " + work.t("key_select_channel"));
         if (editable()) work.button(c, "point_" + property, "+", x + width, y, 22, h, false, () -> {
             work.property = property;
             insert();

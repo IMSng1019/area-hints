@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "표시 이름",
   "areahint.title_editor.scale": "배율",
   "areahint.title_editor.color": "색상",
+  "areahint.title_editor.key_nudge": "선택한 키를 1틱 이동. 스냅이 꺼지면 1ms, Shift로 10배 이동",
+  "areahint.title_editor.key_select_channel": "Ctrl 또는 Shift를 누른 채 속성 이름을 클릭해 행 선택 전환",
   "areahint.title_editor.motion_unsupported": "이 레이어가 지원하지 않는 애니메이션 속성이 있어 적용하지 않았습니다",
   "areahint.title_editor.component_number": "구성 요소 #%s",
   "areahint.title_editor.component_instance": "인스턴스",

@@ -221,7 +221,7 @@ public final class TitleEditorScreen extends Screen {
         //? if >=26.3 {
         /*if (control && secondary >= 'a' && secondary <= 'z') key = Character.toUpperCase(secondary);*/
         //?}
-        return panel.key(key, now(), control, GuiInputCompat.hasShift(event.modifiers())) || super.keyPressed(event);
+        return panel.key(key, now(), control, GuiInputCompat.hasShift(event.modifiers()), GuiInputCompat.isAltPressed()) || super.keyPressed(event);
     }
 
     @Override public boolean charTyped(CharacterEvent event) {

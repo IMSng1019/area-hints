@@ -854,6 +854,8 @@
   "areahint.title_editor.display": "Nom affiché",
   "areahint.title_editor.scale": "Échelle",
   "areahint.title_editor.color": "Couleur",
+  "areahint.title_editor.key_nudge": "Décaler les clés d’un tick ou de 1 ms sans magnétisme. Maj ×10.",
+  "areahint.title_editor.key_select_channel": "Ctrl ou Maj + nom de propriété pour cocher ou décocher la ligne",
   "areahint.title_editor.motion_unsupported": "Ce calque ne gère pas toutes ces propriétés. Aucune modification.",
   "areahint.title_editor.component_number": "Composant n° %s",
   "areahint.title_editor.component_instance": "Instance",

@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "Видимое имя",
   "areahint.title_editor.scale": "Масштаб",
   "areahint.title_editor.color": "Цвет",
+  "areahint.title_editor.key_nudge": "Сдвиг ключей на такт или на 1 мс без привязки. Shift ×10.",
+  "areahint.title_editor.key_select_channel": "Ctrl или Shift + имя свойства выделяет строку или снимает выделение",
   "areahint.title_editor.motion_unsupported": "Слой не поддерживает часть свойств анимации. Изменения не применены.",
   "areahint.title_editor.component_number": "Компонент № %s",
   "areahint.title_editor.component_instance": "Экземпляр",

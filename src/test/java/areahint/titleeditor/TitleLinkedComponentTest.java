@@ -93,6 +93,20 @@ class TitleLinkedComponentTest extends TitleControls {
         assertNotSame(animation, instance.clips.get(0).animation);
     }
 
+    @Test void copyingAnEntireClipCannotBypassTheInstancePropertyCheck() {
+        nest();
+        Layer title = rows().get(0);
+        Layer target = rows().get(2);
+        panel.workspace.select(title, false);
+        title.clips.get(0).animation.put(TitleAnimation.Property.COLOR, new TitleAnimation.Key(20, 0xBB2211));
+        key(86, false);
+        key(67, true);
+        panel.workspace.select(target, false);
+        key(86, true);
+        assertEquals(1, target.clips.size());
+        assertEquals("motion_unsupported", panel.workspaceError());
+    }
+
     @Test void sameSourceUpdatesEveryLevelButIndependentInsertAndRunningHudKeepThePriorDefinition() {
         nest();
         assertEquals(4,rows().size());

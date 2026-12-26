@@ -1008,6 +1008,10 @@ public final class TitleEditorPanel {
     }
 
     public boolean key(int key, long nowMs, boolean ctrl, boolean shift) {
+        return key(key, nowMs, ctrl, shift, false);
+    }
+
+    public boolean key(int key, long nowMs, boolean ctrl, boolean shift, boolean alt) {
         if (discardComponent) {
             if (key == 256) { discardComponent = false; hits.clear(); }
             return true;
@@ -1109,8 +1113,9 @@ public final class TitleEditorPanel {
                 workspace.audio.stopAudition();
                 return true;
             }
-            Runnable edit = workspace.shortcuts.edit(key, ctrl, shift);
+            Runnable edit = workspace.shortcuts.edit(key, ctrl, shift, alt);
             if (edit != null) {
+                workspaceError = null;
                 workspace.audio.stopAudition();
                 pending = new State();
                 edit.run();

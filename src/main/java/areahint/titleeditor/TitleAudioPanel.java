@@ -21,7 +21,7 @@ final class TitleAudioPanel {
     final TitleKeyPanel keys;
     private final TitleTracksPanel tracks;
     private Track selected;
-    private Clip current;
+    private Clip current, clipboard;
     private boolean audition, reveal, dragging;
     boolean inspector;
     int page, scroll;
@@ -94,13 +94,27 @@ final class TitleAudioPanel {
     }
 
     void shortcut(int key) {
-        if (key == 261) {
-            if (page == 0) delete();
-            else keys.delete();
-        } else if (key == 68) {
-            if (page == 0) duplicate();
-            else keys.duplicate();
+        if (key == 86) {
+            if (clipboard == null) return;
+            Clip next = clipboard.copy();
+            if (next.time.linked && !style().layers.contains(next.time.target)) next.time.target = null;
+            insert(next, track(), position());
+        } else if (clip() != null && !track().locked) {
+            if (key == 67 || key == 88) clipboard = current.copy();
+            if (key == 261 || key == 88) delete();
+            else if (key == 68) duplicate();
         }
+    }
+
+    void split() {
+        if (clip() == null || track().locked) return;
+        Clip right = TitleAudio.split(style(), track(), clip(), position());
+        if (right != null) current = right;
+    }
+
+    void abort() {
+        dragging = false;
+        library.abort();
     }
 
     boolean insert(Clip clip, Track target, long ms) {
@@ -399,10 +413,7 @@ final class TitleAudioPanel {
         if (items().size() < TitleAudio.MAX_TRACKS)
             work.button(c, "add_track", "+ " + t("audio_track"), x, y, cell - 1, 15, false, this::addTrack);
         if (clip() == null || track().locked) return;
-        work.button(c, "audio_split", t("split"), x + cell, y, cell - 1, 15, false, () -> {
-            Clip right = TitleAudio.split(style(), track(), clip(), position());
-            if (right != null) current = right;
-        });
+        work.button(c, "audio_split", t("split"), x + cell, y, cell - 1, 15, false, this::split);
         work.button(c, "audio_duplicate", t("duplicate"), x + 2 * cell, y, cell - 1, 15, false, this::duplicate);
         work.button(c, "audio_delete", t("remove"), x + 3 * cell, y, cell - 1, 15, false, this::delete);
         work.button(c, "audio_key_add", "+ " + t("keys"), x + 4 * cell, y, cell - 1, 15, false, () -> {

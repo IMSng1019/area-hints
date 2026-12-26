@@ -75,6 +75,22 @@ final class TitleCanvas {
         origin(cx - screenW / (2 * zoom), cy - screenH / (2 * zoom));
     }
 
+    private void wheel(int amount) {
+        int px = work.mouseX, py = work.mouseY;
+        float cx = u(px), cy = v(py);
+        zoom = Math.max(1, Math.min(8, (float) (zoom * Math.pow(1.25, amount))));
+        if (zoom == 1) pan = false;
+        origin(cx - (px - x) * screenW / (width * zoom), cy - (py - y) * screenH / (height * zoom));
+    }
+
+    void panFrom(int sx, int sy) {
+        if (zoom <= 1) return;
+        float a = viewX, b = viewY;
+        clicked = null;
+        work.drag((mx, my) -> origin(a + (sx - mx) * screenW / (width * zoom),
+                b + (sy - my) * screenH / (height * zoom)));
+    }
+
     private void origin(float left, float top) {
         viewX = Math.max(0, Math.min(left, screenW - screenW / zoom));
         viewY = Math.max(0, Math.min(top, screenH - screenH / zoom));
@@ -121,6 +137,7 @@ final class TitleCanvas {
             outline(c, marquee[0], marquee[1], marquee[2], marquee[3], ACCENT);
         }
         work.region("canvas", x, y, width, height, this::press);
+        work.panel.wheel("canvas", x, y, width, height, this::wheel);
     }
 
     private void rect(Canvas c, int l, int t, int r, int b, int color) {
@@ -171,16 +188,36 @@ final class TitleCanvas {
         rect(c, mx - 1, my - 1, mx + 2, my + 2, id == 9 ? 0xffffb676 : WHITE);
     }
 
+    void nudge(int key, int step) {
+        List<Layer> roots = new ArrayList<>();
+        for (Layer layer : work.selected) if (!layer.locked) roots.add(layer);
+        for (Layer layer : roots) {
+            if (TitleFormat.followsSelection(work.style().layers, layer, roots)) continue;
+            if (key == 262 || key == 263) layer.x = limit(layer.x + (key == 262 ? step : -step));
+            else layer.y = limit(layer.y + (key == 264 ? step : -step));
+        }
+    }
+
+    void inspect(int sx, int sy) {
+        clicked = null;
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            Bounds box = lines.get(i);
+            if (box.layer.locked || !box.contains(u(sx), v(sy))) continue;
+            work.select(box.layer, false);
+            work.showProperties(TitleInspector.CONTENT);
+            return;
+        }
+        work.showProperties(6);
+    }
+
     private void press() {
         int sx = work.mouseX, sy = work.mouseY;
         if (pan && zoom > 1) {
-            float a = viewX, b = viewY;
-            work.drag((mx, my) -> origin(a + (sx - mx) * screenW / (width * zoom),
-                    b + (sy - my) * screenH / (height * zoom)));
+            panFrom(sx, sy);
             return;
         }
         work.transport.seek(work.transport.position(), work.style());
-        if (!work.multi) {
+        if (!work.multi || work.shift && !work.ctrl) {
             for (Map.Entry<Integer, int[]> e : handles.entrySet()) {
                 int[] p = e.getValue();
                 if (Math.abs(sx - p[0]) <= 2 && Math.abs(sy - p[1]) <= 2) {
@@ -193,9 +230,15 @@ final class TitleCanvas {
         for (int i = lines.size() - 1; i >= 0; i--) {
             Bounds box = lines.get(i);
             if (box.layer.locked || !box.contains(u(sx), v(sy))) continue;
-            if (work.multi || !work.selected.contains(box.layer)) work.select(box.layer, work.multi);
+            if (work.multi) {
+                int[] prior = work.selection();
+                work.select(box.layer, true);
+                clicked = null;
+                if (work.ctrl || work.shift) modifiedDrag(box.layer, prior, sx, sy, work.ctrl);
+                return;
+            }
+            if (!work.selected.contains(box.layer)) work.select(box.layer, false);
             else work.focus(box.layer);
-            if (work.multi) return;
             if (clicked == box.layer && work.now - clickAt < 320) {
                 if (box.layer.art != null && work.panel.canPaint()) {
                     clicked = null;
@@ -232,6 +275,32 @@ final class TitleCanvas {
         });
     }
 
+    // 点击仍切换多选。越过拖动阈值后再恢复按下时的选择，Ctrl 只生成一次副本。
+    private void modifiedDrag(Layer hit, int[] prior, int sx, int sy, boolean duplicate) {
+        work.drag((mx, my) -> {
+            if (Math.max(Math.abs(mx - sx), Math.abs(my - sy)) < 3) return;
+            work.restore(prior);
+            if (!work.selected.contains(hit)) work.select(hit, false);
+            if (duplicate) {
+                if (!work.editable()) return;
+                List<Layer> rows = work.style().layers;
+                int offset = rows.size();
+                List<Layer> ordered = new ArrayList<>();
+                for (Layer layer : rows) if (work.selected.contains(layer)) ordered.add(layer);
+                work.insert(work.copies(), false, false);
+                if (rows.size() == offset) return;
+                for (int i = 0; i < ordered.size(); i++) {
+                    Box box = objects.get(ordered.get(i));
+                    if (box != null) objects.put(rows.get(offset + i), box);
+                }
+                work.focus(rows.get(offset + ordered.indexOf(hit)));
+            }
+            if (union() == null) return;
+            transform(-1, sx, sy);
+            work.move(mx, my);
+        });
+    }
+
     void release() {
         guideX = guideY = -1;
         marquee = null;
@@ -239,7 +308,7 @@ final class TitleCanvas {
 
     // 只在三像素内吸附到画面中心、默认高度和其他对象的边或中心。
     private float snap(Box b, float delta, boolean vertical) {
-        if (!guides) return delta;
+        if (!guides || work.alt) return delta;
         float best = Float.MAX_VALUE, target = 0;
         for (int i = 0; i < 3; i++) {
             float at = b.edge(vertical, i) + delta;
@@ -275,10 +344,15 @@ final class TitleCanvas {
             float dx = u(mx) - u(sx), dy = v(my) - v(sy);
             guideX = guideY = -1;
             if (handle == -1) {
+                if (work.shift) {
+                    if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+                    else dx = 0;
+                }
                 if (dx != 0) dx = snap(b, dx, false);
                 if (dy != 0) dy = snap(b, dy, true);
             }
             double angle = Math.atan2(v(my) - cy, u(mx) - cx) - Math.atan2(v(sy) - cy, u(sx) - cx);
+            if (handle == 9 && work.shift) angle = Math.toRadians(Math.round(Math.toDegrees(angle) / 15) * 15);
             for (Map.Entry<Layer, Layer> entry : before.entrySet()) {
                 Layer layer = entry.getKey(), start = entry.getValue();
                 Box rect = initial.get(layer);
@@ -296,6 +370,10 @@ final class TitleCanvas {
                     int hx = handle % 3 - 1, hy = handle / 3 - 1;
                     float fx = Math.max(.01f, 1 + dx * hx / (b.r - b.l));
                     float fy = Math.max(.01f, 1 + dy * hy / (b.b - b.t));
+                    if (work.shift && hx != 0 && hy != 0) {
+                        float ratio = Math.abs(fx - 1) > Math.abs(fy - 1) ? fx : fy;
+                        fx = fy = ratio;
+                    }
                     layer.scale = factor(start.scale * fx);
                     layer.stretch = factor(start.stretch * fy * start.scale / layer.scale);
                     float anchorX = b.edge(false, 1 - hx), anchorY = b.edge(true, 1 - hy);

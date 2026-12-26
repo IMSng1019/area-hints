@@ -24,13 +24,13 @@ final class TitleTracksPanel {
     private static final int[] COLORS = {0xff74baff, ACCENT, 0xffffb676};
     private static final int[] UNITS = {TitleTiming.TICK_MS, 1000, 1};
     private final TitleWorkspace work;
-    private final TitleKeyPanel keys;
+    final TitleKeyPanel keys;
     private int page, tool, unit, scroll;
     private long start, span, dragSpan;
     private Layer focus;
     private Style current;
-    private int laneHeight = 15, dropY, dropBottom, dropStep;
-    private TitleTrackAxis dropAxis;
+    private int laneHeight = 15, dropY, dropBottom, dropStep, viewportBottom;
+    private TitleTrackAxis dropAxis, viewport;
     boolean snap = true;
 
     TitleTracksPanel(TitleWorkspace work) {
@@ -49,11 +49,17 @@ final class TitleTracksPanel {
         return clip != null && !clip.animation.keys(property).isEmpty();
     }
 
-    boolean shortcut(int key) {
-        if (page == 0 || (key != 68 && key != 261)) return false;
-        if (key == 68) keys.duplicate();
-        else keys.delete();
-        return true;
+    boolean keysVisible() { return page != 0; }
+
+    void tool(int next) {
+        page = 0;
+        focus = null;
+        tool = next;
+    }
+
+    void zoomKey(int direction) {
+        if (direction == 0) span = start = 0;
+        else if (viewport != null) zoom(direction > 0 ? viewport.span / 2 : viewport.span * 2);
     }
 
     String unit() { return unit == 0 ? work.t("ticks") : unit == 1 ? "s" : "ms"; }
@@ -86,7 +92,9 @@ final class TitleTracksPanel {
         if (!work.dragging()) dragSpan = 0;
         long view = dragSpan > 0 ? dragSpan : span == 0 ? extent : span;
         if (dragSpan == 0) start = Math.min(start, Math.max(0, extent - view));
-        TitleTrackAxis axis = new TitleTrackAxis(x + header + 3, x + w - 5, start, view, style, snap);
+        TitleTrackAxis axis = new TitleTrackAxis(x + header + 3, x + w - 5, start, view, style, () -> snap && !work.alt);
+        viewport = axis;
+        viewportBottom = y + h;
         toolbar(c, x, y, w, axis);
         TitleAudioPanel audio = work.audio;
         boolean sound = work.studio.audio();
@@ -197,13 +205,36 @@ final class TitleTracksPanel {
         work.button(c, "pan_next", ">", tools + size * 4, y, size - 1, 15, false, () -> start += axis.span / 3);
     }
 
+    void panFrom(int x) {
+        TitleTrackAxis axis = viewport;
+        if (axis == null || x < axis.x || x > axis.right) return;
+        work.drag((mx, my) -> start = Math.max(0, Math.min(Math.max(0, work.style().totalMs() - axis.span),
+                axis.start - axis.delta(mx - x))));
+    }
+
+    private void wheel(int delta, int rulerY, int count, int rows) {
+        TitleTrackAxis axis = viewport;
+        int px = work.mouseX;
+        boolean audio = work.studio.audio();
+        if (work.shift) {
+            start = Math.max(0, Math.min(Math.max(0, work.style().totalMs() - axis.span),
+                    axis.start - delta * Math.max(1, axis.span / 6)));
+        } else if (px >= axis.x && (work.ctrl || work.mouseY < rulerY + 14 || count <= rows)) {
+            long point = axis.time(px);
+            span = Math.min(TitleTimeline.MAX_END_MS, Math.max(10, Math.round(axis.span * Math.pow(.8, delta))));
+            start = Math.max(0, point - Math.round((px - axis.x) * (double) span / (axis.right - axis.x)));
+        } else if (!audio && page == 1) work.property = keys.channel(Math.floorMod(-delta, keys.count()));
+        else if (audio) work.audio.scroll = Math.max(0, Math.min(count - rows, work.audio.scroll - delta));
+        else scroll = Math.max(0, Math.min(count - rows, scroll - delta));
+    }
+
     private void zoom(long requested) {
         // 允许缩小到作品以外，给末尾延长和新片段留出可拖动空间。
         span = Math.min(Math.max(10, requested), TitleTimeline.MAX_END_MS);
         start = Math.max(0, position() - span / 2);
     }
 
-    private void marker() {
+    void marker() {
         List<Long> markers = work.style().markers;
         if (!markers.remove(Long.valueOf(position())) && markers.size() < TitleTimeline.MAX_MARKERS
                 && position() <= TitleTimeline.MAX_END_MS) {
@@ -213,6 +244,7 @@ final class TitleTracksPanel {
     }
 
     void ruler(Canvas c, int x, int y, int header, TitleTrackAxis axis, int count, int rows) {
+        work.panel.wheel("lanes", x, y, axis.right + 3 - x, viewportBottom - y, delta -> wheel(delta, y, count, rows));
         if (work.studio.audio()) {
             TitleAudioPanel audio = work.audio;
             if (audio.scroll > 0) work.button(c, "tracks_up", "↑", x, y, 17, 13, false, () -> audio.scroll--);
@@ -292,7 +324,7 @@ final class TitleTracksPanel {
         work.drag((mx, my) -> {
             // 在原始时刻上计算位移，不能吸附到正在变动的分界点自身。
             long target = phases[edge] + axis.delta(mx - x);
-            if (snap && mx != x) target = Math.round(target / (double) TitleTiming.TICK_MS) * TitleTiming.TICK_MS;
+            if (snap && !work.alt && mx != x) target = Math.round(target / (double) TitleTiming.TICK_MS) * TitleTiming.TICK_MS;
             if (edge == 0) {
                 style.startMs = Math.max(0, Math.min(TitleTimeline.MAX_MS, target));
                 seek(style.startMs);
@@ -334,29 +366,41 @@ final class TitleTracksPanel {
             work.selectClip(next);
         });
         if (clip == null) return;
-        work.button(c, "split", work.t("split"), at + size, y, size - 1, 15, false, () -> {
-            Clip right = TitleTimeline.split(work.style(), layer, clip, position());
-            if (right != null) work.selectClip(right);
-        });
-        work.button(c, "copy_clip", work.t("duplicate"), at + 2 * size, y, size - 1, 15, false, () -> {
-            if (layer.clips.size() >= TitleTimeline.MAX_CLIPS) return;
-            Clip next = clip.copy();
-            long end = 0;
-            for (Clip old : layer.clips) end = Math.max(end, old.end(work.style()));
-            if (end > next.latestStart(work.style())) return;
-            next.move(work.style(), end);
-            layer.clips.add(next);
-            work.selectClip(next);
-        });
-        work.button(c, "delete_clip", work.t("remove"), at + 3 * size, y, size - 1, 15, false, () -> {
-            int index = layer.clips.indexOf(clip);
-            layer.clips.remove(clip);
-            if (tool == 1) TitleTimeline.ripple(work.style(), clip, clip.end(work.style()), -clip.length(work.style()));
-            if (!layer.clips.isEmpty()) work.selectClip(layer.clips.get(Math.max(0, index - 1)));
-        });
+        work.button(c, "split", work.t("split"), at + size, y, size - 1, 15, false, this::split);
+        work.button(c, "copy_clip", work.t("duplicate"), at + 2 * size, y, size - 1, 15, false, this::duplicateClip);
+        work.button(c, "delete_clip", work.t("remove"), at + 3 * size, y, size - 1, 15, false, this::deleteClip);
         String label = format(clip.start(work.style())) + " → " + format(clip.end(work.style()))
                 + " · " + format(clip.length(work.style()));
         work.panel.label(c, label, at + 4 * size + 2, y + 3, x + w - at - 4 * size - button - 3, ACCENT);
+    }
+
+    void split() {
+        Layer layer = work.layer();
+        if (layer == null || layer.locked || work.clip() == null) return;
+        Clip right = TitleTimeline.split(work.style(), layer, work.clip(), position());
+        if (right != null) work.selectClip(right);
+    }
+
+    void duplicateClip() {
+        Layer layer = work.layer();
+        if (layer == null || layer.locked || work.clip() == null || layer.clips.size() >= TitleTimeline.MAX_CLIPS) return;
+        Clip next = work.clip().copy();
+        long end = 0;
+        for (Clip old : layer.clips) end = Math.max(end, old.end(work.style()));
+        if (end > next.latestStart(work.style())) return;
+        next.move(work.style(), end);
+        layer.clips.add(next);
+        work.selectClip(next);
+    }
+
+    void deleteClip() {
+        Layer layer = work.layer();
+        Clip clip = work.clip();
+        if (layer == null || layer.locked || clip == null) return;
+        int index = layer.clips.indexOf(clip);
+        layer.clips.remove(clip);
+        if (tool == 1) TitleTimeline.ripple(work.style(), clip, clip.end(work.style()), -clip.length(work.style()));
+        if (!layer.clips.isEmpty()) work.selectClip(layer.clips.get(Math.max(0, index - 1)));
     }
 
     private void lane(Canvas c, int x, int y, int header, int h, TitleTrackAxis axis, int index) {

@@ -472,6 +472,8 @@ final class TitleProjectPanel {
             return;
         }
         int index = Math.min(count - 1, assets ? resource : selected);
+        panel.wheel("projects", x, top, w, bottom - top, delta ->
+                selectRow(assets, Math.max(0, Math.min(count - 1, (assets ? resource : selected) - delta))));
         int rows = Math.max(1, (bottom - top - 19) / 18);
         int first = index / rows * rows;
         for (int i = 0; i < rows && first + i < count; i++) {

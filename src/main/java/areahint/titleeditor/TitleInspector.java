@@ -62,6 +62,7 @@ final class TitleInspector {
         width = w - 4;
         int title = Math.min(20, h / 7);
         if (!available(page)) page = CONTENT;
+        work.panel.wheel("inspector", x, top, width, title, delta -> step(-Integer.signum(delta)));
         work.button(c, "prop_prev", "<", x, top, 16, title, false,
                 () -> step(-1));
         work.button(c, "prop_next", ">", x + width - 16, top, 16, title, false,
@@ -230,7 +231,7 @@ final class TitleInspector {
         button(1, "safe", t("safe"), view.safe, () -> view.safe = !view.safe);
         button(2, "background", t("background") + " · " + work.panel.scene.label(), false, work.panel.scene::open);
         part(3, 0, 3, "canvas_less", "−", () -> view.zoom(view.zoom / 2));
-        part(3, 1, 3, "canvas_fit", (int) view.zoom + "×", () -> view.zoom(1));
+        part(3, 1, 3, "canvas_fit", new BigDecimal(Float.toString(view.zoom)).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros() + "×", () -> view.zoom(1));
         part(3, 2, 3, "canvas_more", "+", () -> view.zoom(view.zoom * 2));
         if (view.zoom > 1) button(4, "pan", work.panel.panLabel(), view.pan, () -> view.pan = !view.pan);
         work.studio.chooseSample(c, x, y + row * 5, width, row - 1);

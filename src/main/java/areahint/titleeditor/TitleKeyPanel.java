@@ -22,7 +22,8 @@ final class TitleKeyPanel {
     private final TitleWorkspace work;
     private final TitleTracksPanel tracks;
     private final TitleAudioPanel audio;
-    private Key selected;
+    private Key selected, clipboard;
+    private Property copiedProperty;
 
     TitleKeyPanel(TitleWorkspace work, TitleTracksPanel tracks) {
         this(work, tracks, null);
@@ -42,7 +43,7 @@ final class TitleKeyPanel {
         return work.layer() != null && work.layer().source == TitleProject.Source.IMAGE ? IMAGE : Property.values();
     }
     int count() { return channels().length; }
-    private Property channel(int row) {
+    Property channel(int row) {
         Property[] all = channels();
         for (int i = 0; i < all.length; i++) if (all[i] == work.property) return all[(i + row) % all.length];
         return all[row % all.length];
@@ -143,6 +144,34 @@ final class TitleKeyPanel {
         return nearest;
     }
 
+    // 按播放头找严格相邻的可见点，不依赖上一次选中的对象，也不循环跳回片段另一端。
+    void jump(int direction) {
+        if (clip() == null) return;
+        long head = work.transport.position(), distance = Long.MAX_VALUE;
+        Key found = null;
+        for (Key key : list()) {
+            long ms = time(key), delta = (ms - head) * direction;
+            if (ms >= 0 && delta > 0 && delta < distance) {
+                found = key;
+                distance = delta;
+            }
+        }
+        if (found != null) select(found);
+    }
+
+    void shortcut(int key) {
+        if (!editable()) return;
+        if (key == 67 || key == 88) {
+            Key point = current();
+            if (point == null) return;
+            clipboard = point.copy();
+            copiedProperty = property();
+        }
+        if (key == 261 || key == 88) delete();
+        else if (key == 68) duplicate();
+        else if (key == 86 && clipboard != null && copiedProperty == property()) paste(clipboard);
+    }
+
     void skip(int delta) {
         Key key = current();
         if (key == null) return;
@@ -169,7 +198,10 @@ final class TitleKeyPanel {
     }
 
     void duplicate() {
-        Key original = current();
+        paste(current());
+    }
+
+    private void paste(Key original) {
         if (!editable() || original == null || list().size() >= TitleAnimation.MAX_KEYS) return;
         // 优先粘贴到播放头；已占用时向两边寻找空位，绝不覆盖已有的点。
         long head = work.transport.position();

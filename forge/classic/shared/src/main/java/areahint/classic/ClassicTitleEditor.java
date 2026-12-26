@@ -72,8 +72,8 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         panel.draw(this,width,height,mx,my,System.nanoTime()/1_000_000L);
     }
 
-    void press(int x,int y,int button,boolean additive) {
-        TitleEditorPanel.Action action = panel.press(x,y,button,System.nanoTime()/1_000_000L,additive);
+    void press(int x,int y,int button,boolean ctrl,boolean shift,boolean alt) {
+        TitleEditorPanel.Action action = panel.press(x,y,button,System.nanoTime()/1_000_000L,ctrl,shift,alt);
         if (action == TitleEditorPanel.Action.CANCEL) ui.back();
         if (action != TitleEditorPanel.Action.APPLY) return;
         // 只提交编辑器负责的字段，外层尚未确认的其他选项仍由外层控制。

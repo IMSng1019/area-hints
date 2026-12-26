@@ -9,9 +9,13 @@ final class TitleTrackAxis {
     final int x, right;
     final long start, span;
     private final Style style;
-    private final boolean snap;
+    private final java.util.function.BooleanSupplier snap;
 
     TitleTrackAxis(int x, int right, long start, long span, Style style, boolean snap) {
+        this(x, right, start, span, style, () -> snap);
+    }
+
+    TitleTrackAxis(int x, int right, long start, long span, Style style, java.util.function.BooleanSupplier snap) {
         this.x = x;
         this.right = right;
         this.start = start;
@@ -41,7 +45,7 @@ final class TitleTrackAxis {
 
     // 先找附近的精确边界，再按刻取整。关掉吸附后保留毫秒精度。
     long snap(long ms, Clip exclude, boolean clips) {
-        if (!snap) return Math.max(0, ms);
+        if (!snap.getAsBoolean()) return Math.max(0, ms);
         long best = Math.round(ms / (double) TitleTiming.TICK_MS) * TitleTiming.TICK_MS;
         long distance = Math.max(1, delta(4)) + 1;
         long origin = style.startMs;

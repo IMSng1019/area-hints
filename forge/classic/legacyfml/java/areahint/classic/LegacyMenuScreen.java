@@ -58,23 +58,27 @@ class LegacyMenuScreen extends GuiScreen implements ClassicMenuFlow.Host, Classi
     }
     @Override public void drawScreen(int mx,int my,float delta) {
         if (shown!=ui.page) field();
-        layout.scroll(-Integer.signum(Mouse.getDWheel())*2);
+        int wheel=Integer.signum(Mouse.getDWheel());
+        if (layout.titleEditor()!=null) {
+            if (wheel!=0) layout.titleEditor().scroll(mx,my,wheel,isCtrlKeyDown(),isShiftKeyDown());
+        } else layout.scroll(-wheel*2);
         layout.draw(width,height,mx,my);
         if (input!=null) input.drawTextBox();
     }
+    private static boolean alt() { return Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU); }
     @Override protected void mouseClicked(int x,int y,int button) {
         if (ui.page!=null && ui.page.key!=null) {
             ui.page.key.accept(LegacyClientEvents.toConfigKey(-100+button)); return;
         }
-        if (layout.click(x,y,button,isCtrlKeyDown() || isShiftKeyDown())) return;
+        if (layout.click(x,y,button,isCtrlKeyDown(),isShiftKeyDown(),alt())) return;
         if (input!=null) input.mouseClicked(x,y,button);
     }
     @Override protected void mouseClickMove(int x,int y,int button,long elapsed) {
-        if (layout.titleEditor()!=null) layout.titleEditor().drag(x,y);
+        if (layout.titleEditor()!=null) layout.titleEditor().drag(x,y,button,isCtrlKeyDown(),isShiftKeyDown(),alt());
         else super.mouseClickMove(x,y,button,elapsed);
     }
     @Override protected void mouseReleased(int x,int y,int button) {
-        if (layout.titleEditor()!=null) layout.titleEditor().release();
+        if (layout.titleEditor()!=null) layout.titleEditor().release(button);
         else super.mouseReleased(x,y,button);
     }
     @Override protected void keyTyped(char c,int key) {

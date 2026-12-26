@@ -28,10 +28,11 @@ final class TitleWorkspace {
     final TitleAudioPanel audio;
     final TitleCanvas canvas;
     final TitleInspector inspector;
+    final TitleShortcuts shortcuts = new TitleShortcuts(this);
     final LinkedHashSet<Layer> selected = new LinkedHashSet<>();
     Property property = Property.X;
     int mouseX, mouseY;
-    boolean multi;
+    boolean multi, ctrl, shift, alt;
     long now;
     private boolean latch, collapsed, hideTracks;
     private boolean folded, library, libraryChosen, narrow;
@@ -137,7 +138,7 @@ final class TitleWorkspace {
         return id;
     }
 
-    private boolean editable() {
+    boolean editable() {
         if (selected.isEmpty() || studio.legacy()) return false;
         for (Layer item : selected) if (item.locked) return false;
         return true;
@@ -225,7 +226,9 @@ final class TitleWorkspace {
     }
 
     // 组件实例保留动态来源、相对排版和关键帧。副本分配新组号，避免与原组联动。
-    void insert(List<Layer> source, boolean component) {
+    void insert(List<Layer> source, boolean component) { insert(source, component, !component); }
+
+    void insert(List<Layer> source, boolean component, boolean offset) {
         if (source.isEmpty() || style().layers.size() + source.size() > TitleProject.MAX_LAYERS) return;
         boolean grouped = false;
         for (Layer item : source) {
@@ -243,7 +246,7 @@ final class TitleWorkspace {
             item.locked = false;
             item.group = item.group == 0 ? wrapper : groups.computeIfAbsent(item.group, k -> nextGroup());
             // 必须用原组号解析原引用；已换号的附属层会随根层移动，不能再加一次偏移。
-            if (!component && item.floating && !TitleFormat.followsSelection(source, source.get(i), source)) {
+            if (offset && item.floating && !TitleFormat.followsSelection(source, source.get(i), source)) {
                 item.x = TitleCanvas.limit(item.x + 8);
                 item.y = TitleCanvas.limit(item.y + 8);
             }
@@ -255,11 +258,7 @@ final class TitleWorkspace {
     }
 
     void shortcut(int key, boolean shift) {
-        if (studio.audio()) {
-            audio.shortcut(key);
-            return;
-        }
-        if (studio.legacy() || !hideTracks && tracks.shortcut(key)) return;
+        if (studio.audio() || studio.legacy()) return;
         switch (key) {
             case 65:
                 selected.clear();
@@ -270,6 +269,20 @@ final class TitleWorkspace {
             case 71: group(shift); break;
             case 261: remove(); break;
         }
+    }
+
+    boolean keysVisible() { return !hideTracks && tracks.keysVisible(); }
+
+    void abort() {
+        audio.abort();
+        gesture = null;
+        canvas.release();
+    }
+
+    void modifiers(boolean ctrl, boolean shift, boolean alt) {
+        this.ctrl = ctrl;
+        this.shift = shift;
+        this.alt = alt;
     }
 
     void pointer(int x, int y, boolean additive, long now) {

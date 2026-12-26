@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.IntConsumer;
 
 /** 各版本共用快捷编辑界面。宿主只负责原生文字、矩形、HUD 预览和输入事件转换。 */
 public final class TitleEditorPanel {
@@ -52,6 +53,10 @@ public final class TitleEditorPanel {
     final List<String> fonts = new ArrayList<>();
     private final List<Hit> hits = new ArrayList<>();
     private Hit dragging;
+    private final List<Hit> wheelTargets = new ArrayList<>();
+    private String lastWheel;
+    private double wheelRemainder;
+    private int pressedButton = -1;
     private boolean live, expanded, failed, openFonts;
     private int mouseX, mouseY;
     private int editing = -1;
@@ -290,6 +295,7 @@ public final class TitleEditorPanel {
         this.mouseY = mouseY;
         tooltip = null;
         hits.clear();
+        wheelTargets.clear();
         colors.pointer(mouseX, mouseY);
         drawPage(c, width, height, mouseX, mouseY, nowMs);
         if (colors.active()) {
@@ -600,6 +606,7 @@ public final class TitleEditorPanel {
         final int x, y, w, h;
         Runnable action;
         TitleInput input;
+        IntConsumer wheel;
         Hit(String id, int x, int y, int w, int h) {
             this.id = id;
             this.x = x;
@@ -613,20 +620,77 @@ public final class TitleEditorPanel {
         }
     }
 
+    void wheel(String id, int x, int y, int w, int h, IntConsumer action) {
+        Hit hit = new Hit(id, x, y, w, h);
+        hit.wheel = action;
+        wheelTargets.add(hit);
+    }
+
+    // 高精度滚轮在同一控件内累计，跨面板移动时不把余量带入下一个控件。
+    public boolean scroll(int x, int y, double amount, boolean ctrl, boolean shift) {
+        if (!Double.isFinite(amount) || amount == 0 || workspace.dragging() || dragging != null) return true;
+        if (editing >= 0 || studio.editing()) return true;
+        for (Hit target : colors.active() ? hits : wheelTargets) {
+            if (!target.contains(x, y)) continue;
+            String id = target.id + (ctrl ? "+" : shift ? "-" : "");
+            if (!id.equals(lastWheel) || amount * wheelRemainder < 0) wheelRemainder = 0;
+            lastWheel = id;
+            wheelRemainder = Math.max(-8, Math.min(8, wheelRemainder + amount));
+            int delta = (int) wheelRemainder;
+            if (delta == 0) return true;
+            wheelRemainder -= delta;
+            workspace.mouseX = x;
+            workspace.mouseY = y;
+            workspace.modifiers(ctrl, shift, false);
+            if (colors.active()) return colors.wheel(target.id, delta * (shift ? 10 : 1));
+            target.wheel.accept(delta);
+            return true;
+        }
+        lastWheel = null;
+        return true;
+    }
+
     public Action press(int x, int y, int button, long nowMs) {
         return press(x, y, button, nowMs, false);
     }
 
     public Action press(int x, int y, int button, long nowMs, boolean additive) {
+        return press(x, y, button, nowMs, additive, false, false);
+    }
+
+    public Action press(int x, int y, int button, long nowMs, boolean ctrl, boolean shift, boolean alt) {
+        if (pressedButton >= 0 && pressedButton != button && (workspace.dragging() || dragging != null)) return Action.NONE;
         release();
-        workspace.pointer(x, y, additive, nowMs);
-        if (button != 0) return Action.NONE;
+        if (button < 0 || button > 2) return Action.NONE;
+        pressedButton = button;
+        workspace.modifiers(ctrl, shift, alt);
+        workspace.pointer(x, y, ctrl || shift, nowMs);
+        if (button != 0) {
+            if (colors.active() || hasProjects() && projects.visible() || scene.visible || expanded) return Action.NONE;
+            if (art == null && studio.creating() && !studio.legacy()) {
+                for (Hit hit : hits) {
+                    if (!hit.contains(x, y)) continue;
+                    if ("canvas".equals(hit.id)) {
+                        endEdit();
+                        if (button == 1) {
+                            workspace.shortcuts.pressed(hit.id);
+                            workspace.canvas.inspect(x, y);
+                        } else workspace.canvas.panFrom(x, y);
+                    } else if (button == 2 && ("ruler".equals(hit.id) || hit.id.startsWith("lane_")
+                            || hit.id.startsWith("key_lane_") || hit.id.startsWith("audio_lane_"))) {
+                        workspace.tracks.panFrom(x);
+                    }
+                    break;
+                }
+            }
+            return Action.NONE;
+        }
         for (Hit hit : hits) {
             if (!hit.contains(x, y)) continue;
             String id = hit.id;
             if (hit.input != null) {
                 if (id.equals("project_name") && x < hit.x + 3) hit.input.selectAll();
-                else hit.input.point(x, additive);
+                else hit.input.point(x, shift);
                 workspace.drag((mx, my) -> hit.input.point(mx, true));
                 return Action.NONE;
             }
@@ -660,6 +724,7 @@ public final class TitleEditorPanel {
             if ("apply".equals(id) && (invalid || studio.invalid())) return Action.NONE;
             endEdit();
             studio.now(nowMs);
+            if (studio.creating() && art == null && !expanded) workspace.shortcuts.pressed(id);
             if ("undo".equals(id) || "redo".equals(id)) {
                 restore("redo".equals(id));
                 return Action.NONE;
@@ -714,12 +779,23 @@ public final class TitleEditorPanel {
         transport.seek(fraction >= 1 ? total : ms, draft.style());
     }
 
+    public void drag(int x, int y, int button, boolean ctrl, boolean shift, boolean alt) {
+        if (button != pressedButton) return;
+        workspace.modifiers(ctrl, shift, alt);
+        drag(x, y);
+    }
+
     public void drag(int x, int y) {
         if (workspace.dragging()) workspace.move(x, y);
         else drag(x);
     }
 
+    public void release(int button) {
+        if (button == pressedButton) release();
+    }
+
     public void release() {
+        pressedButton = -1;
         dragging = null;
         if (art != null) art.release();
         workspace.release();
@@ -759,6 +835,15 @@ public final class TitleEditorPanel {
             projects.key(key, ctrl, shift);
             return true;
         }
+        // 拖动期间按 Esc 丢弃本次手势；素材投放必须在普通松手时才提交。
+        if (key == 256 && !studio.editing() && editing < 0 && (workspace.dragging() || dragging != null)) {
+            workspace.abort();
+            dragging = null;
+            State saved = pending;
+            pending = null;
+            if (saved != null) restoreState(saved, false);
+            return true;
+        }
         if (hasProjects() && ctrl && key == 83) {
             release();
             if (invalid || studio.invalid()) return true;
@@ -793,14 +878,22 @@ public final class TitleEditorPanel {
             if (key == 256) quickOptions.close();
             return true;
         }
-        if (studio.creating() && !expanded && (key == 261 || ctrl && (key == 65 || key == 68 || key == 71))) {
-            release();
-            pending = new State();
-            workspace.shortcut(key, shift);
-            finishStep();
-            return true;
+        if (studio.creating() && !expanded) {
+            if (workspace.dragging()) return true;
+            if (workspace.shortcuts.navigate(key, ctrl, shift)) {
+                workspace.audio.stopAudition();
+                return true;
+            }
+            Runnable edit = workspace.shortcuts.edit(key, ctrl, shift);
+            if (edit != null) {
+                workspace.audio.stopAudition();
+                pending = new State();
+                edit.run();
+                finishStep();
+                return true;
+            }
         }
-        if (studio.simulating() && (key == 32 || key == 263 || key == 262 || key == 268 || key == 269)) studio.stop();
+        if (studio.simulating() && (key == 32 || key == 263 || key == 262 || key == 268 || key == 269 || key == 266 || key == 267)) studio.stop();
         switch (key) {
             case 256:
                 if (!expanded) {
@@ -813,6 +906,8 @@ public final class TitleEditorPanel {
                 expanded = false;
                 break;
             case 32: transport.toggle(nowMs, draft.style()); break;
+            case 266: step(shift ? -10 : -1); break;
+            case 267: step(shift ? 10 : 1); break;
             case 263: step(-1); break;
             case 262: step(1); break;
             case 268: transport.seek(0, draft.style()); break;
@@ -863,11 +958,15 @@ public final class TitleEditorPanel {
     private void restore(boolean redo) {
         if (redo ? !history.canRedo() : !history.canUndo()) return;
         State saved = redo ? history.redo(new State()) : history.undo(new State());
+        restoreState(saved, true);
+    }
+
+    private void restoreState(State saved, boolean changed) {
         saved.data.identify(draft.projectId(), draft.projectName());
         if (hasProjects()) projects.restoreFont(saved.data);
         draft = saved.data;
         updateInfo();
-        if (hasProjects()) projects.changed();
+        if (changed && hasProjects()) projects.changed();
         studio.restored(saved.layer);
         workspace.restore(saved.selection);
         workspace.audio.restore(saved.audioSelection);

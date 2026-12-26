@@ -110,6 +110,11 @@ public final class TitleEditorScreen extends Screen {
         return screen;
     }
 
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        return panel.scroll((int) x, (int) y, vertical == 0 ? horizontal : vertical,
+                GuiInputCompat.isControlPressed(), vertical == 0 || GuiInputCompat.isShiftPressed());
+    }
+
     private static long now() { return System.nanoTime() / 1_000_000L; }
 
     @Override
@@ -170,9 +175,16 @@ public final class TitleEditorScreen extends Screen {
         }, width, height, mouseX, mouseY, now());
     }
 
-    private boolean press(double x, double y) {
-        TitleEditorPanel.Action action = panel.press((int) x, (int) y, 0, now(),
-                GuiInputCompat.isControlPressed() || GuiInputCompat.isShiftPressed());
+    // SDL 的左、中、右键依次为 1、2、3，面板统一沿用 GLFW 的左 0、右 1、中 2。
+    private static int button(int code) {
+        if (code == InputConstants.MOUSE_BUTTON_LEFT) return 0;
+        if (code == InputConstants.MOUSE_BUTTON_RIGHT) return 1;
+        return code == InputConstants.MOUSE_BUTTON_MIDDLE ? 2 : -1;
+    }
+
+    private boolean press(double x, double y, int button) {
+        TitleEditorPanel.Action action = panel.press((int) x, (int) y, button, now(),
+                GuiInputCompat.isControlPressed(), GuiInputCompat.isShiftPressed(), GuiInputCompat.isAltPressed());
         if (action == TitleEditorPanel.Action.APPLY) {
             if (!ClientConfig.applyTitle(panel.draft())) {
                 panel.failed();
@@ -187,16 +199,17 @@ public final class TitleEditorScreen extends Screen {
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
-        return event.button() == InputConstants.MOUSE_BUTTON_LEFT && press(event.x(), event.y());
+        return press(event.x(), event.y(), button(event.button()));
     }
 
     @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-        panel.drag((int) event.x(), (int) event.y());
+        panel.drag((int) event.x(), (int) event.y(), button(event.button()), GuiInputCompat.isControlPressed(),
+                GuiInputCompat.isShiftPressed(), GuiInputCompat.isAltPressed());
         return true;
     }
 
     @Override public boolean mouseReleased(MouseButtonEvent event) {
-        panel.release();
+        panel.release(button(event.button()));
         return true;
     }
 

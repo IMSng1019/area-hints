@@ -88,6 +88,94 @@ class TitleWorkspaceTest implements TitleEditorPanel.Canvas {
         drag(x((b.left + b.right) / 2), y((b.top + b.bottom) / 2), dx, dy);
     }
 
+    @Test void arrowsNudgeOnlyCanvasSelectionAndPageKeysStepWithoutMovingObjects() {
+        click("create");
+        move(0, 0, 0);
+        long at = panel.workspace.transport.position();
+        assertTrue(panel.key(262, time));
+        assertTrue(panel.key(265, time, false, true));
+        assertEquals(1, layer(0).x);
+        assertEquals(-10, layer(0).y);
+        assertEquals(at, panel.workspace.transport.position());
+        panel.key(267, time);
+        assertEquals(at + 50, panel.workspace.transport.position());
+        click("undo");
+        assertEquals(0, layer(0).y);
+        assertEquals(1, layer(0).x);
+        click("undo");
+        assertFalse(panel.canUndo());
+    }
+
+    @Test void draggingThenEscapeRollsBackWithoutClosingOrConsumingRedo() {
+        click("create");
+        move(0, 20, 20);
+        click("undo");
+        draw();
+        var b = bounds.get(layer(0));
+        int mx = x((b.left + b.right) / 2), my = y((b.top + b.bottom) / 2);
+        panel.press(mx, my, 0, time);
+        panel.drag(mx + 23, my + 38);
+        assertNotEquals(0, layer(0).x);
+        assertTrue(panel.key(256, ++time));
+        panel.release();
+        assertEquals(0, layer(0).x);
+        assertEquals(0, layer(0).y);
+        assertFalse(panel.canUndo());
+        assertTrue(panel.canRedo());
+    }
+
+    @Test void rightClickTargetsTheObjectEvenWithKeyframesOpenAndDeleteDoesNotRemoveAKeyInstead() {
+        click("create");
+        panel.workspace.keyframe(Property.X);
+        draw();
+        var b = bounds.get(layer(1));
+        panel.press(x((b.left + b.right) / 2), y((b.top + b.bottom) / 2), 1, time);
+        panel.release();
+        assertSame(layer(1), panel.workspace.layer());
+        assertEquals(TitleInspector.CONTENT, panel.workspace.inspector.page);
+        panel.key(261, time);
+        assertEquals(1, panel.draft().style().layers.size());
+        assertEquals(1, layer(0).clips.get(0).animation.keys(Property.X).size());
+    }
+
+    @Test void shiftConstrainsMovementAndCtrlDragDuplicatesWithOneUndo() {
+        click("create");
+        draw();
+        var box = bounds.get(layer(0));
+        int mx = x((box.left + box.right) / 2), my = y((box.top + box.bottom) / 2);
+        panel.press(mx, my, 0, ++time, true, true, false);
+        panel.drag(mx + 32, my + 5);
+        panel.release();
+        assertEquals(3, panel.draft().style().layers.size());
+        assertEquals(0, layer(0).x);
+        assertEquals(0, layer(0).y);
+        assertEquals(0, layer(2).y);
+        assertEquals(32f * width / w, layer(2).x, 1);
+        assertSame(layer(2), panel.workspace.layer());
+        click("undo");
+        assertEquals(2, panel.draft().style().layers.size());
+        assertFalse(panel.canUndo());
+    }
+
+    @Test void pointerZoomMiddleDragAndReleasingAnotherButtonDoNotAccidentallyMoveALayer() {
+        click("create");
+        draw();
+        int sx = left + w / 3, sy = top + h / 4;
+        panel.scroll(sx, sy, 1, false, false);
+        assertTrue(panel.zoom() > 1);
+        float px = (sx - left) * width / (float) w;
+        assertEquals(px, panel.viewX() + px / panel.zoom(), .01);
+        float before = panel.viewX();
+        draw();
+        panel.press(sx, sy, 2, time);
+        panel.release(0);
+        panel.drag(sx - 10, sy);
+        panel.release();
+        assertTrue(panel.viewX() > before);
+        assertEquals(0, layer(0).x);
+        assertFalse(panel.canUndo());
+    }
+
     @Test void canvasAppliesInverseScaleAndCoalescesTwoDimensionalDragsAcrossTabs() {
         click("create");
         move(1, 30, 19);

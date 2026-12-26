@@ -73,6 +73,17 @@ public final class TitleEditorScreen extends Screen {
         return screen;
     }
 
+    //? if >=1.20.2 {
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        return panel.scroll((int) x, (int) y, vertical == 0 ? horizontal : vertical,
+                GuiInputCompat.isControlPressed(), vertical == 0 || GuiInputCompat.isShiftPressed());
+    }
+    //?} else {
+    /*@Override public boolean mouseScrolled(double x, double y, double vertical) {
+        return panel.scroll((int) x, (int) y, vertical, GuiInputCompat.isControlPressed(), GuiInputCompat.isShiftPressed());
+    }*/
+    //?}
+
     private static long now() { return System.nanoTime() / 1_000_000L; }
 
     @Override
@@ -144,9 +155,9 @@ public final class TitleEditorScreen extends Screen {
         }, width, height, mouseX, mouseY, now());
     }
 
-    private boolean press(double x, double y) {
-        TitleEditorPanel.Action action = panel.press((int) x, (int) y, 0, now(),
-                GuiInputCompat.isControlPressed() || GuiInputCompat.isShiftPressed());
+    private boolean press(double x, double y, int button) {
+        TitleEditorPanel.Action action = panel.press((int) x, (int) y, button, now(),
+                GuiInputCompat.isControlPressed(), GuiInputCompat.isShiftPressed(), GuiInputCompat.isAltPressed());
         if (action == TitleEditorPanel.Action.APPLY) {
             if (!ClientConfig.applyTitle(panel.draft())) {
                 panel.failed();
@@ -162,16 +173,17 @@ public final class TitleEditorScreen extends Screen {
 
     //? if >=1.21.9 {
     /*@Override public boolean mouseClicked(net.minecraft.client.gui.Click event, boolean doubled) {
-        return event.button() == 0 && press(event.x(), event.y());
+        return press(event.x(), event.y(), event.button());
     }
 
     @Override public boolean mouseDragged(net.minecraft.client.gui.Click event, double dx, double dy) {
-        panel.drag((int) event.x(), (int) event.y());
+        panel.drag((int) event.x(), (int) event.y(), event.button(), GuiInputCompat.isControlPressed(),
+                GuiInputCompat.isShiftPressed(), GuiInputCompat.isAltPressed());
         return true;
     }
 
     @Override public boolean mouseReleased(net.minecraft.client.gui.Click event) {
-        panel.release();
+        panel.release(event.button());
         return true;
     }
 
@@ -185,16 +197,17 @@ public final class TitleEditorScreen extends Screen {
     }*/
     //?} else {
     @Override public boolean mouseClicked(double x, double y, int button) {
-        return button == 0 && press(x, y);
+        return press(x, y, button);
     }
 
     @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
-        panel.drag((int) x, (int) y);
+        panel.drag((int) x, (int) y, button, GuiInputCompat.isControlPressed(),
+                GuiInputCompat.isShiftPressed(), GuiInputCompat.isAltPressed());
         return true;
     }
 
     @Override public boolean mouseReleased(double x, double y, int button) {
-        panel.release();
+        panel.release(button);
         return true;
     }
 

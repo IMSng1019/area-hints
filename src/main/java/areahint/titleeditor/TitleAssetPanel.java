@@ -45,6 +45,8 @@ final class TitleAssetPanel {
     private boolean collection() { return starred || !folder.isEmpty(); }
     private String selectedKind() { return asset() == null ? kind() : asset().category; }
 
+    void abort() { dragging = false; clicked = null; }
+
     void release() {
         if (!dragging) return;
         dragging = false;
@@ -368,6 +370,11 @@ final class TitleAssetPanel {
         boolean folders = index != null && lines >= 6;
         if (folders) folderBar(c, x, y + row * 2, w, bh);
         int slots = lines - (folders ? 5 : 4);
+        if (count > 0) work.panel.wheel("assets", x, y + row, w, h - row, delta -> {
+            selected = Math.max(0, Math.min(count - 1, selected - delta * slots));
+            editFolder = null;
+            clicked = null;
+        });
         int first = selected / slots * slots;
         for (int i = 0; i < slots && first + i < count; i++) {
             row(c, i, first + i, x, y + (i + (folders ? 3 : 2)) * row, w, bh);

@@ -58,20 +58,21 @@ public final class CommandMenu extends NativeMenuScreen implements ClassicMenuFl
     }
     @Override public boolean mouseClicked(double x,double y,int btn) {
         if (ui.page!=null && ui.page.key!=null) { ui.page.key.accept(-100+btn); return true; }
-        if (layout.click((int)x,(int)y,btn,hasControlDown() || hasShiftDown())) return true;
+        if (layout.click((int)x,(int)y,btn,hasControlDown(),hasShiftDown(),hasAltDown())) return true;
         return super.mouseClicked(x,y,btn);
     }
     @Override public boolean mouseDragged(double x,double y,int btn,double dx,double dy) {
         if (layout.titleEditor()==null) return super.mouseDragged(x,y,btn,dx,dy);
-        layout.titleEditor().drag((int)x,(int)y);
+        layout.titleEditor().drag((int)x,(int)y,btn,hasControlDown(),hasShiftDown(),hasAltDown());
         return true;
     }
     @Override public boolean mouseReleased(double x,double y,int btn) {
         if (layout.titleEditor()==null) return super.mouseReleased(x,y,btn);
-        layout.titleEditor().release();
+        layout.titleEditor().release(btn);
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double amount) {
+        if (layout.titleEditor()!=null) return layout.titleEditor().scroll((int)x,(int)y,amount,hasControlDown(),hasShiftDown());
         layout.scroll(-(int)Math.signum(amount)*2); return true;
     }
     @Override public boolean keyPressed(int key,int scan,int mods) {

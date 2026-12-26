@@ -137,8 +137,11 @@ public final class ClassicMenuLayout {
     public boolean click(int x,int y) { return click(x,y,0); }
     public boolean click(int x,int y,int button) { return click(x,y,button,false); }
     public boolean click(int x,int y,int button,boolean additive) {
+        return click(x,y,button,additive,false,false);
+    }
+    public boolean click(int x,int y,int button,boolean ctrl,boolean shift,boolean alt) {
         if (titleEditor()!=null) {
-            ui.page.titleEditor.press(x,y,button,additive);
+            ui.page.titleEditor.press(x,y,button,ctrl,shift,alt);
             return true;
         }
         if (button!=0) return false;

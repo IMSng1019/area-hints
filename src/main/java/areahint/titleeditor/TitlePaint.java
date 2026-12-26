@@ -545,9 +545,12 @@ final class TitlePaint {
                 int sx = symmetryX && (u < w / 2) != (a < w / 2) ? w - 1 - u : u;
                 int sy = symmetryY && (v < h / 2) != (b < h / 2) ? h - 1 - v : v;
                 int ratio = Math.max(0, Math.min(255, 255 * ((sx - a) * dx + (sy - b) * dy) / norm));
-                if (ramp.used() && !masking) dot(u, v, ramp.sample(color, secondary,
-                        ramp.projection(sx - a, sy - b, dx, dy)), 255);
-                else dot(u, v, masking ? ratio : mix(color, secondary, ratio), 255);
+                if (masking && ramp.usesOpacity()) {
+                    int at = ramp.position(ramp.projection(sx - a, sy - b, dx, dy));
+                    dot(u, v, (int) Math.round(ramp.opacityAt(at) * 255), 255);
+                } else if (ramp.used() && !masking) {
+                    dot(u, v, ramp.sample(color, secondary, ramp.projection(sx - a, sy - b, dx, dy)), 255);
+                } else dot(u, v, masking ? ratio : mix(color, secondary, ratio), 255);
             }
         }
 

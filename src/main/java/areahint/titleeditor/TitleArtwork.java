@@ -90,6 +90,12 @@ public final class TitleArtwork {
         return false;
     }
 
+    boolean hasAdvancedGradients() {
+        for (Plane plane : layers) for (int i = 0; i < plane.count(); i++) if (plane.path(i).ramp.advanced()) return true;
+        for (TitleArtwork old : history) if (old.hasAdvancedGradients()) return true;
+        return false;
+    }
+
     boolean hasGradients() {
         for (Plane plane : layers) for (int i = 0; i < plane.count(); i++) if (plane.path(i).ramp.used()) return true;
         for (TitleArtwork old : history) if (old.hasGradients()) return true;

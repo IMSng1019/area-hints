@@ -15,7 +15,7 @@ import java.util.List;
 /** 收藏的是当前色带快照，不带域名、文字、路径或动画绑定。载入时再适配目标的颜色通道。 */
 final class TitleGradientLibrary {
     static final int LIMIT = 64;
-    private static final int MAX_BYTES = 128 * 1024;
+    private static final int MAX_BYTES = 192 * 1024;
     private final Path file;
     private boolean readOnly;
     private List<Entry> saved = new ArrayList<>();
@@ -75,10 +75,10 @@ final class TitleGradientLibrary {
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > MAX_BYTES)
                 throw new IOException();
             JsonObject data = TitleArchive.parse(Files.readAllBytes(file));
-            TitleProjectCodec.integer(data, "version", 1, 1);
+            int version = TitleProjectCodec.integer(data, "version", 1, 2);
             for (JsonElement element : TitleProjectCodec.array(data, "gradients", LIMIT)) {
                 Entry entry = Entry.read(element.getAsJsonObject());
-                if (index(entry) >= 0) throw new IOException();
+                if (index(entry) >= 0 || version == 1 && entry.ramp.advanced()) throw new IOException();
                 saved.add(entry);
             }
         } catch (IOException | RuntimeException invalid) {
@@ -105,7 +105,7 @@ final class TitleGradientLibrary {
         }
         if (file != null) {
             JsonObject data = new JsonObject();
-            data.addProperty("version", 1);
+            data.addProperty("version", next.stream().anyMatch(item -> item.ramp.advanced()) ? 2 : 1);
             JsonArray list = new JsonArray();
             for (Entry item : next) list.add(item.write());
             data.add("gradients", list);

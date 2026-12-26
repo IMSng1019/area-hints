@@ -33,6 +33,7 @@ final class TitleTypeset {
         final Part text, edge;
         final String base;
         final float advance;
+        float opacity = 1;
         float x, y, distance;
 
         Cell(int index, Part text, String base, String ink, float advance) {
@@ -140,6 +141,11 @@ final class TitleTypeset {
                 if (end) continue;
             }
             Cell cell = new Cell(i, parts[i], g.color, f.ink, advance);
+            if (f.ramp.usesOpacity()) {
+                // 单字取曲线中央，端点透明的标题也能在短名上显示。排版时只取样一次。
+                double position = count == 1 ? .5 : n / (double) (count - 1);
+                cell.opacity = (float) f.ramp.opacityAt(f.ramp.position(position));
+            }
             lines[i] = line;
             cells.add(cell);
             if (vertical) {
@@ -173,7 +179,8 @@ final class TitleTypeset {
             int a = Integer.parseInt(base.substring(1), 16);
             int b = last.isEmpty() ? a : Integer.parseInt(last.substring(1), 16);
             double t = i / (double) (count - 1);
-            return custom ? TitleColor.rgb(format.ramp.sample(a, b, t), true) : TitleColor.rgb(TitleColor.mix(a, b, t), false);
+            return custom ? TitleColor.rgb(format.ramp.color(a, b, format.ramp.position(t)), true)
+                    : TitleColor.rgb(TitleColor.mix(a, b, t), false);
         } catch (NumberFormatException invalid) {
             return base;
         }
@@ -259,6 +266,8 @@ final class TitleTypeset {
                 try {
                     for (int i = first; i < next && i < reveal; i++) {
                         Cell current = cells.get(i);
+                        float glyphAlpha = alpha * current.opacity;
+                        if (glyphAlpha * 255 < 4) continue;
                         // 按最终字框与中心区域的交叠比例显现，换行和组合字符不改变擦除方向。
                         float coverage = Math.min(1, reveal - i);
                         TitleFont.Glyph glyph = glyphs == null ? null : glyphs[i];
@@ -289,9 +298,9 @@ final class TitleTypeset {
                         float dy = current.y - cy + (format.vertical ? gap : wave);
                         float gx = px + dx * zoom * factor, gy = py + dy * zoom * factor;
                         // 切口不能再叠加一整枚未裁切的描边或阴影，否则会漏出尚未揭开的笔画。
-                        if (cut) painter.sprite(glyph, gx, gy, scale * zoom * factor, alpha, false);
+                        if (cut) painter.sprite(glyph, gx, gy, scale * zoom * factor, glyphAlpha, false);
                         else drawGlyph(painter, pose, current, i, gx, gy, scale * zoom * factor,
-                                alpha * coverage, millis, factor, glyph);
+                                glyphAlpha * coverage, millis, factor, glyph);
                     }
                 } finally {
                     if (angle != 0) painter.end();

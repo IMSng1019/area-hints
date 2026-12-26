@@ -367,6 +367,20 @@ class TitleGradientTest extends TitleControls {
         panel.release();
     }
 
+    @Test void gradientMaskUsesTheIndependentOpacityProfileAndKeepsTheInk(@TempDir Path dir) {
+        panel.projects(dir, () -> {});
+        click("tab_paint", "art_new", "paint_fill", "paint_canvas", "paint_mask",
+                "paint_gradient", "paint_ramp", "ramp_opacity", "ramp_add");
+        enter("ramp_alpha", "0");
+        click("ramp_ok");
+        stroke(4, 16, 28, 16);
+        click("art_insert");
+        var pixels = TitlePaintPanel.composite(panel.workspace.layer().art, new TitleMedia(dir, null), 0);
+        assertEquals(255, pixels.getRGB(4, 16) >>> 24);
+        assertEquals(0, pixels.getRGB(16, 16) >>> 24);
+        assertEquals(255, pixels.getRGB(28, 16) >>> 24);
+    }
+
     @Test void pixelGradientUsesIntermediateAlphaAndRadialDistance(@TempDir Path dir) {
         panel.projects(dir, () -> {});
         click("tab_paint","art_new","paint_gradient","paint_ramp","ramp_add");

@@ -44,7 +44,8 @@ final class TitleHelp {
                     {"Ctrl+C / Ctrl+V", "help_hex"}, {"I", "picker_sample"}, {"Tab / Shift+Tab", "help_fields"},
                     {"@wheel", "help_step"}, {"Enter / Esc", "project_confirm", "cancel"}, {"◆", "keys"},
                     {"Ctrl+D / Alt + @drag", "ramp_copy_stop"}, {"Shift + @drag", "ramp_snap"},
-                    {"Ctrl+Z / Ctrl+Y", "undo", "redo"}, {"Tab / @wheel", "ramp_stop"}, {"☆", "ramp_save_hint"}
+                    {"Ctrl+Z / Ctrl+Y", "undo", "redo"}, {"Tab / @wheel", "ramp_stop"}, {"☆", "ramp_save_hint"},
+                    {"A", "ramp", "opacity"}, {"← → / ↑ ↓", "ramp_alpha_hint"}
             }
     };
 

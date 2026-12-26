@@ -118,6 +118,24 @@ class TitleMultiPathTest extends TitleControls {
         point("paint_path_fill");
     }
 
+    @Test void vectorAlphaAndItsMidpointsSurviveRasterizationInArtworkHistory() {
+        click("paint_path_ramp", "ramp_opacity");
+        enter("ramp_alpha", "0");
+        enter("ramp_midpoint", "25");
+        click("ramp_ok");
+        int before = sample(6, 6);
+        assertTrue((before >>> 24) > 110 && (before >>> 24) < 150);
+        assertTrue((sample(15, 15) >>> 24) > 200);
+        click("paint_rasterize", "art_insert");
+        assertEquals(16, project().get("version").getAsInt());
+        var restored = TitleProject.read(project());
+        assertNotNull(restored);
+        assertEquals(before, restored.styles.get(0).layers.get(2).art.frame(0, media).getRGB(6, 6));
+        var old = project();
+        old.addProperty("version", 13);
+        assertNull(TitleProject.read(old));
+    }
+
     @Test void motionPathAddsToDrawingCanBeReversedAndNeverAltersPrivateRaster() {
         click("paint_paths", "paint_path_new", "paint_path_line");
         drag(2,2,22,14);

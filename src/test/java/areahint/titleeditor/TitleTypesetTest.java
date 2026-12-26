@@ -75,6 +75,32 @@ class TitleTypesetTest implements TitleLayout.Painter {
         return paint(TitleSequence.preview(style, area(name, subtitle), ms, project.legacyFont), w);
     }
 
+    @Test void animatedColorsAffectActualGlyphsEdgesAndBackgroundWithoutMeasuringAgain() {
+        main.format.outline = 1;
+        main.format.background = 100;
+        var color = Property.valueOf("COLOR");
+        var gradient = Property.valueOf("GRADIENT");
+        var ink = Property.valueOf("INK");
+        clip.animation.put(color, new Key(0, 0xff0000));
+        clip.animation.put(color, new Key(1000, 0x0000ff));
+        clip.animation.put(gradient, new Key(0, 0x00ff00));
+        clip.animation.put(ink, new Key(0, 0x102030));
+        clip.animation.put(ink, new Key(1000, 0x304050));
+        List<Draw> mid = preview("渡口", null, 500, 320);
+        int measured = measures;
+        assertEquals("ff203040", mid.get(0).color);
+        assertEquals(16, mid.stream().filter(d -> "#203040".equalsIgnoreCase(d.color)).count());
+        assertTrue(mid.stream().anyMatch(d -> d.text.equals("渡") && "#800080".equalsIgnoreCase(d.color)));
+        assertEquals("#00FF00", mid.get(mid.size() - 1).color.toUpperCase(java.util.Locale.ROOT));
+        preview("渡口", null, 950, 320);
+        assertEquals(mid, preview("渡口", null, 500, 320));
+        assertEquals(measured, measures);
+        var hud = new TitleSequence();
+        hud.trigger(project, area("渡口", null), Visit.FIRST, 10000);
+        assertEquals(mid, paint(hud.frames(10500), 320));
+        assertNull(main.color);
+    }
+
     @Test void centreWipeUsesMeasuredGlyphPositionsOnEveryLine() {
         main.format.background = 70;
         main.format.padding = 0;

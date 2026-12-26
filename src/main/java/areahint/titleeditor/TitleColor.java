@@ -25,6 +25,22 @@ final class TitleColor {
         return String.format(Locale.ROOT, alpha ? "#%08X" : "#%06X", alpha ? argb : argb & 0xffffff);
     }
 
+    // RGB 三通道独立插值。弹性曲线可越过端点，逐通道裁到显示范围，不能跨位进位。
+    static int mix(int a, int b, double progress) {
+        int result = 0;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int from = a >>> shift & 255, to = b >>> shift & 255;
+            int value = (int) Math.round(from + (to - from) * progress);
+            result |= Math.max(0, Math.min(255, value)) << shift;
+        }
+        return result;
+    }
+
+    static String rgb(int rgb, boolean uppercase) {
+        String code = "#" + Integer.toHexString((rgb & 0xffffff) | 0x1000000).substring(1);
+        return uppercase ? code.toUpperCase(Locale.ROOT) : code;
+    }
+
     static int parse(String raw, boolean alpha) {
         String hex = raw.startsWith("#") ? raw.substring(1) : raw;
         if (hex.length() != 6 && !(alpha && hex.length() == 8) || !hex.matches("[0-9a-fA-F]+"))

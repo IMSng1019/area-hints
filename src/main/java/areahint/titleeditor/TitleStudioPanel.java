@@ -430,14 +430,25 @@ final class TitleStudioPanel {
         body.row(6).part(2, 3, 3).button("decoration", t("underline"), target.decoration, () -> target.decoration = !target.decoration);
     }
 
+    int displayColor(Layer target) {
+        if (target.color != null) return TitleColor.display(target.color);
+        List<TitleContext.Part> parts = context().parts(target);
+        return parts.isEmpty() ? -1 : TitleColor.display(parts.get(0).color);
+    }
+
     private void color(Layer target, Cell colorField) {
         String color = target.color == null ? "" : target.color;
         if (!color.isEmpty()) {
             colorField.part(4, 5, 5).button("clear_color", "×", () -> target.color = null);
             colorField = colorField.part(0, 4, 5);
         }
-        List<TitleContext.Part> parts = color.isEmpty() ? context().parts(target) : Collections.emptyList();
-        int rgb = TitleColor.display(parts.isEmpty() ? color : parts.get(0).color);
+        if (creating() && panel.workspace.clip() != null) {
+            boolean keyed = panel.workspace.tracks.keyed(TitleAnimation.Property.COLOR);
+            colorField.part(colorField.w - 18, colorField.w, colorField.w).button("key_color", keyed ? "◆" : "◇",
+                    keyed, () -> panel.workspace.keyframe(TitleAnimation.Property.COLOR));
+            colorField = colorField.part(0, colorField.w - 18, colorField.w);
+        }
+        int rgb = displayColor(target);
         int chip = Math.max(10, Math.min(20, colorField.w / 6));
         panel.colors.swatch(colorField.canvas, "color", t("color"), colorField.x, colorField.y, chip,
                 colorField.h, rgb, false, value -> target.color = TitleColor.hex(value, false),

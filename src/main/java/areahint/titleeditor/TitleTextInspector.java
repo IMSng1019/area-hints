@@ -304,14 +304,22 @@ final class TitleTextInspector {
     private void color(int i, String id, String value, boolean optional, Consumer<String> update) {
         String label = t(id) + " " + (value.isEmpty() ? t("off") : value);
         int clear = optional && !value.isEmpty() ? 18 : 0;
+        int space = width;
+        if (work.clip() != null) {
+            Property channel = optional ? Property.GRADIENT : Property.INK;
+            boolean keyed = work.tracks.keyed(channel);
+            space -= 19;
+            work.button(canvas, "key_" + id, keyed ? "◆" : "◇", x + space + 1, y(i), 18, row - 1, keyed,
+                    () -> work.keyframe(channel));
+        }
         int chip = Math.min(row, 20);
         work.panel.colors.swatch(canvas, id, t(id), x, y(i), chip, row - 1, TitleColor.display(value),
                 false, rgb -> update.accept(TitleColor.hex(rgb, false)), () -> update.accept(value));
-        work.field(canvas, id, label, value, x + chip + 2, y(i), width - clear - chip - 2, row - 1, raw -> {
+        work.field(canvas, id, label, value, x + chip + 2, y(i), space - clear - chip - 2, row - 1, raw -> {
             if (optional && raw.isEmpty()) update.accept("");
             else update.accept(TitleColor.hex(TitleColor.parse(raw, false), false));
         });
-        if (clear > 0) work.button(canvas, "clear_" + id, "×", x + width - clear + 1, y(i), clear - 1,
+        if (clear > 0) work.button(canvas, "clear_" + id, "×", x + space - clear + 1, y(i), clear - 1,
                 row - 1, false, () -> update.accept(""));
     }
 

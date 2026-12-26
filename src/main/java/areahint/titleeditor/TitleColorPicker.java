@@ -74,6 +74,13 @@ final class TitleColorPicker {
             if (layer.color != null) addProject(display(layer.color));
             if (!layer.format.gradient.isEmpty()) addProject(display(layer.format.gradient));
             if (layer.format.background > 0 || layer.format.outline > 0) addProject(display(layer.format.ink));
+            for (TitleTimeline.Clip clip : layer.clips) {
+                if (!clip.animation.colors() || project.size() >= 128) continue;
+                for (TitleAnimation.Property property : TitleAnimation.Property.values()) {
+                    if (property.color()) for (TitleAnimation.Key key : clip.animation.channel(property))
+                        addProject(0xff000000 | (int) key.value);
+                }
+            }
             if (layer.art != null) for (TitleArtwork.Plane plane : layer.art.layers) {
                 TitlePath path = plane.path;
                 if (path == null || path.mode != TitlePath.Mode.DRAW) continue;

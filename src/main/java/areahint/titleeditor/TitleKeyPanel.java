@@ -18,7 +18,7 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 final class TitleKeyPanel {
     static final String[] CURVES = {"linear", "step", "ease", "bezier", "elastic"};
     private static final String[] PROPERTIES = {"X", "Y", "scale", "rotation", "opacity",
-            "spacing", "outline", "glow", "background", "reveal", "wave", "blur", "particles", "aperture"};
+            "spacing", "outline", "glow", "background", "reveal", "wave", "blur", "particles", "aperture", "color", "gradient", "ink"};
     private final TitleWorkspace work;
     private final TitleTracksPanel tracks;
     private final TitleAudioPanel audio;
@@ -73,6 +73,20 @@ final class TitleKeyPanel {
         return new BigDecimal(Float.toString(value)).stripTrailingZeros().toPlainString();
     }
 
+    private String display(Property property, float value) {
+        return property.color() ? TitleColor.hex((int) value, false) : number(value);
+    }
+
+    private float value(Property property, long ms) {
+        TitleAnimation animation = clip().animation;
+        if (!property.color() || !animation.channel(property).isEmpty()) return animation.value(property, ms, timing());
+        // 首个点沿用当前可见的静态色；尚未启用渐变时，从文字本色开始。
+        TitleFormat format = work.layer().format;
+        if (property == Property.INK) return TitleColor.display(format.ink) & 0xffffff;
+        if (property == Property.GRADIENT && !format.gradient.isEmpty()) return TitleColor.display(format.gradient) & 0xffffff;
+        return work.studio.displayColor(work.layer()) & 0xffffff;
+    }
+
     private static float parse(String raw, float min, float max) {
         float value = new BigDecimal(raw).floatValue();
         if (!(value >= min && value <= max)) throw new IllegalArgumentException();
@@ -107,7 +121,7 @@ final class TitleKeyPanel {
         if (key == null) {
             if (list().size() >= TitleAnimation.MAX_KEYS) return;
             TitleAnimation animation = clip().animation;
-            key = new Key(ms, animation.value(property(), ms, timing()));
+            key = new Key(ms, value(property(), ms));
             animation.put(property(), key);
         }
         select(key);
@@ -245,6 +259,17 @@ final class TitleKeyPanel {
             if (value < clip().start(work.style()) || value > clip().end(work.style())
                     || !move(key, value)) throw new IllegalArgumentException();
         });
+        if (property.color()) {
+            int rgb = (int) key.value, left = x + cell * 7, chip = Math.min(17, cell / 3);
+            String hex = TitleColor.hex(rgb, false);
+            work.panel.colors.swatch(c, "key_value", name(property), left, y, chip, 15, 0xff000000 | rgb, false,
+                    color -> key.value = color & 0xffffff, () -> key.value = rgb);
+            work.field(c, "key_value", hex, hex, left + chip + 1, y, w - cell * 7 - chip - 1, 15, raw -> {
+                key.value = TitleColor.parse(raw, false) & 0xffffff;
+                select(key);
+            });
+            return;
+        }
         int multiplier = audio == null ? 1 : 100;
         String value = number(key.value * multiplier);
         float original = key.value;
@@ -266,7 +291,7 @@ final class TitleKeyPanel {
         Clip clip = work.clip();
         if (clip == null) return;
         Property property = channel(row);
-        String value = number(clip.animation.value(property, local(work.transport.position()), timing()));
+        String value = display(property, value(property, local(work.transport.position())));
         int width = header - 23;
         work.button(c, "channel_" + property, name(property) + " · " + value, x, y, width - 1, h,
                 row == 0, () -> work.property = property);
@@ -288,8 +313,9 @@ final class TitleKeyPanel {
             for (int i = -3; i <= 3; i++) {
                 c.box(px - 3 + Math.abs(i), mid + i, px + 4 - Math.abs(i), mid + i + 1, color);
             }
+            if (property.color()) c.box(px - 1, mid - 1, px + 2, mid + 2, 0xff000000 | (int) key.value);
             if (work.mouseY >= y && work.mouseY < y + h && Math.abs(px - work.mouseX) <= 4) {
-                work.hint(name(property) + " = " + number(key.value) + " · " + tracks.format(ms) + " " + tracks.unit());
+                work.hint(name(property) + " = " + display(property, key.value) + " · " + tracks.format(ms) + " " + tracks.unit());
             }
         }
         work.region("key_lane_" + property, axis.x - 3, y, axis.right - axis.x + 7, h, () -> {
@@ -328,8 +354,8 @@ final class TitleKeyPanel {
         List<Key> points = ordered();
         int index = points.indexOf(key);
         work.button(c, "curve_prev", "<", x, y, 18, step - 1, false, () -> skip(-1));
-        String caption = (index + 1) + "/" + points.size() + " · " + number(key.value);
-        if (index + 1 < points.size()) caption += " → " + number(points.get(index + 1).value);
+        String caption = (index + 1) + "/" + points.size() + " · " + display(property(), key.value);
+        if (index + 1 < points.size()) caption += " → " + display(property(), points.get(index + 1).value);
         work.panel.label(c, caption, x + 21, y + (step - 8) / 2, controls - 42, WHITE);
         work.button(c, "curve_next", ">", x + controls - 18, y, 18, step - 1, false, () -> skip(1));
         graph(work, c, x, y, w, h, key, editable(), "");

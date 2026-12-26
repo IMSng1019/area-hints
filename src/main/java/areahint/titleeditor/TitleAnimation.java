@@ -18,7 +18,10 @@ public final class TitleAnimation {
         ROTATION(-3600, 3600, 0), OPACITY(0, 1, 1),
         SPACING(-8, 128, 0), OUTLINE(-8, 8, 0), GLOW(-8, 8, 0), BACKGROUND(-100, 100, 0),
         REVEAL(0, 100, 100), WAVE(-128, 128, 0), BLUR(0, 8, 0), PARTICLES(0, 128, 0),
-        APERTURE(0, 100, 100);
+        APERTURE(0, 100, 100),
+        COLOR(0, 0xffffff, 0xffffff), GRADIENT(0, 0xffffff, 0xffffff), INK(0, 0xffffff, 0x101820);
+
+        public boolean color() { return this == COLOR || this == GRADIENT || this == INK; }
 
         public final float min, max, initial;
 
@@ -154,6 +157,7 @@ public final class TitleAnimation {
         public final TitleUnits units;
         public final TitleTiming timing;
         public final long ms;
+        final String fillColor, endColor, inkColor;
         final float spacing, outline, glow, background, reveal, inset, wave, blur, particles;
         TitleUnits.Plan plan;
 
@@ -168,6 +172,9 @@ public final class TitleAnimation {
             this.units = animation.units;
             this.timing = timing;
             this.ms = ms;
+            fillColor = animation.color(Property.COLOR, ms, timing);
+            endColor = animation.color(Property.GRADIENT, ms, timing);
+            inkColor = animation.color(Property.INK, ms, timing);
             spacing = animation.value(Property.SPACING, ms, timing);
             outline = animation.value(Property.OUTLINE, ms, timing);
             glow = animation.value(Property.GLOW, ms, timing);
@@ -209,6 +216,15 @@ public final class TitleAnimation {
         if (!effects.isEmpty() || !units.empty()) return false;
         for (List<Key> keys : channels.values()) if (!keys.isEmpty()) return false;
         return true;
+    }
+
+    boolean colors() {
+        return !channel(Property.COLOR).isEmpty() || !channel(Property.GRADIENT).isEmpty() || !channel(Property.INK).isEmpty();
+    }
+
+    // 24 位 RGB 整数可精确存入现有浮点关键帧，未打点的通道仍从当前域名或样式取色。
+    private String color(Property property, long ms, TitleTiming timing) {
+        return channel(property).isEmpty() ? null : TitleColor.rgb((int) value(property, ms, timing), true);
     }
 
     boolean typeset() {
@@ -255,7 +271,8 @@ public final class TitleAnimation {
     }
 
     public void put(Property property, Key key) {
-        if (key.ms < 0 || key.ms > TitleTimeline.MAX_MS || !(key.value >= property.min && key.value <= property.max)) {
+        if (key.ms < 0 || key.ms > TitleTimeline.MAX_MS || !(key.value >= property.min && key.value <= property.max)
+                || property.color() && key.value != (int) key.value) {
             throw new IllegalArgumentException("关键帧越界");
         }
         List<Key> list = keys(property);
@@ -298,7 +315,9 @@ public final class TitleAnimation {
         if (left == null) return right.value;
         if (right == null || ms == start) return left.value;
         double fraction = (double) (ms - start) / (end - start);
-        return property.limit((float) (left.value + (right.value - left.value) * left.progress(fraction)));
+        double progress = left.progress(fraction);
+        if (property.color()) return TitleColor.mix((int) left.value, (int) right.value, progress);
+        return property.limit((float) (left.value + (right.value - left.value) * progress));
     }
 
     // 使用源时间直接求值，不对上一帧累加变换。裁剪、循环和反复定位得到同一结果。

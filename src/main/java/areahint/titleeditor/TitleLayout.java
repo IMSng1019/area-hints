@@ -235,7 +235,7 @@ public final class TitleLayout {
                     if (count == 1) picture = sprite;
                     else pictures[i] = sprite;
                 } else if (text != null) {
-                    clipped[i] = text.clip(painter, image, pose.ms, layer.textureSpeed);
+                    clipped[i] = text.clip(painter, image, pose, layer.textureSpeed);
                 }
             }
         }

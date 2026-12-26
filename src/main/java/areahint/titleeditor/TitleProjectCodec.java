@@ -215,9 +215,17 @@ final class TitleProjectCodec {
 
     // 读写共用能力判定。原稿历史、组件和未启用样式中的高级功能同样需要保留。
     private static int extensionVersion(TitleProject project, List<TitleArtwork> art) {
+        for (TitleAnimation motion : project.animations) if (motion.colors()) return 12;
+        for (Style style : project.styles) if (hasColors(style.layers)) return 12;
+        for (List<Layer> component : project.components) if (hasColors(component)) return 12;
         if (TitleBackdrop.used(project)) return 11;
         for (TitleArtwork original : art) if (original.hasPaths()) return 10;
         return TitleFollow.used(project) ? 9 : 0;
+    }
+
+    private static boolean hasColors(List<Layer> layers) {
+        for (Layer layer : layers) for (Clip clip : layer.clips) if (clip.animation.colors()) return true;
+        return false;
     }
 
     private static JsonObject animation(TitleAnimation animation) {
@@ -233,7 +241,8 @@ final class TitleProjectCodec {
                     item.addProperty("offsetMs", key.offsetMs);
                     item.addProperty("ratio", key.ratio);
                 }
-                item.addProperty("value", key.value);
+                if (property.color()) item.addProperty("value", TitleColor.hex((int) key.value, false));
+                else item.addProperty("value", key.value);
                 writeCurve(item, key);
                 keys.add(item);
             }
@@ -255,7 +264,7 @@ final class TitleProjectCodec {
         if (raw == null || !raw.isJsonObject()) return null;
         JsonObject data = raw.getAsJsonObject();
         try {
-            int version = integer(data, "version", 1, 11);
+            int version = integer(data, "version", 1, 12);
             if (version == 1) return new TitleProject(readTiming(data));
             List<TitleArtwork> art = new ArrayList<>();
             if (version >= 6) {
@@ -431,7 +440,8 @@ final class TitleProjectCodec {
             for (JsonElement item : array(data, property.name(), TitleAnimation.MAX_KEYS)) {
                 JsonObject row = item.getAsJsonObject();
                 long ms = integer(row, "ms", 0, MAX_MS);
-                Key key = new Key(ms, decimal(row, "value", property.min, property.max));
+                Key key = new Key(ms, property.color() ? TitleColor.parse(string(row, "value"), false) & 0xffffff
+                        : decimal(row, "value", property.min, property.max));
                 if (row.has("anchor") || row.has("offsetMs") || row.has("ratio")) {
                     key.anchor = Anchor.valueOf(string(row, "anchor"));
                     key.offsetMs = integer(row, "offsetMs", -MAX_MS, MAX_MS);

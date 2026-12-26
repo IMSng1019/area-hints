@@ -31,10 +31,12 @@ final class TitleTypeset {
     private static final class Cell {
         final int index;
         final Part text, edge;
+        final String base;
         final float advance;
         float x, y, distance;
 
-        Cell(int index, Part text, String ink, float advance) {
+        Cell(int index, Part text, String base, String ink, float advance) {
+            this.base = base;
             this.index = index;
             this.text = text;
             this.edge = new Part(text.text, ink);
@@ -137,7 +139,7 @@ final class TitleTypeset {
                 breadth = fontHeight;
                 if (end) continue;
             }
-            Cell cell = new Cell(i, parts[i], f.ink, advance);
+            Cell cell = new Cell(i, parts[i], g.color, f.ink, advance);
             lines[i] = line;
             cells.add(cell);
             if (vertical) {
@@ -167,28 +169,32 @@ final class TitleTypeset {
         if (last.isEmpty() || i == 0 || base.length() != 7 || base.charAt(0) != '#') return base;
         try {
             int a = Integer.parseInt(base.substring(1), 16), b = Integer.parseInt(last.substring(1), 16);
-            float t = i / (float) (count - 1);
-            int result = 0;
-            for (int shift = 0; shift <= 16; shift += 8)
-                result |= Math.round(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t) << shift;
-            return "#" + Integer.toHexString(result | 0x1000000).substring(1);
+            return TitleColor.rgb(TitleColor.mix(a, b, i / (double) (count - 1)), false);
         } catch (NumberFormatException invalid) {
             return base;
         }
     }
 
+    // 逐字插值以可见字素序号为准。仅改变绘制颜色，不改动已测量的字距、换行或域名取值。
+    private Part tinted(Cell cell, int index, Pose pose) {
+        if (pose.fillColor == null && pose.endColor == null) return cell.text;
+        String start = pose.fillColor == null ? cell.base : pose.fillColor;
+        String end = pose.endColor == null ? format.gradient : pose.endColor;
+        return new Part(cell.text.text, color(start, end, index, cells.size()));
+    }
+
     // 依据最终排版映射纹理，再执行逐字变换。整层先写图集，避免每绘一个字都重新上传。
-    TitleFont.Glyph[] clip(Painter painter, BufferedImage image, long ms, float speed) {
+    TitleFont.Glyph[] clip(Painter painter, BufferedImage image, Pose pose, float speed) {
         TitleSprites sprites = painter.sprites();
         if (sprites == null) return null;
         TitleFont font = painter.typeface();
         TitleFont.Glyph[] glyphs = new TitleFont.Glyph[cells.size()];
-        int offset = (int) (ms * (double) speed / 1000);
+        int offset = (int) (pose.ms * (double) speed / 1000);
         for (int i = 0; i < cells.size(); i++) {
             Cell cell = cells.get(i);
             int u = Math.round((cell.x + width / 2) * TitleFont.SCALE / scale);
             int v = Math.round(cell.y * TitleFont.SCALE / scale);
-            BufferedImage source = image == null ? solid(cell.text.color) : image;
+            BufferedImage source = image == null ? solid(tinted(cell, i, pose).color) : image;
             if (source != null) glyphs[i] = sprites.clip(source, font, cell.text.text, u - offset, v);
         }
         return glyphs;
@@ -197,9 +203,10 @@ final class TitleTypeset {
     // 没有贴图时把纯色当作单像素纹理，沿用同一份本机 TTF 或游戏字形遮罩。
     private BufferedImage solid(String color) {
         if (color.length() != 7 || color.charAt(0) != '#') return null;
-        if (colors == null) colors = new java.util.HashMap<>();
+        if (colors == null) colors = new java.util.LinkedHashMap<>();
         if (colors.containsKey(color)) return colors.get(color);
-        if (colors.size() >= 256) return null;
+        // 长变色动画淘汰最早使用的色片，不能在第 257 种颜色后永久失去字形裁切。
+        if (colors.size() >= 256) colors.remove(colors.keySet().iterator().next());
         try {
             BufferedImage sample = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
             sample.setRGB(0, 0, 0xff000000 | Integer.parseInt(color.substring(1), 16));
@@ -214,7 +221,7 @@ final class TitleTypeset {
         float leftEdge = x + (w + 2 * pad) * (pose.inset - .5f);
         float span = (w + 2 * pad) * (pose.right() - pose.inset);
         float background = clamp((format.background + pose.background) / 100);
-        int ink = Integer.parseInt(format.ink.substring(1), 16);
+        int ink = Integer.parseInt((pose.inkColor == null ? format.ink : pose.inkColor).substring(1), 16);
         if (background > 0 || painter.cpu()) {
             int rgb = background == 0 ? 0 : ink;
             float alpha = pose.alpha * (background == 0 ? .5f : background);
@@ -303,21 +310,25 @@ final class TitleTypeset {
     private void drawGlyph(Painter painter, Pose pose, Cell cell, int i, float x, float y, float scale,
                            float alpha, long millis, float factor, TitleFont.Glyph texture) {
         if (alpha * 255 < 4) return;
+        Part text = tinted(cell, i, pose);
         float glow = Math.min(8, format.glow + pose.glow), edge = Math.min(8, format.outline + pose.outline);
         // 旧平台也支持的有限次偏移采样，开销不随效果半径平方增长。
         if (glow > 0) {
-            ring(painter, cell.text, i, x, y, scale, alpha * .09f, millis, glow * factor);
-            ring(painter, cell.text, i, x, y, scale, alpha * .16f, millis, glow * factor * .5f);
+            ring(painter, text, i, x, y, scale, alpha * .09f, millis, glow * factor);
+            ring(painter, text, i, x, y, scale, alpha * .16f, millis, glow * factor * .5f);
         }
-        if (edge > 0) ring(painter, cell.edge, i, x, y, scale, alpha, millis, edge * factor);
+        if (edge > 0) {
+            Part outline = pose.inkColor == null ? cell.edge : new Part(text.text, pose.inkColor);
+            ring(painter, outline, i, x, y, scale, alpha, millis, edge * factor);
+        }
         if (pose.blur > 0) {
             float mix = Math.min(1, pose.blur);
-            ring(painter, cell.text, i, x, y, scale, alpha * mix / 8, millis, pose.blur * factor * .5f);
+            ring(painter, text, i, x, y, scale, alpha * mix / 8, millis, pose.blur * factor * .5f);
             alpha *= 1 - .75f * mix;
         }
         if (alpha * 255 < 4) return;
         if (texture != null) painter.sprite(texture, x, y, scale, alpha, format.shadow);
-        else painter.glyph(cell.text, i, x, y, scale, alpha, millis, format.shadow);
+        else painter.glyph(text, i, x, y, scale, alpha, millis, format.shadow);
     }
 
     private static void ring(Painter painter, Part part, int i, float x, float y, float scale, float alpha,

@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "Nombre visible",
   "areahint.title_editor.scale": "Escala",
   "areahint.title_editor.color": "Color",
+  "areahint.title_editor.help_animated": "Solo propiedades animadas",
+  "areahint.title_editor.help_ripple_delete": "Eliminar clip y cerrar hueco",
   "areahint.title_editor.shortcuts": "Ratón y atajos de teclado",
   "areahint.title_editor.help_wheel": "Rueda",
   "areahint.title_editor.help_middle": "Arrastrar con botón central",

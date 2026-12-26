@@ -64,6 +64,7 @@ class TitleColorAnimationTest extends TitleControls {
         click("picker_ok");
         assertEquals(3, motion.keys(property).size());
         assertEquals(0, motion.value(property, 1000));
+        assertEquals(1000, panel.workspace.tracks.keys.current().ms);
         click("undo");
         assertEquals(2, panel.workspace.clip().animation.keys(property).size());
     }
@@ -119,5 +120,10 @@ class TitleColorAnimationTest extends TitleControls {
         var saved = new TitleLibrary(dir, new TitleMedia(dir, null)).save(doc, null);
         var read = new TitleLibrary(dir, new TitleMedia(dir, null)).open(saved.id);
         assertTrue(doc.project.sameAs(read.doc.project));
+        Path archive = dir.resolve("color.areahints");
+        TitleArchive.write(archive, doc, new TitleMedia(dir, null), java.util.Set.of());
+        TitleDocument imported = TitleArchive.read(archive, new TitleMedia(dir.resolve("clean"), null));
+        assertTrue(doc.project.sameAs(imported.project));
+        assertEquals(0xabcdef, imported.project.styles.get(0).layers.get(0).clips.get(1).animation.value(ink, 0));
     }
 }

@@ -49,6 +49,9 @@ final class TitleInput {
     private void set(String value) {
         text = value;
         try {
+            // 可拖动数值只支持普通小数，避免极端指数输入在微调时展开为超长字符串。
+            if (step != null && !value.equals(original) && !value.matches("[+-]?(?:[0-9]+[.]?[0-9]*|[.][0-9]+)"))
+                throw new IllegalArgumentException();
             update.accept(value);
             invalid = false;
         } catch (IllegalArgumentException incomplete) {

@@ -854,6 +854,8 @@
   "areahint.title_editor.display": "Nom affiché",
   "areahint.title_editor.scale": "Échelle",
   "areahint.title_editor.color": "Couleur",
+  "areahint.title_editor.help_animated": "Afficher les propriétés animées",
+  "areahint.title_editor.help_ripple_delete": "Supprimer le clip et raccorder",
   "areahint.title_editor.shortcuts": "Souris et raccourcis clavier",
   "areahint.title_editor.help_wheel": "Molette",
   "areahint.title_editor.help_middle": "Glisser avec le bouton central",

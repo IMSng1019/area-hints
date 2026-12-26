@@ -93,6 +93,14 @@ final class TitleAudioPanel {
         current = null;
     }
 
+    void rippleDelete() {
+        if (clip() == null || track().locked) return;
+        TitleTimeline.Clip time = current.time;
+        long end = time.end(style()), length = time.length(style());
+        delete();
+        TitleTimeline.ripple(style(), time, end, -length);
+    }
+
     void shortcut(int key) {
         if (key == 86) {
             if (clipboard == null) return;

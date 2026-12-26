@@ -65,6 +65,20 @@ class TitleColorPickerTest extends TitleControls {
     private TitleProject.Layer first() { return panel.draft().style().layers.get(0); }
     private void type(String text) { text.codePoints().forEach(cp -> assertTrue(panel.type(cp))); }
 
+    @Test void largeColorPreviewReturnsToCurrentSwatchBeforeClosing() {
+        click("tab_layers", "swatch_color");
+        enter("picker_hex", "4080C0");
+        click("picker_preview");
+        point("picker_restore");
+        assertTrue(previewRight > width * .9f);
+        panel.key(256, ++now);
+        point("picker_ok");
+        assertEquals("#4080C0", first().color);
+        panel.key(256, ++now);
+        assertNull(first().color);
+        assertFalse(panel.canUndo());
+    }
+
     @Test void hueSurvivesWhiteAndBlackAndConfirmationIsOneUndoStep() {
         click("tab_layers", "swatch_color");
         enter("picker_h", "240");

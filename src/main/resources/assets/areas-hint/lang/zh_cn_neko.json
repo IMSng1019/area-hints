@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "显示名",
   "areahint.title_editor.scale": "倍率",
   "areahint.title_editor.color": "颜色",
+  "areahint.title_editor.help_animated": "只看有关键帧的属性喵",
+  "areahint.title_editor.help_ripple_delete": "波纹删除片段喵",
   "areahint.title_editor.shortcuts": "鼠标和快捷键喵",
   "areahint.title_editor.help_wheel": "滚轮",
   "areahint.title_editor.help_middle": "中键拖动",

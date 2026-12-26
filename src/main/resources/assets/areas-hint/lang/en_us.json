@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "Display name",
   "areahint.title_editor.scale": "Scale",
   "areahint.title_editor.color": "Color",
+  "areahint.title_editor.help_animated": "Show animated properties only",
+  "areahint.title_editor.help_ripple_delete": "Ripple delete clip",
   "areahint.title_editor.shortcuts": "Mouse and keyboard shortcuts",
   "areahint.title_editor.help_wheel": "Wheel",
   "areahint.title_editor.help_middle": "Middle drag",

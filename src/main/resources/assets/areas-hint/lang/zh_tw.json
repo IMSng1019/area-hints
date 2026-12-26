@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "顯示名稱",
   "areahint.title_editor.scale": "倍率",
   "areahint.title_editor.color": "顏色",
+  "areahint.title_editor.help_animated": "只顯示有關鍵影格的屬性",
+  "areahint.title_editor.help_ripple_delete": "漣漪刪除片段",
   "areahint.title_editor.shortcuts": "滑鼠與快速鍵",
   "areahint.title_editor.help_wheel": "滾輪",
   "areahint.title_editor.help_middle": "中鍵拖曳",

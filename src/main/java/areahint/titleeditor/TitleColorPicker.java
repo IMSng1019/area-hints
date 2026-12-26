@@ -18,7 +18,7 @@ final class TitleColorPicker {
     private final TitleEditorPanel panel;
     private final List<Integer> recent = new ArrayList<>(), project = new ArrayList<>();
     private String label;
-    private boolean alpha, changed, sampling;
+    private boolean alpha, changed, sampling, expanded;
     private int original, projectOffset;
     private TitleColor color;
     private TitleInput field;
@@ -39,8 +39,13 @@ final class TitleColorPicker {
 
     void swatch(Canvas c, String id, String title, int x, int y, int w, int h, int value, boolean withAlpha,
                 IntConsumer update, Runnable restore) {
+        swatch(c, id, title, x, y, w, h, value, withAlpha, update, restore, null);
+    }
+
+    void swatch(Canvas c, String id, String title, int x, int y, int w, int h, int value, boolean withAlpha,
+                IntConsumer update, Runnable restore, Runnable confirm) {
         chip(c, x, y, w, h, value, hover(x, y, w, h));
-        panel.region("swatch_" + id, x, y, w, h, () -> open(title, value, withAlpha, update, restore, null));
+        panel.region("swatch_" + id, x, y, w, h, () -> open(title, value, withAlpha, update, restore, confirm));
         if (hover(x, y, w, h)) panel.hint(t("picker") + " · " + title + "  " + hex(value, withAlpha));
     }
 
@@ -72,7 +77,7 @@ final class TitleColorPicker {
         commit = confirm;
         field = null;
         channel = HEX;
-        sampling = changed = false;
+        expanded = sampling = changed = false;
         // 只在打开时收集实际使用的固定色，不逐帧遍历工程，也不解析素材文件。
         project.clear();
         projectOffset = 0;
@@ -171,7 +176,9 @@ final class TitleColorPicker {
     }
 
     boolean key(int key, boolean ctrl, boolean shift) {
-        if (key == 256) {
+        if (expanded) {
+            if (key == 256 || key == 257 || key == 335) expanded = false;
+        } else if (key == 256) {
             if (sampling) sampling = false;
             else close(false);
         } else if (sampling) return true;
@@ -211,7 +218,8 @@ final class TitleColorPicker {
     }
 
     boolean press(String id) {
-        if ("picker_ok".equals(id) && field != null && field.invalid) return false;
+        if (field != null && field.invalid && ("picker_ok".equals(id) || "picker_star".equals(id)
+                || "picker_preview".equals(id))) return false;
         field = null;
         return true;
     }
@@ -364,6 +372,8 @@ final class TitleColorPicker {
         panel.label(c, t("color") + "  " + raw(HEX), x + 1, y + 2, w - 1, ACCENT);
         c.box(x, y + 17, x + w, end - 54, 0xff08111e);
         panel.colorPreview(c, x + 1, y + 18, w - 2, h - 73, screenW, screenH);
+        panel.region("picker_preview", x, y + 17, w, h - 71, () -> expanded = true);
+        if (hover(x, y + 17, w, h - 71)) panel.hint(t("expand"));
         List<Integer> saved = favorites.values();
         boolean marked = saved.contains(color.argb);
         int next = saved.size() > 8 ? 24 : 0;
@@ -400,6 +410,12 @@ final class TitleColorPicker {
 
     void draw(Canvas c, int screenW, int screenH) {
         c.box(0, 0, screenW, screenH, 0xf90b121d);
+        if (expanded) {
+            panel.colorPreview(c, 0, 0, screenW, screenH, screenW, screenH);
+            panel.region("picker_restore", 0, 0, screenW, screenH, () -> expanded = false);
+            panel.label(c, "Esc  ·  " + t("collapse"), 6, screenH - 16, screenW - 12, WHITE);
+            return;
+        }
         if (sampling) {
             panel.colorPreview(c, 5, 24, screenW - 10, screenH - 48, screenW, screenH);
             if (sampler != null) { sample(c, screenW, screenH); return; }

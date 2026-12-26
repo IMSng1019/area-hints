@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "Anzeigename",
   "areahint.title_editor.scale": "Faktor",
   "areahint.title_editor.color": "Farbe",
+  "areahint.title_editor.help_animated": "Nur animierte Eigenschaften",
+  "areahint.title_editor.help_ripple_delete": "Clip löschen und Lücke schließen",
   "areahint.title_editor.shortcuts": "Maus und Tastenkürzel",
   "areahint.title_editor.help_wheel": "Mausrad",
   "areahint.title_editor.help_middle": "Mitteltaste ziehen",

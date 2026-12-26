@@ -40,8 +40,14 @@ final class TitleTracksPanel {
 
     void keys(Property property) {
         page = 1;
-        work.property = property;
-        keys.insert();
+        keys.insert(property);
+    }
+
+    void filterKeys() {
+        page = 1;
+        keys.animated = !keys.animated;
+        work.property = keys.channel(0);
+        scroll = 0;
     }
 
     boolean keyed(Property property) {
@@ -77,7 +83,11 @@ final class TitleTracksPanel {
     }
 
     private long position() { return work.transport.position(); }
-    void seek(long ms) { work.transport.seek(ms, work.style()); }
+    void seek(long ms) {
+        work.transport.seek(ms, work.style());
+        if (span != 0 && !work.dragging() && (position() < start || position() > start + span))
+            start = Math.max(0, position() - span / 2);
+    }
     void freeze(TitleTrackAxis axis) { dragSpan = axis.span; }
 
     void draw(Canvas c, int x, int y, int w, int h) {
@@ -178,7 +188,8 @@ final class TitleTracksPanel {
         boolean audio = work.studio.audio();
         for (int i = 0; i < PAGES.length; i++) {
             final int value = i;
-            work.button(c, "view_" + PAGES[i], work.t(PAGES[i]), x + i * tab, y, tab - 1, 15,
+            String label = !audio && i == 1 && keys.animated ? "◆ " + work.t("help_animated") : work.t(PAGES[i]);
+            work.button(c, "view_" + PAGES[i], label, x + i * tab, y, tab - 1, 15,
                     (audio ? work.audio.page : page) == i, () -> {
                 if (audio) {
                     work.audio.page = value;
@@ -393,13 +404,15 @@ final class TitleTracksPanel {
         work.selectClip(next);
     }
 
-    void deleteClip() {
+    void deleteClip() { deleteClip(tool == 1); }
+
+    void deleteClip(boolean ripple) {
         Layer layer = work.layer();
         Clip clip = work.clip();
         if (layer == null || layer.locked || clip == null) return;
         int index = layer.clips.indexOf(clip);
         layer.clips.remove(clip);
-        if (tool == 1) TitleTimeline.ripple(work.style(), clip, clip.end(work.style()), -clip.length(work.style()));
+        if (ripple) TitleTimeline.ripple(work.style(), clip, clip.end(work.style()), -clip.length(work.style()));
         if (!layer.clips.isEmpty()) work.selectClip(layer.clips.get(Math.max(0, index - 1)));
     }
 

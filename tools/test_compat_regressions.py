@@ -364,7 +364,7 @@ class CompatRegressions(unittest.TestCase):
                               common / "TitleTiming.java", common / "PreviewTransport.java"]
                 java_files.extend(common / f"{name}.java" for name in (
                     "TitleProject", "TitleContext", "TitleSequence", "TitleTimeline", "TitleAnimation", "TitleFollow", "TitleBackdrop",
-                    "TitleUnits", "TitleFormat", "TitleTypeset", "TitleLayout", "TitleAudio", "TitleSlices"))
+                    "TitleUnits", "TitleFormat", "TitleColor", "TitleTypeset", "TitleLayout", "TitleAudio", "TitleSlices"))
                 java_files.extend(common.parent / "font" / f"{name}.java" for name in (
                     "TitleFont", "TitleSprites", "TitleGlyphMasks"))
                 java_files.extend(client / f"render/{name}.java" for name in (

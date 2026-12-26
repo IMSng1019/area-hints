@@ -33,8 +33,8 @@ final class TitleShortcuts {
     private boolean audio() { return work.studio.audio(); }
     private boolean keys() { return audio() ? work.audio.page != 0 : focus == Focus.KEYS && work.keysVisible(); }
 
-    private long next(long best, long candidate, int direction) {
-        if (candidate < 0 || candidate > work.style().totalMs()) return best;
+    private long next(long best, long candidate, int direction, long limit) {
+        if (candidate < 0 || candidate > limit) return best;
         long now = work.transport.position();
         if (direction > 0 ? candidate <= now : candidate >= now) return best;
         if (best < 0 || (direction > 0 ? candidate < best : candidate > best)) return candidate;
@@ -43,19 +43,19 @@ final class TitleShortcuts {
 
     private void jump(int direction, boolean markers) {
         Style style = work.style();
-        long target = -1;
+        long target = -1, limit = style.totalMs();
         if (markers) {
-            for (long point : style.markers) target = next(target, point, direction);
+            for (long point : style.markers) target = next(target, point, direction, limit);
         } else if (audio()) {
             TitleAudio.Track track = work.audio.track();
             if (track != null) for (TitleAudio.Clip item : track.clips) {
-                target = next(target, item.time.start(style), direction);
-                target = next(target, item.time.end(style), direction);
+                target = next(target, item.time.start(style), direction, limit);
+                target = next(target, item.time.end(style), direction, limit);
             }
         } else {
             for (Layer layer : work.selected) for (Clip item : layer.clips) {
-                target = next(target, item.start(style), direction);
-                target = next(target, item.end(style), direction);
+                target = next(target, item.start(style), direction, limit);
+                target = next(target, item.end(style), direction, limit);
             }
         }
         if (target >= 0) work.tracks.seek(target);
@@ -66,7 +66,10 @@ final class TitleShortcuts {
         if (ctrl && (key == 263 || key == 262)) {
             jump(key == 263 ? -1 : 1, true);
         } else if (ctrl) return false;
-        else if (key == 74 || key == 75) {
+        else if (key == 85 && !audio() && !work.studio.legacy()) {
+            work.filterKeys();
+            focus = Focus.KEYS;
+        } else if (key == 74 || key == 75) {
             (audio() ? work.audio.keys : work.tracks.keys).jump(key == 74 ? -1 : 1);
             if (!audio() && work.keysVisible()) focus = Focus.KEYS;
         } else if ((key == 264 || key == 265) && (audio() || focus != Focus.CANVAS)) {
@@ -86,6 +89,11 @@ final class TitleShortcuts {
     Runnable edit(int key, boolean ctrl, boolean shift) {
         if (work.studio.legacy() && !audio()) return null;
         if (!ctrl && key == 77) return work.tracks::marker;
+        if (!ctrl && key == 298 && keys()) return () -> (audio() ? work.audio.keys : work.tracks.keys).ease();
+        if (key == 261 && shift) return () -> {
+            if (audio() && work.audio.page == 0) work.audio.rippleDelete();
+            else if (!audio() && focus == Focus.CLIP) work.tracks.deleteClip(true);
+        };
         if (ctrl && key == 75) return () -> {
             if (shift) splitAll();
             else if (audio()) work.audio.split();

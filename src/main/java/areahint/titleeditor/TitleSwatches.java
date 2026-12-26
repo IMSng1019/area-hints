@@ -3,6 +3,7 @@ package areahint.titleeditor;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,7 +27,7 @@ final class TitleSwatches {
         try {
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 8192) throw new IOException();
             JsonObject data = TitleArchive.parse(Files.readAllBytes(file));
-            if (TitleProjectCodec.integer(data, "version", 1, 1) != 1) throw new IOException();
+            TitleProjectCodec.integer(data, "version", 1, 1);
             for (JsonElement item : data.getAsJsonArray("colors")) {
                 if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString() || values.size() == LIMIT)
                     throw new IOException();
@@ -53,7 +54,8 @@ final class TitleSwatches {
             JsonObject doc = new JsonObject();
             doc.addProperty("version", 1);
             JsonArray entries = new JsonArray();
-            for (int value : next) entries.add(TitleColor.hex(value, true));
+            // 经典 Forge 的 Gson 只接收 JsonElement，统一显式包装色号。
+            for (int value : next) entries.add(new JsonPrimitive(TitleColor.hex(value, true)));
             doc.add("colors", entries);
             Files.createDirectories(file.getParent());
             Path temp = Files.createTempFile(file.getParent(), "swatches-", ".tmp");

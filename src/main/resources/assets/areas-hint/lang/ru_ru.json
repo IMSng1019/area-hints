@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "Видимое имя",
   "areahint.title_editor.scale": "Масштаб",
   "areahint.title_editor.color": "Цвет",
+  "areahint.title_editor.help_animated": "Только свойства с ключевыми кадрами",
+  "areahint.title_editor.help_ripple_delete": "Удалить клип со сдвигом",
   "areahint.title_editor.shortcuts": "Мышь и сочетания клавиш",
   "areahint.title_editor.help_wheel": "Колесо",
   "areahint.title_editor.help_middle": "Перетягивание средней кнопкой",

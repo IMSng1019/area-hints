@@ -34,6 +34,90 @@ class TitleNavigationTest extends TitleControls {
         assertFalse(panel.canUndo());
     }
 
+    @Test void filterAnimatedChannelsEaseTheChosenSegmentAndRevealKeysBeyondTheZoomedView() {
+        width = 720;
+        height = 450;
+        click("tab_create", "key_x");
+        enter("key_value", "0");
+        enter("seek", "70");
+        click("key_add");
+        enter("key_value", "100");
+        click("key_y", "view_tracks");
+        key(85);
+        point("key_lane_X");
+        point("key_lane_Y");
+        assertEquals(2, panel.workspace.tracks.keys.count());
+        click("channel_X");
+        key(74);
+        key(298);
+        var motion = panel.workspace.clip().animation;
+        assertEquals(TitleAnimation.Curve.EASE, motion.keys(TitleAnimation.Property.X).get(0).curve);
+        assertEquals(TitleAnimation.Curve.LINEAR, motion.keys(TitleAnimation.Property.Y).get(0).curve);
+        click("zoom_in", "zoom_in");
+        key(75);
+        point("ruler");
+        assertEquals(3500, at());
+        assertTrue(((TitleTrackAxis)get(panel.workspace.tracks, "viewport")).visible(at()));
+        click("key_scale");
+        assertEquals(1, motion.keys(TitleAnimation.Property.SCALE).size());
+        key(85);
+        assertEquals(TitleAnimation.Property.values().length, panel.workspace.tracks.keys.count());
+    }
+
+    @Test void rippleDeleteClosesOneGapForPictureAndAudioAndRestoresTheOrdinaryTrimTool() {
+        click("tab_create");
+        var style = panel.draft().style();
+        var audio = new TitleAudio.Track();
+        var bell = new TitleAudio.Clip("test:note", 500);
+        bell.time.move(style, 2000);
+        audio.clips.add(bell);
+        style.audio.add(audio);
+        enter("seek", "20");
+        ctrl(75);
+        click("view_tracks");
+        int[] lane = point("lane_0");
+        panel.press(lane[0] - 82, lane[1], 0, ++now);
+        panel.release();
+        assertEquals(0, panel.workspace.clip().start(style));
+        panel.key(261, ++now, false, true);
+        assertEquals(1, panel.workspace.layer().clips.size());
+        assertEquals(0, panel.workspace.clip().start(style));
+        assertEquals(1000, bell.time.start(style));
+        assertEquals(0, get(panel.workspace.tracks,"tool"));
+        ctrl(90);
+        assertEquals(2, panel.workspace.layer().clips.size());
+    }
+
+    @Test void manualWheelAndKeyboardNavigationPreserveUnfinishedNumbers() {
+        click("tab_create", "prop_scale");
+        "1.34".codePoints().forEach(panel::type);
+        int[] where = point("canvas");
+        panel.scroll(where[0], where[1], 1, false, false);
+        assertEquals(1, panel.zoom());
+        panel.key(256, ++now);
+        click("prop_opacity");
+        "4e-700000".codePoints().forEach(panel::type);
+        assertTrue(panel.workspace.studio.invalid());
+        panel.key(256, ++now);
+        assertEquals(1, panel.workspace.layer().scale);
+        assertFalse(panel.canUndo());
+    }
+
+    @Test void audioRippleDeleteMovesLaterUnlockedVisualClipExactlyOnce() {
+        var style = panel.draft().style();
+        var clip = style.layers.get(0).clips.get(0);
+        clip.move(style, 2000);
+        var track = new TitleAudio.Track();
+        track.clips.add(new TitleAudio.Clip("test:chime", 500));
+        style.audio.add(track);
+        click("tab_audio");
+        panel.key(261, ++now, false, true);
+        assertEquals(0, track.clips.size());
+        assertEquals(1500, clip.start(style));
+        ctrl(90);
+        assertEquals(2000, panel.draft().style().layers.get(0).clips.get(0).start(panel.draft().style()));
+    }
+
     @Test void markersSnapAndLocateWithoutDuplicatingOrDiscardingAClip() {
         click("tab_create");
         enter("seek", "14");

@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "SHOWN NAEM",
   "areahint.title_editor.scale": "SCALE",
   "areahint.title_editor.color": "COLUR",
+  "areahint.title_editor.help_animated": "SHOW ANIMATED BITS ONLY",
+  "areahint.title_editor.help_ripple_delete": "RIPPLE DELETE CLIP",
   "areahint.title_editor.shortcuts": "MOUSE N KEY TRICKS",
   "areahint.title_editor.help_wheel": "WHEEL",
   "areahint.title_editor.help_middle": "MIDDLE DRAG",

@@ -37,10 +37,21 @@ final class TitleKeyPanel {
 
     // 音量包络只占一个 0–1 通道，源时间映射、插值和控制柄与视觉关键帧共用。
     private Clip clip() { return audio == null ? work.clip() : audio.clip() == null ? null : audio.clip().time; }
+    private static final Property[] ALL = Property.values();
+    boolean animated;
     private static final Property[] IMAGE = {Property.X, Property.Y, Property.SCALE, Property.ROTATION,
             Property.OPACITY, Property.REVEAL, Property.APERTURE};
     private Property[] channels() {
-        return work.layer() != null && work.layer().source == TitleProject.Source.IMAGE ? IMAGE : Property.values();
+        Property[] base = work.layer() != null && work.layer().source == TitleProject.Source.IMAGE ? IMAGE : ALL;
+        Clip clip = clip();
+        if (!animated || clip == null) return base;
+        int count = 0;
+        for (Property property : base) if (!clip.animation.channel(property).isEmpty()) count++;
+        if (count == 0 || count == base.length) return base;
+        Property[] filtered = new Property[count];
+        int at = 0;
+        for (Property property : base) if (!clip.animation.channel(property).isEmpty()) filtered[at++] = property;
+        return filtered;
     }
     int count() { return channels().length; }
     Property channel(int row) {
@@ -124,6 +135,11 @@ final class TitleKeyPanel {
         }, () -> {
             if (adding) channel.remove(point);
             else point.value = rgb;
+        }, () -> {
+            if (channel.contains(point)) {
+                work.property = property;
+                select(point);
+            }
         });
         return true;
     }
@@ -138,6 +154,21 @@ final class TitleKeyPanel {
         if (!available(key)) return;
         selected = key;
         tracks.seek(time(key));
+    }
+
+    // 从属性栏打点允许加入此前没有关键帧的通道，不能让筛选把第一次打点写进其他属性。
+    void insert(Property property) {
+        work.property = property;
+        boolean previous = animated;
+        animated = false;
+        insert();
+        animated = previous;
+    }
+
+    void ease() {
+        if (!editable()) return;
+        Key key = current();
+        if (key != null) key.curve = Curve.EASE;
     }
 
     // “+” 取当前插值建立控制点；重复点击已存在的点只进行选择。

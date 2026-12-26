@@ -207,6 +207,11 @@ final class TitleWorkspace {
         showLibrary();
     }
 
+    void filterKeys() {
+        hideTracks = false;
+        tracks.filterKeys();
+    }
+
     void keyframe(Property channel) {
         hideTracks = false;
         tracks.keys(channel);

@@ -855,6 +855,8 @@
   "areahint.title_editor.display": "표시 이름",
   "areahint.title_editor.scale": "배율",
   "areahint.title_editor.color": "색상",
+  "areahint.title_editor.help_animated": "애니메이션 속성만 표시",
+  "areahint.title_editor.help_ripple_delete": "클립 잔물결 삭제",
   "areahint.title_editor.shortcuts": "마우스 및 단축키",
   "areahint.title_editor.help_wheel": "휠",
   "areahint.title_editor.help_middle": "가운데 버튼 드래그",

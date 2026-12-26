@@ -24,6 +24,15 @@ final class TitlePathEditor {
         return path.nodes.get(index);
     }
 
+    void nudge(int dx, int dy) {
+        Node n = node();
+        if (n == null) return;
+        p.change(() -> {
+            n.x = Math.max(0, Math.min(p.art.width - 1, n.x + dx));
+            n.y = Math.max(0, Math.min(p.art.height - 1, n.y + dy));
+        });
+    }
+
     void remove() {
         TitlePath path = p.plane().path;
         if (path == null) return;

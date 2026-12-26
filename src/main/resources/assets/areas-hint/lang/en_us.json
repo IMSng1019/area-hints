@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "Display name",
   "areahint.title_editor.scale": "Scale",
   "areahint.title_editor.color": "Color",
+  "areahint.title_editor.paint_move": "Move layer",
   "areahint.title_editor.picker": "Color picker",
   "areahint.title_editor.picker_old": "Restore old",
   "areahint.title_editor.picker_new": "New color",

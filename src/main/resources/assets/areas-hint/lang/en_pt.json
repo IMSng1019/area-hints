@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "SHOWN NAEM",
   "areahint.title_editor.scale": "SCALE",
   "areahint.title_editor.color": "COLUR",
+  "areahint.title_editor.paint_move": "MOOV LAYR",
   "areahint.title_editor.picker": "COLUR PICKER",
   "areahint.title_editor.picker_old": "GET OLD BAK",
   "areahint.title_editor.picker_new": "NEW COLUR",

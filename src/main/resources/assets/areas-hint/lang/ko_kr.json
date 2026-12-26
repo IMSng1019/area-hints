@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "표시 이름",
   "areahint.title_editor.scale": "배율",
   "areahint.title_editor.color": "색상",
+  "areahint.title_editor.paint_move": "레이어 이동",
   "areahint.title_editor.picker": "색상 선택기",
   "areahint.title_editor.picker_old": "원래 색 복원",
   "areahint.title_editor.picker_new": "새 색상",

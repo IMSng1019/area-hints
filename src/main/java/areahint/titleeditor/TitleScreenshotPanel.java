@@ -127,6 +127,8 @@ final class TitleScreenshotPanel {
     private int u(int x) { return Math.max(0, Math.min(shot.width - 1, (x - left) * shot.width / w)); }
     private int v(int y) { return Math.max(0, Math.min(shot.height - 1, (y - top) * shot.height / h)); }
 
+    void abort() { drag = null; }
+
     void release() {
         if (drag == null) return;
         if (drag.width > 1 && drag.height > 1) {

@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "表示名",
   "areahint.title_editor.scale": "倍率",
   "areahint.title_editor.color": "色",
+  "areahint.title_editor.paint_move": "レイヤーを移動",
   "areahint.title_editor.picker": "カラーピッカー",
   "areahint.title_editor.picker_old": "元の色に戻す",
   "areahint.title_editor.picker_new": "新しい色",

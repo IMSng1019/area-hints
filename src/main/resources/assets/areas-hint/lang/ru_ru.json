@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "Видимое имя",
   "areahint.title_editor.scale": "Масштаб",
   "areahint.title_editor.color": "Цвет",
+  "areahint.title_editor.paint_move": "Сдвиг слоя",
   "areahint.title_editor.picker": "Палитра цветов",
   "areahint.title_editor.picker_old": "Вернуть цвет",
   "areahint.title_editor.picker_new": "Новый цвет",

@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "顯示名稱",
   "areahint.title_editor.scale": "倍率",
   "areahint.title_editor.color": "顏色",
+  "areahint.title_editor.paint_move": "移動圖層",
   "areahint.title_editor.picker": "選色器",
   "areahint.title_editor.picker_old": "原色 · 還原",
   "areahint.title_editor.picker_new": "新色彩",

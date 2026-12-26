@@ -22,6 +22,8 @@ import static areahint.titleeditor.TitlePaint.Tool.*;
 final class TitlePaint {
     enum Tool { PENCIL, BRUSH, ERASE, PICK, FILL, GRADIENT, RECT, ELLIPSE, PEN, SELECT, WAND, LASSO, REPLACE, HEAL, CUTOUT, CLEAR }
     private final TitleMedia media;
+    private final TitleArtwork initial;
+    private Plane clipboard;
     private final Map<String, BufferedImage> edits = new HashMap<>();
     private final List<State> undo = new ArrayList<>(), redo = new ArrayList<>();
     private int serial;
@@ -54,9 +56,12 @@ final class TitlePaint {
             undo.add(new State(old, index, Math.max(0, old.layers.get(index).frame)));
         }
         art.history.clear();
+        initial = art.copy();
         raster = new TitlePaintComposite(art, this::lookup);
         select(art.layers.size() - 1);
     }
+
+    boolean dirty() { return !TitleArtwork.same(initial, art); }
 
     Plane plane() { return art.layers.get(selected); }
     BufferedImage preview(int frame) { return raster.image(raster.composite(art, frame)); }
@@ -111,6 +116,11 @@ final class TitlePaint {
         collect(live, art);
         for (State item : undo) collect(live, item.art);
         for (State item : redo) collect(live, item.art);
+        if (clipboard != null) {
+            live.add(clipboard.source);
+            live.add(clipboard.ink);
+            live.add(clipboard.mask);
+        }
         edits.keySet().retainAll(live);
     }
 
@@ -155,6 +165,65 @@ final class TitlePaint {
     void clearSelection() {
         selection = null;
         anchor = -1;
+    }
+
+    void selectAll(boolean inverse) {
+        anchor = -1;
+        if (selection == null || !inverse) selection = new BitSet();
+        selection.flip(0, art.width * art.height);
+    }
+
+    // 清除选区只修改本层蒙版，保留可替换原图、笔迹及路径，撤销时一次还原。
+    void eraseSelection() {
+        if (selection == null || selection.isEmpty()) return;
+        change(() -> {
+            int[] values = raster.read(plane().mask, -1);
+            boolean changed = false;
+            for (int i = selection.nextSetBit(0); i >= 0; i = selection.nextSetBit(i + 1)) {
+                if (coverage(values[i]) != 0) changed = true;
+                values[i] = 0xff000000;
+            }
+            if (changed) plane().mask = edit(values);
+        });
+    }
+
+    // 剪贴板保存在本次绘画窗口内。选区采用本层局部坐标，透视和镜像后的副本仍在原来的位置。
+    void copySelection(boolean cut) {
+        if (selection != null && selection.isEmpty() || cut && selection == null) return;
+        clipboard = plane().copy();
+        if (selection != null) {
+            int[] values = raster.read(clipboard.mask, -1);
+            for (int i = 0; i < values.length; i++) if (!selection.get(i)) values[i] = 0xff000000;
+            clipboard.mask = edit(values);
+        }
+        trim();
+        if (cut) eraseSelection();
+    }
+
+    void paste() {
+        if (clipboard == null || art.layers.size() >= TitleArtwork.MAX_LAYERS) return;
+        change(() -> {
+            Plane copy = clipboard.copy();
+            copy.group = 0;
+            if (copy.frame >= 0) copy.frame = frame;
+            art.layers.add(selected + 1, copy);
+            select(selected + 1);
+        });
+    }
+
+    // 拖动图层时按初始坐标计算，不累加视口取整误差，也不改变其他帧独立层的位置。
+    void translate(int dx, int dy, boolean dragging) {
+        if (dx == 0 && dy == 0 && beforeInput == null) return;
+        editValue(() -> {
+            int group = plane().group;
+            for (int i = 0; i < art.layers.size(); i++) {
+                Plane item = art.layers.get(i), old = beforeInput.art.layers.get(i);
+                if (i != selected && (group == 0 || item.group != group)) continue;
+                item.x = TitleCanvas.limit(old.x + dx);
+                item.y = TitleCanvas.limit(old.y + dy);
+            }
+        });
+        if (!dragging) release();
     }
 
     void select(int index) {
@@ -271,19 +340,23 @@ final class TitlePaint {
         });
     }
 
-    void begin(int x, int y) {
+    void begin(int x, int y) { begin(x, y, false, false); }
+
+    void begin(int x, int y, boolean add, boolean subtract) {
         release();
+        if (tool == PICK) {
+            // 合成取色按画布坐标，与当前图层的位移、缩放、选区完全无关。
+            if (x >= 0 && x < art.width && y >= 0 && y < art.height)
+                color = raster.composite(art, frame)[y * art.width + x];
+            return;
+        }
         Plane p = plane();
         int at = raster.new Mapping(p).source(x, y);
         if (at < 0) return;
         if (tool != PEN) anchor = -1;
-        if (tool == PICK) {
-            color = raster.composite(art, frame)[y * art.width + x];
-            return;
-        }
         if (tool == CLEAR) { clearSelection(); return; }
         if (p.frame >= 0 && p.frame != frame) return;
-        stroke = new Stroke(at);
+        stroke = new Stroke(at, add, subtract);
         stroke.paint(at);
     }
 
@@ -291,6 +364,20 @@ final class TitlePaint {
         if (stroke == null) return;
         int at = stroke.mapping.source(x, y);
         if (at >= 0 && at != stroke.last) stroke.paint(at);
+    }
+
+    void cancelGesture() {
+        State previous = stroke == null ? beforeInput : stroke.before;
+        if (previous == null) return;
+        if (stroke != null) selection = stroke.previousSelection;
+        art = previous.art;
+        selected = previous.selected;
+        frame = previous.frame;
+        raster = new TitlePaintComposite(art, this::lookup);
+        stroke = null;
+        beforeInput = null;
+        revision++;
+        trim();
     }
 
     void release() {
@@ -350,8 +437,12 @@ final class TitlePaint {
         final BitSet erased = new BitSet();
         final String id;
         final Polygon lasso = new Polygon();
+        final BitSet previousSelection = selection;
+        final boolean add, subtract;
         int last;
-        Stroke(int first) {
+        Stroke(int first, boolean add, boolean subtract) {
+            this.add = add;
+            this.subtract = subtract;
             last = start = first;
             old = raster.read(masking ? layer.mask : layer.ink, masking ? -1 : 0);
             pixels = old.clone();
@@ -512,7 +603,19 @@ final class TitlePaint {
                 default: segment(last % w, last / w, x, y);
             }
             last = at;
-            if (tool == SELECT || tool == LASSO || tool == WAND) return;
+            if (tool == SELECT || tool == LASSO || tool == WAND) {
+                // 每帧只与按下前的选区合并，拖回去时不会遗留途中扫过的矩形。
+                if (previousSelection != null) {
+                    if (add && subtract) selection.and(previousSelection);
+                    else if (add) selection.or(previousSelection);
+                    else if (subtract) {
+                        BitSet remaining = (BitSet) previousSelection.clone();
+                        remaining.andNot(selection);
+                        selection = remaining;
+                    }
+                }
+                return;
+            }
             if (masking) layer.mask = id;
             else layer.ink = id;
             edits.put(id, raster.image(pixels));

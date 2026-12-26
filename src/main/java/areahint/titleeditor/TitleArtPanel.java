@@ -125,6 +125,15 @@ final class TitleArtPanel {
         if (screenshot != null) screenshot.release();
     }
 
+    void alternate(String id, int button) {
+        if (!confirm && paint != null) paint.alternate(id, button);
+    }
+
+    void abort() {
+        if (paint != null) paint.abort();
+        if (screenshot != null) screenshot.abort();
+    }
+
     boolean key(int key, boolean ctrl, boolean shift) {
         if (key == 256) {
             if (paint == null && screenshot == null) work.panel.leavePaint(false);
@@ -213,7 +222,10 @@ final class TitleArtPanel {
         else {
             paint.draw(c, w, h, work.mouseX, work.mouseY, work.now);
             int part = (w - 6) / 4;
-            work.button(c, "art_cancel", t("cancel"), 3, 2, part - 1, 16, false, () -> work.panel.leavePaint(false));
+            work.button(c, "art_cancel", t("cancel"), 3, 2, part - 1, 16, false, () -> {
+                if (paint.dirty()) confirm = true;
+                else work.panel.leavePaint(false);
+            });
             if (editing) {
                 work.button(c, "art_save", t("art_shared"), 3 + part, 2, part - 1, 16, true, () -> commit(Action.SAVE));
                 work.button(c, "art_copy", t("art_copy"), 3 + 2 * part, 2, part - 1, 16, false, () -> commit(Action.COPY));

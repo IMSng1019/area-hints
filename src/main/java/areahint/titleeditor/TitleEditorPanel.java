@@ -667,7 +667,13 @@ public final class TitleEditorPanel {
         workspace.pointer(x, y, ctrl || shift, nowMs);
         if (button != 0) {
             if (colors.active() || hasProjects() && projects.visible() || scene.visible || expanded) return Action.NONE;
-            if (art == null && studio.creating() && !studio.legacy()) {
+            if (art != null) {
+                for (Hit hit : hits) if (hit.contains(x, y)) {
+                    endEdit();
+                    art.alternate(hit.id, button);
+                    break;
+                }
+            } else if (studio.creating() && (!studio.legacy() || studio.audio())) {
                 for (Hit hit : hits) {
                     if (!hit.contains(x, y)) continue;
                     if ("canvas".equals(hit.id)) {
@@ -826,6 +832,14 @@ public final class TitleEditorPanel {
                 boolean handled = studio.key(key, ctrl, shift);
                 if (!studio.editing()) release();
                 return handled;
+            }
+            if (workspace.dragging()) {
+                if (key == 256) {
+                    art.abort();
+                    workspace.abort();
+                    hits.clear();
+                }
+                return true;
             }
             release();
             return art.key(key, ctrl, shift);

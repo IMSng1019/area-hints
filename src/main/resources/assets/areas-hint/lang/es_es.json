@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "Nombre visible",
   "areahint.title_editor.scale": "Escala",
   "areahint.title_editor.color": "Color",
+  "areahint.title_editor.paint_move": "Mover capa",
   "areahint.title_editor.picker": "Selector de color",
   "areahint.title_editor.picker_old": "Restaurar",
   "areahint.title_editor.picker_new": "Color nuevo",

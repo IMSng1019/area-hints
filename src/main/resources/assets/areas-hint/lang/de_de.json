@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "Anzeigename",
   "areahint.title_editor.scale": "Faktor",
   "areahint.title_editor.color": "Farbe",
+  "areahint.title_editor.paint_move": "Ebene verschieben",
   "areahint.title_editor.picker": "Farbwähler",
   "areahint.title_editor.picker_old": "Zurücksetzen",
   "areahint.title_editor.picker_new": "Neue Farbe",

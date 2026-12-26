@@ -27,7 +27,9 @@ final class TitlePaintPanel {
     private final TitlePathEditor pathEditor;
     private final List<String> png = new ArrayList<>();
     private int page, zoom = 1, panX, panY;
-    private boolean grid = true, pan, onion, original, playing;
+    private boolean grid = true, pan, onion, original, playing, moving;
+    private int viewportX, viewportY, viewportW, viewportH;
+    private double baseScale;
     private int revision = -1, cachedFrame;
     private int[] pixels, samplePixels;
     private long started;
@@ -56,24 +58,99 @@ final class TitlePaintPanel {
         else if ("vector".equals(name)) page = VECTOR;
     }
     void release() { p.release(); }
+    boolean dirty() { return p.dirty(); }
+    void abort() { p.cancelGesture(); }
     void add(String id) {
         if (!png.contains(id)) png.add(id);
         p.add(id);
         original = playing = false;
     }
 
-    boolean key(int key, boolean ctrl, boolean shift) {
-        if (ctrl && (key == 90 || key == 89)) p.restore(key == 89 || shift);
-        else if (ctrl && key == 68) duplicate();
-        else if (key == 261 && page == VECTOR) pathEditor.remove();
-        else if (key == 261) remove();
-        else if (key == 32) play(work.now);
-        else if (key == 262 || key == 263) step(key == 262 ? 1 : -1);
-        else if (key == 257 || key == 335) {
-            p.clearSelection();
-            if (page == VECTOR) pathEditor.tool = TitlePathEditor.Tool.NODE;
+    private void swap() {
+        int old = p.secondary;
+        p.secondary = p.color;
+        p.color = old;
+    }
+
+    private void choose(Tool tool) {
+        pan = moving = original = playing = false;
+        revision = -1;
+        if (page == VECTOR) page = 0;
+        if (tool == Tool.CLEAR) p.clearSelection();
+        else p.tool = tool;
+    }
+
+    private void moveTool() {
+        moving = !moving;
+        if (moving) {
+            if (page == VECTOR) page = 0;
+            original = playing = pan = false;
+            revision = -1;
         }
-        else return false;
+    }
+
+    boolean key(int key, boolean ctrl, boolean shift) {
+        if (ctrl) {
+            switch (key) {
+                case 90: case 89: p.restore(key == 89 || shift); break;
+                case 65: p.selectAll(false); break;
+                case 73: if (shift) p.selectAll(true); break;
+                case 67: case 88: p.copySelection(key == 88); break;
+                case 86: p.paste(); break;
+                case 74:
+                    if (p.selection == null) duplicate();
+                    else if (!p.selection.isEmpty()) { p.copySelection(false); p.paste(); }
+                    break;
+                case 68:
+                    if (p.selection == null) duplicate();
+                    else p.clearSelection();
+                    break;
+                case 48: resetZoom(); break;
+                case 61: case 334: zoomAt(1, viewportX + viewportW / 2, viewportY + viewportH / 2); break;
+                case 45: case 333: zoomAt(-1, viewportX + viewportW / 2, viewportY + viewportH / 2); break;
+                default: return false;
+            }
+            return true;
+        }
+        if (key >= 262 && key <= 265 && (page == VECTOR || moving)) {
+            int n = shift ? 10 : 1;
+            int dx = key == 262 ? n : key == 263 ? -n : 0, dy = key == 264 ? n : key == 265 ? -n : 0;
+            if (page == VECTOR) pathEditor.nudge(dx, dy);
+            else p.translate(dx, dy, false);
+            return true;
+        }
+        switch (key) {
+            case 261:
+                if (page == VECTOR) pathEditor.remove();
+                else if (p.selection != null) p.eraseSelection();
+                else remove();
+                break;
+            case 32: play(work.now); break;
+            case 262: case 263: case 266: case 267: step(key == 262 || key == 267 ? 1 : -1); break;
+            case 257: case 335:
+                p.clearSelection();
+                if (page == VECTOR) pathEditor.tool = TitlePathEditor.Tool.NODE;
+                break;
+            case 66: choose(shift ? Tool.PENCIL : Tool.BRUSH); break;
+            case 69: choose(Tool.ERASE); break;
+            case 73: choose(Tool.PICK); break;
+            case 71: choose(shift ? Tool.GRADIENT : Tool.FILL); break;
+            case 77: choose(Tool.SELECT); break;
+            case 87: choose(Tool.WAND); break;
+            case 76: choose(Tool.LASSO); break;
+            case 74: choose(Tool.HEAL); break;
+            case 85: choose(shift ? Tool.ELLIPSE : Tool.RECT); break;
+            case 80:
+                if (page == VECTOR) pathEditor.tool = TitlePathEditor.Tool.PEN;
+                else choose(Tool.PEN);
+                break;
+            case 86: moveTool(); break;
+            case 72: pan = !pan; moving = false; break;
+            case 88: swap(); break;
+            case 68: p.color = 0xff000000; p.secondary = 0xffffffff; break;
+            case 91: case 93: p.size = Math.max(1, Math.min(12, p.size + (key == 91 ? -1 : 1))); break;
+            default: return false;
+        }
         return true;
     }
 
@@ -112,12 +189,12 @@ final class TitlePaintPanel {
     }
 
     private void ruler(int width) {
-        String[] ids = { "undo", "redo", "mask", "symmetry_x", "symmetry_y", "grid", "pan", "zoom_less", "zoom_more", "zoom_reset" };
+        String[] ids = { "undo", "redo", "mask", "symmetry_x", "symmetry_y", "grid", "pan", "move", "zoom_less", "zoom_more", "zoom_reset" };
         String[] labels = { t("undo"), t("redo"), name("mask"), name("symmetry") + " X", name("symmetry") + " Y",
-                name("grid"), work.panel.panLabel(), "−", "+", zoom + "×" };
+                name("grid"), work.panel.panLabel(), t("paint_move"), "−", "+", zoom + "×" };
         TitlePath path = page == VECTOR ? p.plane().path : null;
         boolean[] on = { false, false, path == null ? p.mask : path.mode == TitlePath.Mode.MASK,
-                path == null ? p.symmetryX : path.mirrorX, path == null ? p.symmetryY : path.mirrorY, grid, pan, false, false, false };
+                path == null ? p.symmetryX : path.mirrorX, path == null ? p.symmetryY : path.mirrorY, grid, pan, moving, false, false, false };
         Runnable[] actions = { () -> p.restore(false), () -> p.restore(true),
                 () -> {
                     if (path == null) p.mask = !p.mask || p.plane().adjustment;
@@ -129,10 +206,11 @@ final class TitlePaintPanel {
                     if (path == null) p.symmetryY = !p.symmetryY;
                     else p.change(() -> path.mirrorY = !path.mirrorY);
                 }, () -> grid = !grid,
-                () -> pan = !pan, () -> zoom = Math.max(1, zoom / 2), () -> zoom = Math.min(128, zoom * 2),
-                () -> { zoom = 1; pan = false; } };
+                () -> { pan = !pan; moving = false; }, this::moveTool,
+                () -> zoomAt(-1, viewportX + viewportW / 2, viewportY + viewportH / 2),
+                () -> zoomAt(1, viewportX + viewportW / 2, viewportY + viewportH / 2), this::resetZoom };
         for (int i = 0; i < ids.length; i++) {
-            int x = 3 + (width - 6) * i / 10, next = 3 + (width - 6) * (i + 1) / 10;
+            int x = 3 + (width - 6) * i / ids.length, next = 3 + (width - 6) * (i + 1) / ids.length;
             button(ids[i], labels[i], x, 21, next - x - 1, 16, on[i], actions[i]);
         }
     }
@@ -144,7 +222,7 @@ final class TitlePaintPanel {
                     : tool == TitlePathEditor.Tool.OUT ? name("handle") + " 2" : name(id);
             button("path_" + id, label, 3, sy + sh * tool.ordinal() / 8, rail - 1, row - 1,
                     !pan && pathEditor.tool == tool, () -> {
-                        pan = original = playing = false;
+                        pan = moving = original = playing = false;
                         revision = -1;
                         pathEditor.tool = tool;
                     });
@@ -198,12 +276,7 @@ final class TitlePaintPanel {
             String id = tool.name().toLowerCase(Locale.ROOT);
             String label = tool == Tool.SELECT ? t("select") : name(id);
             int x = 3 + (rail * (i % 2)) / 2, y = sy + sh * (i / 2) / 8;
-            button(id, label, x, y, rail / 2 - 1, row - 1, !pan && p.tool == tool, () -> {
-                pan = original = playing = false;
-                revision = -1;
-                if (tool == Tool.CLEAR) p.clearSelection();
-                else p.tool = tool;
-            });
+            button(id, label, x, y, rail / 2 - 1, row - 1, !pan && !moving && p.tool == tool, () -> choose(tool));
         }
     }
 
@@ -222,11 +295,7 @@ final class TitlePaintPanel {
             work.field(c, "paint_color_" + i, text, text, x + chip + 1, first, section - chip - 2, 15,
                     value -> set.accept(TitleColor.parse(value, true)));
         }
-        button("swap", "↔", 3 + section * 2, first, 16, 15, false, () -> {
-            int old = p.secondary;
-            p.secondary = p.color;
-            p.color = old;
-        });
+        button("swap", "↔", 3 + section * 2, first, 16, 15, false, this::swap);
         int x = 21 + section * 2;
         int slot = (width - x - 3) / 2;
         spinner("size", name("size") + " " + p.size, x, first, slot, 15,
@@ -237,8 +306,12 @@ final class TitlePaintPanel {
             int l = 3 + (width - 6) * i / PALETTE.length;
             int r = 3 + (width - 6) * (i + 1) / PALETTE.length - 1;
             int color = PALETTE[i];
-            work.region("paint_palette_" + i, l, first + 17, r - l, 14, () -> p.color = color);
+            work.region("paint_palette_" + i, l, first + 17, r - l, 14, () -> {
+                if (work.shift || work.alt) p.secondary = color;
+                else p.color = color;
+            });
             c.box(l, first + 17, r, first + 30, color);
+            if (p.secondary == color) c.box(l, first + 17, r, first + 18, 0xffffc574);
             if (p.color == color) c.box(l, first + 31, r, first + 32, ACCENT);
         }
     }
@@ -270,7 +343,7 @@ final class TitlePaintPanel {
     }
 
     private void sidebar() {
-        spinner("page", t(PAGES[page]), sx, sy, sw, row - 1, d -> page = Math.floorMod(page + d, PAGES.length));
+        spinner("page", t(PAGES[page]), sx, sy, sw, row - 1, d -> { page = Math.floorMod(page + d, PAGES.length); moving = false; });
         Plane plane = p.plane();
         switch (page) {
             case 0: layers(plane); break;
@@ -416,20 +489,88 @@ final class TitlePaintPanel {
     private int u(int mx) { return Math.max(0, Math.min(p.art.width - 1, (mx - x) * p.art.width / w)); }
     private int v(int my) { return Math.max(0, Math.min(p.art.height - 1, (my - y) * p.art.height / h)); }
 
+    private void resetZoom() {
+        zoom = 1;
+        pan = false;
+        panX = panY = 0;
+    }
+
+    private void zoomAt(int delta, int px, int py) {
+        int next = Math.max(1, Math.min(128, (int) Math.round(zoom * Math.pow(2, delta))));
+        if (next == zoom || w < 1 || h < 1) return;
+        if (next == 1) { resetZoom(); return; }
+        int newW = Math.max(1, (int) Math.round(p.art.width * baseScale * next));
+        int newH = Math.max(1, (int) Math.round(p.art.height * baseScale * next));
+        panX = px - viewportX - (viewportW - newW) / 2 - (int) Math.round((px - x) * (double) newW / w);
+        panY = py - viewportY - (viewportH - newH) / 2 - (int) Math.round((py - y) * (double) newH / h);
+        zoom = next;
+    }
+
+    private void panFrom(int px, int py) {
+        int beforeX = panX, beforeY = panY;
+        work.drag((mx, my) -> { panX = beforeX + mx - px; panY = beforeY + my - py; });
+    }
+
+    private void sample(boolean second) {
+        int value = samplePixels[v(work.mouseY) * p.art.width + u(work.mouseX)];
+        if (second) p.secondary = value;
+        else p.color = value;
+        work.panel.colors.remember(value);
+    }
+
+    void alternate(String id, int button) {
+        if ("paint_canvas".equals(id)) {
+            if (button == 2) panFrom(work.mouseX, work.mouseY);
+            else sample(work.shift);
+        } else if (button == 1 && id.startsWith("paint_palette_"))
+            p.secondary = PALETTE[Integer.parseInt(id.substring("paint_palette_".length()))];
+    }
+
     private void start() {
         int px = work.mouseX, py = work.mouseY;
-        if (pan) {
-            int beforeX = panX, beforeY = panY;
-            work.drag((mx, my) -> { panX = beforeX + mx - px; panY = beforeY + my - py; });
-        } else if (!original) {
-            if (playing) play(work.now);
-            if (page == VECTOR) {
-                if (pathEditor.begin(u(px), v(py))) work.drag((mx, my) -> pathEditor.move(u(mx), v(my)));
-                return;
-            }
-            p.begin(u(px), v(py));
-            work.drag((mx, my) -> p.move(u(mx), v(my)));
+        boolean vector = page == VECTOR;
+        boolean selecting = !vector && (p.tool == Tool.SELECT || p.tool == Tool.WAND || p.tool == Tool.LASSO);
+        if (pan) { panFrom(px, py); return; }
+        if (!moving && (!vector && p.tool == Tool.PICK || work.alt && !selecting)) {
+            sample(work.shift);
+            return;
         }
+        if (original) return;
+        if (playing) play(work.now);
+        if (moving) {
+            work.drag((mx, my) -> {
+                int dx = Math.round((mx - px) * (float) p.art.width / w), dy = Math.round((my - py) * (float) p.art.height / h);
+                if (work.shift) {
+                    if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+                    else dx = 0;
+                }
+                p.translate(dx, dy, true);
+            });
+            return;
+        }
+        int a = u(px), b = v(py);
+        if (vector) {
+            if (!pathEditor.begin(a, b)) return;
+        } else p.begin(a, b, work.shift, work.alt);
+        boolean shape = vector ? pathEditor.tool == TitlePathEditor.Tool.RECT || pathEditor.tool == TitlePathEditor.Tool.ELLIPSE
+                : p.tool == Tool.RECT || p.tool == Tool.ELLIPSE;
+        boolean line = vector ? pathEditor.tool == TitlePathEditor.Tool.LINE : p.tool == Tool.GRADIENT;
+        work.drag((mx, my) -> {
+            int tx = u(mx), ty = v(my);
+            if (work.shift && (shape || line)) {
+                int dx = tx - a, dy = ty - b;
+                if (line && Math.abs(dx) * 2 < Math.abs(dy)) tx = a;
+                else if (line && Math.abs(dy) * 2 < Math.abs(dx)) ty = b;
+                else {
+                    int edge = Math.max(Math.abs(dx), Math.abs(dy));
+                    edge = Math.min(edge, Math.min(dx < 0 ? a : p.art.width - 1 - a, dy < 0 ? b : p.art.height - 1 - b));
+                    tx = a + (dx < 0 ? -edge : edge);
+                    ty = b + (dy < 0 ? -edge : edge);
+                }
+            }
+            if (vector) pathEditor.move(tx, ty);
+            else p.move(tx, ty);
+        });
     }
 
     private void viewport(int l, int t, int r, int b, int mx, int my, long now) {
@@ -437,7 +578,12 @@ final class TitlePaintPanel {
         c.box(l, t, r, b, 0xff101d2b);
         int width = p.art.width, height = p.art.height;
         double fit = Math.min((r - l) / (double) width, (b - t) / (double) height);
-        double scale = (fit < 1 ? fit : Math.floor(fit)) * zoom;
+        baseScale = fit < 1 ? fit : Math.floor(fit);
+        double scale = baseScale * zoom;
+        viewportX = l;
+        viewportY = t;
+        viewportW = r - l;
+        viewportH = b - t;
         w = Math.max(1, (int) Math.round(width * scale));
         h = Math.max(1, (int) Math.round(height * scale));
         int rangeX = Math.max(0, (w - r + l + 1) / 2);
@@ -464,6 +610,8 @@ final class TitlePaintPanel {
             }
         }
         work.region("paint_canvas", left, top, right - left, bottom - top, this::start);
+        work.panel.wheel("paint_canvas", left, top, right - left, bottom - top,
+                delta -> zoomAt(delta, work.mouseX, work.mouseY));
         if (work.panel.colors.active()) {
             // 取样不含棋盘格、笔尖、节点、选区高亮或前一帧的洋葱皮。
             work.panel.colors.source(left, top, right - left, bottom - top,
@@ -477,7 +625,7 @@ final class TitlePaintPanel {
     private void paint(int mx, int my, double scale) {
         int width = p.art.width, height = p.art.height;
         TitlePaintComposite.Mapping map = p.raster.new Mapping(p.plane());
-        boolean hover = !pan && mx >= left && mx < right && my >= top && my < bottom;
+        boolean hover = !pan && !moving && !work.panel.colors.sampling() && mx >= left && mx < right && my >= top && my < bottom;
         int cursor = u(mx), line = v(my);
         int jump = scale >= 1 ? 1 : Math.max(1, (int) Math.ceil(Math.max(right - left, bottom - top) / 220.0));
         for (int py = top; py < bottom;) {

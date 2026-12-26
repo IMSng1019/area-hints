@@ -716,8 +716,19 @@ Hold the action key (**X** by default) and open **Settings → Area Title Editor
 
 - The preview uses the current location's title, colors and subtitle. Areas without a subtitle show just the title. Switch to sample text using **Area preview** or use **Full-screen preview** to see the actual HUD scale. Preview playback includes the active audio tracks. Pausing, seeking and stepping through ticks are silent.
 - Use the size buttons to cycle through presets or click a value to enter a scale from 0.1 to 8. Subtitles also support automatic sizing. The `titlesize` and `replacesubtitlesize` commands still change sizes independently.
-- Enter durations in ticks. Each tick lasts 50 ms. Fade in, hold and fade out default to 10, 60 and 6 ticks. Set the hold to 100 ticks and the title starts moving up at tick 110 and disappears at tick 116. Drag to seek, press Space to play or pause, and use the arrow keys to move one tick at a time.
+- Enter durations in ticks. Each tick lasts 50 ms. Fade in, hold and fade out default to 10, 60 and 6 ticks. Set the hold to 100 ticks and the title starts moving up at tick 110 and disappears at tick 116. Drag to seek, press Space to play or pause, and use Page Up or Page Down to step by one tick. Hold Shift for ten ticks. The left and right arrows also step through time when the timeline has focus.
 - **Apply** writes the draft to the client settings for the next area entry. **Default timing** resets just the selected style.
+
+#### Color and input controls
+
+Press **F1** or click **?** for shortcuts by workspace. Use 1–5 to switch sections, scroll for more commands and press Esc to return. Click the inspector title to jump to a property page.
+
+- Click a swatch beside a text color, gradient end, outline, paint color, screenshot correction or solid preview background. Drag the hue strip and saturation/brightness square, or enter HSV, RGB or `#RRGGBB`. Paint also accepts alpha and `#AARRGGBB`. Click the preview for a larger view. Click the original swatch to reset the change.
+- Press I in the picker to sample artwork, a screenshot or the preview background. The star saves up to 64 favorites locally in `areas-hint/title-swatches.json`. Favorites are independent of project undo and sharing.
+- Click ◇ beside a color in **Create → Content** or **Appearance**. Set the first color with the keyframe swatch. Move the playhead, click the property swatch and confirm another color. A linear change from `#FF3355` at tick 10 to `#33DDFF` at tick 30 gives `#9988AA` at tick 20. Removing the channel's keys restores its static or inherited color. Projects with color keys require internal format 12.
+- Click to replace an input, click again to position the caret or drag to select. Use Ctrl+X/C/V, local undo and Shift+Enter for line breaks in fixed text and sample subtitles. Drag transform, typography and volume values horizontally or use the up and down arrows inside the field. Shift multiplies the step by ten. Esc cancels the current input or gesture.
+
+Drop [Dusk Tide (暮潮.areahints)](docs/area-title-tools/暮潮.areahints) into the editor and open **Create → Content**. This editable two-key example uses your local title. [View screenshots and the verification report in Chinese](docs/plans/2026-12-26-area-title-editor-tools-review.md).
 
 #### Managing and sharing projects
 
@@ -752,7 +763,15 @@ Custom layouts appear as **Custom** in title style settings. Choosing an origina
 3. Each layer has a visual track. Drag track names to reorder them, with the foreground at the top. Lock, hide or solo tracks. Drag clips to move them and their edges to trim. Cycle the trim tool to ripple later clips, roll an adjacent cut or stretch playback speed. Split at the playhead, duplicate or delete clips. Select several layers to move them together.
 4. Drag the ruler to seek or its colored boundaries to retime the style. Cycle ticks, seconds and milliseconds. Disable snapping for millisecond precision. Use `−` and `+` to zoom, `<` and `>` to pan and `=` to fit. Toggle a marker at the playhead. In **Clip**, override or inherit timing. Bind a 0/0/6-tick clip to the start of the fade out. Increasing the style hold from 60 to 100 ticks moves that clip from tick 70 to tick 110 and it ends at tick 116.
 5. Click ◇ beside a property, move the playhead and add a second keyframe. Enter its value beside `=`. Positions and angles are offsets. Scale and opacity are multipliers. Drag diamonds to move keys. The left key controls the curve to the next key. Drag Bézier handles or enter their coordinates. **Effects** lets you stack, adjust, toggle and reorder motions.
-6. **Component** saves selected layers or a clip's animation. Insert independent copies, ungroup them and update the stored template when ready. Applying a motion replaces the clip's effects and keyframes. Press Ctrl+A to select all, Ctrl+G to group and Ctrl+Shift+G to ungroup. Ctrl+D and Delete act on keys in the keyframe and curve views and on layers in the track view. Undo with Ctrl+Z and redo with Ctrl+Y or Ctrl+Shift+Z.
+6. **Component** saves selected layers or a clip's animation. Insert independent copies, ungroup them and update the stored template when ready. Applying a motion replaces the clip's effects and keyframes. Press Ctrl+A to select all, Ctrl+G to group and Ctrl+Shift+G to ungroup. Ctrl+D and Delete act on the focused layer, clip or keyframe. Use Ctrl+X/C/V within a project to cut, copy and paste objects of the same type. Undo with Ctrl+Z and redo with Ctrl+Y or Ctrl+Shift+Z.
+
+| Workspace | Shortcuts |
+| --- | --- |
+| Canvas | Zoom at the pointer with the wheel. Pan by dragging the middle button. Right-click an object for **Content** or empty space for **View**. Ctrl-drag to duplicate in place using free positioning. |
+| Selection | Nudge by one pixel with arrows or ten with Shift. Shift-drag to constrain the axis, scale corners proportionally or rotate in 15° steps. Hold Alt to suspend snapping. Ctrl+Shift+C/V copies and pastes text appearance without changing bindings or timing. |
+| Timeline | Scroll tracks or zoom over the ruler. Ctrl+wheel zooms at the pointer. Shift+wheel or middle drag pans. M toggles a marker, Ctrl+Left/Right jumps between markers, and Up/Down jumps between edits. |
+| Clips | V, B, N and R select trim, ripple, roll and rate stretch. S toggles snapping. Ctrl+K splits the selected clip. Ctrl+Shift+K splits unlocked clips at the playhead. Shift+Delete ripple deletes a selected clip. |
+| Keys | U filters animated properties. J/K jumps to adjacent keys in the current channel. F9 eases the segment from the current key to the next. |
 
 #### Animate a title of any length
 
@@ -768,7 +787,7 @@ Custom layouts appear as **Custom** in title style settings. Choosing an origina
 - In **Relative layout**, set minimum and maximum text width, with 0 for no extra constraint. Screen percentages align the object's edges or center with the screen. Layer and group anchors place the object outside the reference at 0% and 100%. For example, choose a layer, set X to 100% and Y to 50%, then add an X offset of 8 in **Transform**. The object stays 8 pixels to the right of its reference. A missing subtitle also hides layers attached to it.
 - Click ◇ to animate letter spacing, outline, glow or background relative to their base values. **Visual effects** adds keyframes for character reveal, wave, blur and particles. Glow and blur use multiple offset glyph draws, which cost more on long passages.
 
-These text features use local project format 4. Earlier projects retain format 1, 2 or 3 until they use newer features. Audio tracks use format 5. Local font and audio references contain only filenames.
+Projects use the lowest compatible format. Basic typography requires format 4, audio tracks require format 5 and animated colors require format 12. Local font and audio references contain only filenames.
 
 #### Add sound to a title
 
@@ -789,6 +808,8 @@ These text features use local project format 4. Earlier projects retain format 1
 1. Pause in **Create**, select a text track and choose **Paint → Gold leaf → Clip to text**. Try different names and subtitle lengths. Scroll speed is in texture pixels per second. Use zero for a still fill or a negative value to reverse direction. Missing textures and unsupported glyph masks fall back to ordinary lettering.
 2. Open **Paint** again, set the canvas dimensions and choose **+ Pixel art**. The default is 32 × 32 and the maximum is 512 × 512. Enable symmetry on both axes and draw one petal in the top left. In mask mode the pencil hides pixels and the eraser restores them. Choose **+ Images** to select the new track at the same playhead position. Move, trim or animate it, or anchor it to a title edge in **Relative layout**.
 3. Drop a PNG into **Paint**, import one, or double-click an image in the audio library. Larger originals remain intact while the canvas fits them to size. Drop another PNG into the painting to add a layer. Enter `#RRGGBB` or `#AARRGGBB` above the palette. Use a selection, lasso or wand to limit edits. Cropping uses a mask. Click with the pen to connect points, drag to curve the path, then press Enter to end it. Strokes become pixels.
+   - Right-click to sample the foreground color or Shift+right-click for the background. X swaps them, D resets them and the bracket keys adjust the brush. Use the wheel and middle button to zoom and pan, Ctrl+0 to reset and V to move a layer or group.
+   - Shift adds to a selection, Alt subtracts and Shift+Alt intersects. Ctrl+A selects all, Ctrl+Shift+I inverts, Ctrl+D clears an active selection and Ctrl+J copies to a new layer. Delete masks the selected area or removes a layer if there is no selection. Esc cancels a stroke. Closing a modified painting requires confirmation.
 4. Use the right-side arrows to switch between layers, transforms, effects and frames. Group layers, clip to the layer below, blend, mirror, stretch, rotate or apply one-axis perspective. Adjust brightness, contrast, blur, outline and shadow. An adjustment layer affects the composite below it. Choose whether a layer appears on every frame or just one, preview the previous frame with onion skin and set 20–10000 ms per frame. Artwork supports up to 48 layers and 24 frames.
 5. Double-click an image or textured text on the canvas, or select it and choose **Paint → Edit artwork**. Duplicate tracks share artwork. **Update shared art** changes all its references in this project. **Make independent** changes just this layer. The painting session retains 32 undo steps. Returning to the timeline groups the edit into one step. Projects with artwork use format 6. Saving and sharing retain the five most recent painting steps. Review source images, hidden layers, masks and history before distributing them.
 

@@ -30,6 +30,12 @@ class GuiContractTest(unittest.TestCase):
             self.assertTrue(scenario.visual)
             self.assertEqual(scenario.player_states, ("title.rule-preview", "title.rule-gate", "title.rule-bridge",
                                                       "title.rule-union"))
+            recolor = by_id(loader, mc)["gui.title-recolor"]
+            self.assertTrue(recolor.visual and recolor.fresh_client)
+            self.assertEqual(recolor.player_states, ("recolor.from-package", "recolor.edited", "recolor.playback"))
+            tools = by_id(loader, mc)["gui.title-tools"]
+            self.assertTrue(tools.visual and tools.fresh_client)
+            self.assertEqual(tools.player_states, ("tools.help", "tools.picker", "tools.paint", "tools.mid", "tools.hud"))
             workspace = by_id(loader, mc)["gui.title-workspace"]
             self.assertEqual(workspace.player_states, ("title.canvas", "title.curve", "title.transformed"))
             typography = by_id(loader, mc)["gui.title-typography"]
@@ -48,6 +54,8 @@ class GuiContractTest(unittest.TestCase):
                                                       "title.hud-long", "title.hud-no_sub"))
         self.assertNotIn("gui.title-editor-rules", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-workspace", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-tools", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-recolor", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-typography", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-audio", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-export", by_id("forge", "1.7.10"))

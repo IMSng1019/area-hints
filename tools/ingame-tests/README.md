@@ -60,6 +60,14 @@ Fabric 1.20.4 和 26.3 的 OpenGL 用例还会在进入编辑器前保留游戏�
 & $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-editor
 ```
 
+用 `--case gui.title-tools` 检查调色和输入。用例使用独立客户端，通过模组指令切换到简体中文。F1 打开速查，滚轮缩放、中键平移、右键选择内容。画对称图案并取色，再测试未保存确认。第 10 和 30 刻分别设为 `#FF3355`、`#33DDFF`，用 J / K 跳转，取消中间试色。检查预览插值和实际 HUD 末色，另检查色板暗区没有底层文字。报告的 `visual.exported` 指向本轮导出的《暮潮》。
+
+用 `--case gui.title-recolor` 在全新客户端导入[已保存的《暮潮》](../../docs/area-title-tools/暮潮.areahints)。接收端以自己的域名“青石渡口北岸”预览，收藏新色、放大查看，改名为“新岸”后重新导出。脚本逐字段比对两个包，允许改动工程名和第二个颜色关键帧。对照原预览、改色后预览及实播笔画像素数，核实本地色板没有进入工程。
+
+```powershell
+& $testPython tools/ingame-tests/run.py --loader forge --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-tools --case gui.title-recolor --display 1280x720@3
+```
+
 单独运行 `gui.title-editor-rules` 可验收四级域名规则。用例在隔离世界创建“望川郡 → 白鹭渡 → 旧码头 → 北门”和同级的石桥西、石桥东，从设置新建四级规则、调整图层顺序并模拟进入。应用后重新进入北门，再依次跨过同样显示为“石桥”的两处真实域名。先检查石桥西的空副字幕收起，再检查石桥东出现自己的“桥东小径”。脚本通过原版动作栏字形和青色、粉色两组像素核对全屏试播与真实 HUD 的文字、顺序和位置。报告分别保留 `title.rule-preview`、`title.rule-gate`、`title.rule-bridge` 和 `title.rule-union` 截图。
 
 用 `--case gui.title-workspace` 复测创作页。脚本从设置新建当前等级规则，用实际鼠标事件拖动标题和片段、撤销重做、设置两个 X 关键帧和贝塞尔曲线。保存后检查工程字段，再次进入测试域名，按画布拖动距离和末关键帧偏移核对 HUD 字形。报告保留 `title.canvas`、`title.curve` 和 `title.transformed`，结束时移除本轮样式和规则。

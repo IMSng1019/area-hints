@@ -1542,6 +1542,13 @@ def scenarios(target):
                               title_editor_rules, visual=True,
                               player_states=("title.rule-preview", "title.rule-gate", "title.rule-bridge",
                                              "title.rule-union")))
+        from title_tool_cases import title_recolor, title_tools
+        cases.append(Scenario("gui.title-recolor", "干净客户端导入暮潮、改色、重新导出与实播",
+                              title_recolor, visual=True, fresh_client=True,
+                              player_states=("recolor.from-package", "recolor.edited", "recolor.playback")))
+        cases.append(Scenario("gui.title-tools", "调色、鼠标导航、绘画取色与颜色关键帧实播",
+                              title_tools, visual=True, fresh_client=True,
+                              player_states=("tools.help", "tools.picker", "tools.paint", "tools.mid", "tools.hud")))
         cases.append(Scenario("gui.title-workspace", "创作画布拖移、编排、关键帧曲线及 HUD 位移",
                               title_workspace, visual=True,
                               player_states=("title.canvas", "title.curve", "title.transformed")))

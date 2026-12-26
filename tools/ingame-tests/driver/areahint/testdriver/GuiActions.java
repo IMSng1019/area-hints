@@ -440,6 +440,8 @@ public final class GuiActions {
             Object draft = Reflect.field(panel, "draft");
             Object timing = Reflect.get(draft, "timing");
             result.addProperty("positionMs", (Number)Reflect.get(transport, "position"));
+            result.addProperty("titleZoom", (Number)Reflect.get(panel, "zoom"));
+            result.addProperty("titleViewX", (Number)Reflect.get(panel, "viewX"));
             if (Boolean.getBoolean("areahint.test.titleFrames"))
                 result.addProperty("titleStyleIndex", (Number)Reflect.get(draft, "styleIndex"));
             result.addProperty("playing", (Boolean)Reflect.get(transport, "playing"));
@@ -514,17 +516,30 @@ public final class GuiActions {
         if (screen==null) throw new IllegalStateException("当前没有打开的游戏界面");
         boolean classic=legacy(screen);
         switch(action) {
+            case "title-key":
+                if (!screen.getClass().getName().equals("areahint.gui.TitleEditorScreen"))
+                    throw new IllegalStateException("不在跳字编辑器");
+                String key = request.get("key").getAsString();
+                if ("F1".equals(key)) sendKey(screen, false, "KEY_F1", 59, 290);
+                else if ("J".equals(key) || "K".equals(key) || "X".equals(key))
+                    sendKey(screen, false, "KEY_" + key, 0, key.charAt(0));
+                else throw new IllegalArgumentException("不支持的跳字测试按键");
+                return true;
             case "drag-title-head":
                 if (!screen.getClass().getName().equals("areahint.gui.TitleEditorScreen"))
                     throw new IllegalStateException("不在跳字编辑器");
                 double start = request.get("start").getAsDouble(), end = request.get("end").getAsDouble();
                 double row = request.get("y").getAsDouble();
                 double endRow = request.has("endY") ? request.get("endY").getAsDouble() : row;
-                if (!mouse(screen,start,row,true,false)) return false;
+                int index = request.has("button") ? request.get("button").getAsInt() : 0;
+                String[] buttons = {"MOUSE_BUTTON_LEFT", "MOUSE_BUTTON_RIGHT", "MOUSE_BUTTON_MIDDLE"};
+                if (index < 0 || index >= buttons.length) throw new IllegalArgumentException("鼠标键无效");
+                int which = keyCode(false, buttons[index], index, index);
+                if (!mouse(screen,start,row,true,false,which)) return false;
                 try {
-                    return dragTitleHead(screen,end,endRow,end-start,endRow-row);
+                    return start == end && row == endRow || dragTitleHead(screen,end,endRow,end-start,endRow-row,which);
                 } finally {
-                    mouse(screen,end,endRow,false,false);
+                    mouse(screen,end,endRow,false,false,which);
                 }
             case "drop-title-audio":
             case "drop-title-font":
@@ -774,13 +789,17 @@ public final class GuiActions {
     }
 
     private static boolean mouse(Object screen,double x,double y,boolean press,boolean classic) throws Exception {
+        return mouse(screen,x,y,press,classic,classic ? 0 : keyCode(false,"MOUSE_BUTTON_LEFT",0,0));
+    }
+
+    private static boolean mouse(Object screen,double x,double y,boolean press,boolean classic,int which) throws Exception {
         String[] names=press ? CLICK : RELEASE;
         if (classic) {
-            Reflect.call(screen,names,(int)x,(int)y,0);
+            Reflect.call(screen,names,(int)x,(int)y,which);
             return true;
         }
         try {
-            return !Boolean.FALSE.equals(Reflect.call(screen,names,x,y,0));
+            return !Boolean.FALSE.equals(Reflect.call(screen,names,x,y,which));
         } catch (NoSuchMethodException records) {
             // 1.21.9 之后界面接收 Click/MouseButtonEvent 和其按键记录。
             for (Method method : screen.getClass().getMethods()) {
@@ -789,8 +808,7 @@ public final class GuiActions {
                 for (Constructor<?> factory:types[0].getConstructors()) {
                     Class<?>[] args=factory.getParameterTypes();
                     if (args.length!=3 || args[0]!=double.class || args[1]!=double.class) continue;
-                    int left = keyCode(false, "MOUSE_BUTTON_LEFT", 0, 0);
-                    Object button=args[2].getConstructor(int.class,int.class).newInstance(left,0);
+                    Object button=args[2].getConstructor(int.class,int.class).newInstance(which,0);
                     Object click=factory.newInstance(x,y,button);
                     return !Boolean.FALSE.equals(Reflect.call(screen,names,press ? new Object[]{click,false} : new Object[]{click}));
                 }
@@ -799,18 +817,18 @@ public final class GuiActions {
         }
     }
 
-    private static boolean dragTitleHead(Object screen,double x,double y,double dx,double dy) throws Exception {
+    private static boolean dragTitleHead(Object screen,double x,double y,double dx,double dy,int which) throws Exception {
         // 按事件签名识别本屏幕唯一的拖动覆盖方法，兼容旧坐标参数和 1.21.9 起的鼠标事件记录。
         for (Method method : screen.getClass().getDeclaredMethods()) {
             if (method.getReturnType()!=boolean.class || !java.lang.reflect.Modifier.isPublic(method.getModifiers())) continue;
             Class<?>[] args = method.getParameterTypes();
             if (Arrays.equals(args,new Class<?>[]{double.class,double.class,int.class,double.class,double.class}))
-                return (Boolean)method.invoke(screen,x,y,0,dx,dy);
+                return (Boolean)method.invoke(screen,x,y,which,dx,dy);
             if (args.length!=3 || args[0].isPrimitive() || args[1]!=double.class || args[2]!=double.class) continue;
             for (Constructor<?> factory : args[0].getConstructors()) {
                 Class<?>[] fields = factory.getParameterTypes();
                 if (fields.length!=3 || fields[0]!=double.class || fields[1]!=double.class) continue;
-                Object button = fields[2].getConstructor(int.class,int.class).newInstance(keyCode(false,"MOUSE_BUTTON_LEFT",0,0),0);
+                Object button = fields[2].getConstructor(int.class,int.class).newInstance(which,0);
                 return (Boolean)method.invoke(screen,factory.newInstance(x,y,button),dx,dy);
             }
         }

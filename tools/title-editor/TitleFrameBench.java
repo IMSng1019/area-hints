@@ -21,10 +21,12 @@ public final class TitleFrameBench implements TitleLayout.Painter {
     private final TitleMedia media;
     private final TitleSequence sequence = new TitleSequence();
     private final int[] revisions = new int[TitleFont.SLOTS];
+    private final boolean linked;
     private int uploads, images, glyphs;
     private long checksum;
 
-    private TitleFrameBench(Path output, boolean chain) throws IOException {
+    private TitleFrameBench(Path output, boolean chain, boolean linked) throws IOException {
+        this.linked = linked;
         media = new TitleMedia(Files.createTempDirectory(output, "frame-"), null);
         TitleProject project = new TitleProject(new TitleTiming(500, 60000, 300));
         project.mode = TitleProject.Mode.PARALLEL;
@@ -44,10 +46,29 @@ public final class TitleFrameBench implements TitleLayout.Painter {
                 art[i].layers.add(layer);
             }
         }
-        for (int i = 0; i < 128; i++) {
-            Layer layer = new Layer(i % 2 == 0 ? Source.CURRENT : Source.IMAGE);
+        if (linked) {
+            // 八个底层定义和八个包装组件，文字使用满额色标与动态起色，四路并行的可见负载与旧场景一致。
+            for (TitleArtwork image : art) {
+                Layer picture = new Layer(Source.IMAGE);
+                picture.art = image;
+                Layer title = new Layer(Source.CURRENT);
+                title.format.gradient = "#68DAFF";
+                TitleAnimation animation = title.clips.get(0).animation;
+                animation.units.target = TitleUnits.Target.CHARACTER;
+                animation.put(TitleAnimation.Property.COLOR, new TitleAnimation.Key(0, 0xff9955));
+                animation.put(TitleAnimation.Property.COLOR, new TitleAnimation.Key(60000, 0xff6688));
+                for (int j = 1; j <= TitleGradient.LIMIT; j++)
+                    title.format.ramp.add(j * 660, 0xffffe88d - j * 0x030100);
+                project.components.add(Arrays.asList(title, picture));
+            }
+            for (int i = 0; i < art.length; i++)
+                project.components.add(List.of(TitleComponents.instance(project, i)));
+        }
+        for (int i = 0; i < (linked ? 64 : 128); i++) {
+            Layer layer = linked ? TitleComponents.instance(project, art.length + i % art.length)
+                    : new Layer(i % 2 == 0 ? Source.CURRENT : Source.IMAGE);
             if (layer.source == Source.IMAGE) layer.art = art[(i / 2) % art.length];
-            else layer.clips.get(0).animation.units.target = TitleUnits.Target.CHARACTER;
+            if (layer.source == Source.CURRENT) layer.clips.get(0).animation.units.target = TitleUnits.Target.CHARACTER;
             layer.rotation = (i % 9) - 4;
             layer.y = 1;
             if (i > 0) {
@@ -56,6 +77,7 @@ public final class TitleFrameBench implements TitleLayout.Painter {
             }
             style.layers.add(layer);
         }
+        if (linked && !TitleComponents.valid(project)) throw new AssertionError("组件超出预算");
         for (int i = 0; i < 4; i++) {
             TitleContext.Node node = new TitleContext.Node("海峡 Côte 서울 " + i, 1, null, null, null, null, null);
             sequence.trigger(project, TitleContext.create("world", null, null, "simple", node, k -> null),
@@ -71,6 +93,7 @@ public final class TitleFrameBench implements TitleLayout.Painter {
     public void line(List<Part> parts, float x, float y, float size, float alpha, long ms) {
         glyphs++;
         checksum += Math.round(x + y);
+        if (linked) checksum += parts.get(0).color.hashCode();
     }
     public void sprite(TitleFont.Glyph g, float x, float y, float size, float alpha, boolean shadow) {
         if (revisions[g.page.slot] != g.page.revision()) {
@@ -88,8 +111,9 @@ public final class TitleFrameBench implements TitleLayout.Painter {
     public static void main(String[] args) throws IOException {
         ThreadMXBean bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
         long tid = Thread.currentThread().getId();
+        boolean linked = args.length > 1 && args[1].equals("--linked");
         for (boolean chain : new boolean[]{false, true}) {
-            TitleFrameBench bench = new TitleFrameBench(Path.of(args[0]), chain);
+            TitleFrameBench bench = new TitleFrameBench(Path.of(args[0]), chain, linked);
             long start = System.nanoTime();
             bench.frame(0);
             long cold = System.nanoTime() - start;
@@ -106,7 +130,7 @@ public final class TitleFrameBench implements TitleLayout.Painter {
             Arrays.sort(times);
             System.out.printf(Locale.ROOT,
                     "%s cold=%.2fms p50=%.3fms p95=%.3fms alloc=%dB rev=%.2f checksum=%d%n",
-                    chain ? "chain" : "wide", cold / 1e6, times[499] / 1e6, times[949] / 1e6,
+                    (linked ? "linked-" : "") + (chain ? "chain" : "wide"), cold / 1e6, times[499] / 1e6, times[949] / 1e6,
                     bytes / times.length, bench.uploads / (double) times.length, bench.checksum);
         }
     }

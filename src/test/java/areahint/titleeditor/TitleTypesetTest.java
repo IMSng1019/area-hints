@@ -188,6 +188,46 @@ class TitleTypesetTest implements TitleLayout.Painter {
         assertEquals(column.get(2).y, column.get(0).y);
     }
 
+    @Test void linkedComponentsSampleTheMeasuredExitOnFirstSeekAndAfterResizing() {
+        units.target = TitleUnits.Target.LINE;
+        units.pace = TitleUnits.Pace.INTERVAL;
+        units.intervalMs = 400;
+        main.format.maxWidth = 16;
+        main.format.fit = TitleFormat.Fit.WRAP;
+        var badge = new Layer(TitleProject.Source.TEXT);
+        badge.motion = TitleProject.Motion.STATIC;
+        badge.text = "星";
+        badge.format.spacing = 1;
+        project.components.add(List.of(badge));
+        var link = TitleComponents.instance(project, 0);
+        // 把参照放在被参照的标题前面，确保首次测量不依赖图层顺序。
+        style.layers.add(0, link);
+        var cue = link.clips.get(0);
+        cue.timing(new TitleTiming(0, 250, 0));
+        cue.follow(style, main);
+        cue.anchor = TitleTimeline.Anchor.EXIT;
+        List<Draw> narrow = preview("ABCDEF", null, 4100, 320);
+        assertEquals(4000, cue.start(style));
+        assertEquals(1, narrow.stream().filter(g -> g.text.equals("星")).count());
+        assertEquals(narrow, preview("ABCDEF", null, 4100, 320));
+        main.format.maxWidth = 64;
+        List<Draw> wide = preview("ABCDEF", null, 3600, 640);
+        assertEquals(3500, cue.start(style));
+        assertEquals(1, wide.stream().filter(g -> g.text.equals("星")).count());
+        assertEquals(wide, preview("ABCDEF", null, 3600, 640));
+        main.format.maxWidth = 16;
+        link.clips.add(cue.copy());
+        assertEquals(2, preview("ABCDEF", null, 4100, 320).stream().filter(g -> g.text.equals("星")).count());
+        var sequence = new TitleSequence();
+        sequence.trigger(project, area("ABCDEF", null), Visit.FIRST, 0);
+        assertEquals(2, paint(sequence.frames(4100), 320).stream().filter(g -> g.text.equals("星")).count());
+        sequence.advance(4300);
+        assertFalse(sequence.active());
+        sequence.trigger(project, area("ABCDEF", null), Visit.FIRST, 5000);
+        sequence.advance(9500);
+        assertFalse(sequence.active(), "隐藏 HUD 时仍按原时钟回收已过期的项目");
+    }
+
     @Test void wordWrapProtectsWordsWhileVeryLongTokensUseClusterBoundaries() {
         main.format.maxWidth = 48;
         main.format.fit = TitleFormat.Fit.WRAP;

@@ -114,7 +114,7 @@ public final class TitleFormat {
         List<Layer> result = new ArrayList<>();
         for (Layer layer : layers) result.add(layer.copy());
         for (Layer layer : result) {
-            int index = layers.indexOf(layer.format.relative);
+            int index = layer.format.relative == null ? -1 : layers.indexOf(layer.format.relative);
             layer.format.relative = index < 0 ? null : result.get(index);
             layer.format.backdrop.remap(layers, result);
             for (TitleTimeline.Clip clip : layer.clips) TitleFollow.remap(clip, layers, result);

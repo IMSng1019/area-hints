@@ -122,17 +122,17 @@ public final class TitleLayout {
         float nestedX, nestedY;
         List<TextLayer> targets;
         int screenW, screenH;
-        final int advance, flowY;
+        final int advance;
+        int flowY;
 
-        TextLayer(Row row, int flowY, int screenW, int screenH, float titleScale, float subtitleScale,
+        TextLayer(Row row, int screenW, int screenH, float titleScale, float subtitleScale,
                   int fontHeight, Painter painter, boolean measure, Frame frame) {
             this.row = row;
-            this.flowY = flowY;
             Layer layer = row.layer;
             font = frame.legacyFont ? "" : layer.format.font;
             painter.font(font);
             x = layer.x;
-            y = (layer.floating ? 0 : flowY) + layer.y;
+            y = layer.y;
             if (layer.source == Source.COMPONENT) {
                 children = new ArrayList<>();
                 float left = Float.POSITIVE_INFINITY, top = left, right = -left, bottom = -left;
@@ -367,27 +367,43 @@ public final class TitleLayout {
                 if (row.layer.format.backdrop.union || TitleFormat.parent(frame.style.layers, row.layer) != null) relative = true;
             }
             Map<Layer, TextLayer> byLayer = relative ? new IdentityHashMap<>() : Collections.emptyMap();
-            // 缺失数据的层在绑定时已收起，后面的文字和饰线不留空行。
+            // 先测完所有文字，再按实际换行时长重新采样，避免组件仍使用上一组子帧。
             for (Row row : frame.rows) {
+                if (row.children != null) {
+                    layers.add(null);
+                    if (leaves == null) leaves = new ArrayList<>();
+                    continue;
+                }
                 TitleTypeset previous = row.layer.measured;
-                TextLayer item = new TextLayer(row, y, width, height, titleScale, subtitleScale, fontHeight, painter,
+                TextLayer item = new TextLayer(row, width, height, titleScale, subtitleScale, fontHeight, painter,
                         measure || relative, frame);
                 if (relative) byLayer.put(row.layer, item);
                 if (item.text != null && previous != item.text) {
                     row.layer.bind(frame.style, row.parts, true);
                     reflow = true;
                 }
-                if (item.children != null && leaves == null) leaves = new ArrayList<>(layers);
-                if (leaves != null) {
-                    if (item.children == null) leaves.add(item);
-                    else for (Block child : item.children) leaves.addAll(child.leaves);
-                }
                 layers.add(item);
+            }
+            if (reflow) frame.reflow();
+            if (leaves == null) leaves = layers;
+            else for (int i = 0; i < layers.size(); i++) {
+                TextLayer item = layers.get(i);
+                if (item != null) leaves.add(item);
+                else {
+                    Row row = frame.rows.get(i);
+                    item = new TextLayer(row, width, height, titleScale, subtitleScale, fontHeight, painter, true, frame);
+                    layers.set(i, item);
+                    if (relative) byLayer.put(row.layer, item);
+                    for (Block child : item.children) leaves.addAll(child.leaves);
+                }
+            }
+            // 按原有层序一次排定流式偏移，允许文字或底纹参照排在自身之后的组件。
+            for (TextLayer item : layers) {
+                item.flowY = y;
+                if (!item.row.layer.floating) item.y += y;
+                item.position(width, height, byLayer, frame);
                 y += item.advance;
             }
-            if (leaves == null) leaves = layers;
-            if (reflow) frame.reflow();
-            for (TextLayer item : layers) item.position(width, height, byLayer, frame);
             for (TextLayer item : layers) if (item.targets != null) item.resolve(false);
             for (TextLayer item : layers) item.fitWidth(width);
         }

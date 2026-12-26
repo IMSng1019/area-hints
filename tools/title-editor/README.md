@@ -13,6 +13,7 @@ $tools = Get-ChildItem tools/title-editor -Filter '*.java'
 javac --release 17 -encoding UTF-8 -cp $classes -d $dir $tools.FullName
 java -cp "$dir;$classes" areahint.titleeditor.CoastalExamples $dir "$dir\exports"
 java -Xms384m -Xmx384m -XX:+UseSerialGC -cp "$dir;$classes" areahint.titleeditor.TitleFrameBench $dir
+java -Xms384m -Xmx384m -XX:+UseSerialGC -cp "$dir;$classes" areahint.titleeditor.TitleFrameBench $dir --linked
 java -Xms384m -Xmx384m -XX:+UseSerialGC -cp "$dir;$classes" areahint.titleeditor.S8SequenceBench S8
 java -Xms256m -Xmx256m -cp "$dir;$classes" areahint.font.AtlasBench
 ```
@@ -22,6 +23,7 @@ java -Xms256m -Xmx256m -cp "$dir;$classes" areahint.font.AtlasBench
 - 仅工程、组件、动效或音量包络包含绑定点时使用工程版本 8。固定点仍保存源时间 `ms`，绑定点另存 `anchor`、`offsetMs` 和 `ratio`。先根据片段实际三段时长确定源时刻，再映射到剪辑后的时间轴。重合点按保存顺序保留，到达该时刻后取最后一个点，缩短停留再恢复不会丢点。
 - 对比 S7 时，将 `git archive 1c9c2ca src/main/java/areahint/titleeditor src/main/java/areahint/font` 输出解包至独立临时目录，用同一 `$classes` 编译旧版两包，并把旧类目录置于运行时类路径最前。不要切换当前工作区。
 - `TitleFrameBench` 的四路并行在同一时刻开始，交替使用两帧原稿。每帧检查 256 个图片片段和 3072 个可见字符。`rev` 统计回调观察到的图集页版本变化次数，不读取 GPU 计时。浅层和深链的输出校验和应各自保持一致。
+- 加上 `--linked` 后，每路使用 64 个双层嵌套组件实例。八份底层组件各含一层文字和一张图片。文字有 16 个色标和两个起色关键帧，输出校验和也会计入文字颜色。可见图片和字素总数不变。
 - `S8SequenceBench` 用无声回调检查 64 个活动片段的调度与停止，另测 128 层排版前求值和 24 帧冷、热缓存。
 - `AtlasBench` 对比静止与移动纹理在高重复率下的开销、改写矩形数和回退情况。
 - 本机数据与采样条件见[验收报告](../../docs/plans/2026-12-25-area-title-editor-s8.md)。实机用例另见[运行说明](../ingame-tests/README.md)。

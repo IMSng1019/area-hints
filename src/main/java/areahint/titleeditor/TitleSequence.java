@@ -182,9 +182,10 @@ public final class TitleSequence {
         }
 
         // 刚打开工程就定位到自动换行产生的尾段时，须先让绘制端实测，不能按未分行的长度截断。
-        boolean needsMeasurement(long ms) {
+        boolean needsMeasurement(long ms, boolean preview) {
             for (Row row : rows) {
-                if (row.layer.source == Source.IMAGE || row.layer.measured != null) continue;
+                // 编辑器允许重新定位到改变字号或窗口后增长的尾段，此时上一次的测量可能已经失效。
+                if (row.layer.glyphs == null || !preview && row.layer.measured != null) continue;
                 for (TitleTimeline.Clip clip : row.layer.clips) {
                     TitleUnits u = clip.animation.units;
                     TitleTiming timing = clip.timing(style);
@@ -270,7 +271,7 @@ public final class TitleSequence {
 
     public static List<Frame> preview(Style style, TitleContext context, long elapsedMs, boolean legacyFont) {
         Entry clip = new Entry(style, context, 0, 0, legacyFont);
-        if (elapsedMs < 0 || elapsedMs >= style.totalMs() && !clip.needsMeasurement(elapsedMs)) return Collections.emptyList();
+        if (elapsedMs < 0 || elapsedMs >= style.totalMs() && !clip.needsMeasurement(elapsedMs, true)) return Collections.emptyList();
         return Collections.singletonList(new Frame(clip, elapsedMs, -1, false, true));
     }
 
@@ -335,12 +336,15 @@ public final class TitleSequence {
         if (!empty) clips.add(next);
     }
 
-    public void advance(long now) {
+    public void advance(long now) { advance(now, false); }
+
+    private void advance(long now, boolean drawing) {
         if (mode == Mode.QUEUE) {
             for (int i = 1; i < clips.size(); i++) clips.get(i).start = clips.get(i - 1).end();
         }
-        // 跳帧时按到达时间连续推进，隐藏 HUD 也不会积压过期内容。
-        clips.removeIf(clip -> now >= clip.end());
+        // 首次绘制若直接落在自动换行延长的尾段，先实测一次。隐藏、淡出截止和已排队的交接仍按时回收。
+        boolean probe = drawing && (mode != Mode.QUEUE || clips.size() == 1);
+        clips.removeIf(clip -> now >= clip.end() && !(probe && clip.fadeMs == 0 && clip.needsMeasurement(now - clip.start, false)));
     }
 
     interface AudioConsumer {
@@ -360,12 +364,12 @@ public final class TitleSequence {
     }
 
     public List<Frame> frames(long now) {
-        advance(now);
+        advance(now, true);
         List<Frame> frames = new ArrayList<>(clips.size());
         for (Entry clip : clips) {
             if (now < clip.start) continue;
             // 音轨继续按原时钟播放，但画面结束后不再挤占其它域名的堆叠或分栏空间。
-            if (mode == Mode.PARALLEL && now - clip.start >= clip.visualEnd && !clip.needsMeasurement(now - clip.start)) continue;
+            if (mode == Mode.PARALLEL && now - clip.start >= clip.visualEnd && !clip.needsMeasurement(now - clip.start, false)) continue;
             frames.add(new Frame(clip, now, gap, columns, false));
         }
         return frames;

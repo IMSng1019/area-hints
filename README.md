@@ -736,8 +736,17 @@ Drop [Star Harbor (星港.areahints)](docs/area-title-advanced/星港.areahints)
 
 - In **Appearance**, click the small gradient strip with a plus sign beside the end color. Click to add a stop, drag it or enter its position, then click the swatch to set a color. A gradient supports 16 stops including both endpoints. The first color can inherit the area color and the last can follow the first. Edit animated endpoints on the timeline.
 - Use Tab, Shift+Tab or the wheel over the strip to select a stop. Arrow keys move it by 1%, Ctrl by 0.01% and Shift by 10%. Shift-drag snaps to 5%. Alt-drag or Ctrl+D duplicates a stop. Delete removes an interior stop. Ctrl+Z and Ctrl+Y work inside the dialog. Confirming records one edit in project history.
-- **Gradients** offers 12 built-in choices for text, pixel brushes and vector fills. The star stores up to 64 favorites locally in `areas-hint/title-gradients.json`. Favorites stay out of exported projects. Artwork keeps alpha, gradient type and curve. Text uses RGB and layer opacity.
+- **Gradients** offers 12 built-in choices for text, pixel brushes and vector fills. The star stores up to 64 favorites locally in `areas-hint/title-gradients.json`. Favorites stay out of exported projects. Artwork keeps alpha, gradient type and curve. For text, gradient opacity multiplies layer opacity, keyframes and text animation.
 - Double-click either ornament to open component #2. Change the inner scale from 0.68 to 0.9 and choose **Update source** or press Ctrl+S. Both sides grow. To change only one side, select it and choose **Instance → Make unique** first. Click **Apply** on the main timeline to use the draft on future area entries.
+
+#### Edit the Dawn Cape example
+
+Drop [Dawn Cape (晨岬.areahints)](docs/area-title-interchange/晨岬.areahints) into the editor and seek to tick 45 in **Create**. The sunrise uses [this editable SVG](docs/area-title-interchange/晨岬.svg). The title and subtitle come from your world. [Illustrated walkthrough and compatibility notes in Chinese](docs/plans/2026-12-26-area-title-editor-interchange.md).
+
+1. Press Shift+U in **Create** or **Audio** to open **Multi-clip**. V marks visual layers, A marks audio tracks and the number after the slash identifies the clip. Drag across both rows or press Ctrl+A to select all four keys. Set the start (→) to 14 ticks. The image scale and title position both move four ticks later. Alt-drag an end key to stretch timing. Double-click a key to edit its value in the original channel.
+2. Open the gradient strip in **Appearance**. Press A to switch between color and opacity. Drag a graph point in two dimensions or use the lower handle to change its position only. Left/right changes position and up/down changes opacity. Each channel supports 16 stops including endpoints, with midpoints from 1% to 99%. A single character samples the center of the opacity curve.
+3. Drop a static SVG to edit its paths or add it to an open drawing. In vector mode, press G and drag to set the gradient axis. Shift+G resets it. Click **SVG** in the drawing toolbar or press Ctrl+Shift+E. Export the visible vector layers of this frame, the current layer or a single path. Files go to `areas-hint/title-exports/` with numbered suffixes for duplicates.
+4. SVG input is limited to 2 MiB. Common shapes, paths, local symbols, basic styles, gradients, clipping and black-and-white vector masks are supported. Convert or remove external resources, scripts, text and filters first. To share history, raster artwork, area bindings and animation, use `.areahints`.
 
 #### Managing and sharing projects
 
@@ -782,6 +791,7 @@ Custom layouts appear as **Custom** in title style settings. Choosing an origina
 | Selection | Nudge by one pixel with arrows or ten with Shift. Shift-drag to constrain the axis, scale corners proportionally or rotate in 15° steps. Hold Alt to suspend snapping. Ctrl+Shift+C/V copies and pastes text appearance without changing bindings or timing. |
 | Timeline | Scroll tracks or zoom over the ruler. Ctrl+wheel zooms at the pointer. Shift+wheel or middle drag pans. M toggles a marker, Ctrl+Left/Right jumps between markers, and Up/Down jumps between edits. |
 | Clips | V, B, N and R select trim, ripple, roll and rate stretch. S toggles snapping. Ctrl+K splits the selected clip. Ctrl+Shift+K splits unlocked clips at the playhead. Shift+Delete ripple deletes a selected clip. |
+| Multi-clip | Shift+U opens the page. Filter all, visual, audio or selected layers. Ctrl-click or Shift-click to toggle points or rows. Drag to the top or bottom to scroll. J/K jumps across matching rows. Ctrl+C/X/V pastes on the original tracks at the playhead. Ambiguous targets or conflicts block the entire paste. |
 | Keys | U filters animated properties. J/K jumps to adjacent keys in the current channel. F9 eases the selected keys. Alt+Left/Right nudges them one tick, or 1 ms with snapping off. Add Shift for ten steps. Esc clears a multi-key selection. |
 
 #### Animate a title of any length
@@ -798,7 +808,7 @@ Custom layouts appear as **Custom** in title style settings. Choosing an origina
 - In **Relative layout**, set minimum and maximum text width, with 0 for no extra constraint. Screen percentages align the object's edges or center with the screen. Layer and group anchors place the object outside the reference at 0% and 100%. For example, choose a layer, set X to 100% and Y to 50%, then add an X offset of 8 in **Transform**. The object stays 8 pixels to the right of its reference. A missing subtitle also hides layers attached to it.
 - Click ◇ to animate letter spacing, outline, glow or background relative to their base values. **Visual effects** adds keyframes for character reveal, wave, blur and particles. Glow and blur use multiple offset glyph draws, which cost more on long passages.
 
-Projects use the lowest compatible format. Basic typography requires format 4, audio tracks 5, animated colors 12, editable multi-stop gradients 13, multiple paths on one artwork layer 14 and linked components 15. Use a client that supports the project's format. Local font and audio references contain only filenames.
+Projects use the lowest compatible format. Basic typography requires format 4, audio tracks 5, animated colors 12, editable multi-stop gradients 13, multiple paths on one artwork layer 14 and linked components 15. Independent opacity and custom midpoints require format 16. Gradient axes, subpixel nodes, fractional strokes and custom line caps or joins require format 17. Use a client that supports the project's format. Local font and audio references contain only filenames.
 
 #### Add sound to a title
 

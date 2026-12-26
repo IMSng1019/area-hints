@@ -1,6 +1,6 @@
 # 跳字示例与离线测量
 
-四个 Java 入口只用于开发和验证，编译目录独立于模组。使用 JDK 21，从仓库根目录执行。示例使用编辑器的 `TitleEditorPanel`、`TitleWorkspace.insert`、`TitlePaint`、`TitleAnimation` 和 `TitleArchive.write`。导出只接受新文件。原稿文件名使用随机 ID，ZIP 有时间戳，重做时比较工程字段、共享关系和 PNG 内容。
+五个 Java 入口只用于开发和验证，编译目录独立于模组。使用 JDK 21，从仓库根目录执行。示例使用编辑器的 `TitleEditorPanel`、`TitleWorkspace.insert`、`TitlePaint`、`TitleAnimation` 和 `TitleArchive.write`。导出只接受新文件。原稿文件名使用随机 ID，ZIP 有时间戳，重做时比较工程字段、共享关系和 PNG 内容。
 
 ```powershell
 $env:JAVA_TOOL_OPTIONS='-Djava.io.tmpdir=L:\cs\agent-compat\work'
@@ -16,6 +16,7 @@ java -Xms384m -Xmx384m -XX:+UseSerialGC -cp "$dir;$classes" areahint.titleeditor
 java -Xms384m -Xmx384m -XX:+UseSerialGC -cp "$dir;$classes" areahint.titleeditor.TitleFrameBench $dir --linked
 java -Xms384m -Xmx384m -XX:+UseSerialGC -cp "$dir;$classes" areahint.titleeditor.S8SequenceBench S8
 java -Xms256m -Xmx256m -cp "$dir;$classes" areahint.font.AtlasBench
+java '-Djava.awt.headless=true' -cp "$dir;$classes" areahint.titleeditor.TitleVectorProbe docs/area-title-interchange/晨岬.svg $dir docs/area-title-interchange/晨岬.areahints
 ```
 
 - 如果本机使用其他 Gradle 缓存，将 `$gson` 指向缓存中相同的二进制 JAR。
@@ -26,4 +27,5 @@ java -Xms256m -Xmx256m -cp "$dir;$classes" areahint.font.AtlasBench
 - 加上 `--linked` 后，每路使用 64 个双层嵌套组件实例。八份底层组件各含一层文字和一张图片。文字有 16 个色标和两个起色关键帧，输出校验和也会计入文字颜色。可见图片和字素总数不变。
 - `S8SequenceBench` 用无声回调检查 64 个活动片段的调度与停止，另测 128 层排版前求值和 24 帧冷、热缓存。
 - `AtlasBench` 对比静止与移动纹理在高重复率下的开销、改写矩形数和回退情况。
+- `TitleVectorProbe` 从 SVG 读取路径，导出到独立临时目录，再读回并核对画稿。第三个参数可传入界面导出的《晨岬》，检查工程中的同一份矢量图及归档往返。脚本会打印本次生成的 SVG 路径。跨运行时检查可使用 [Java 8、17、21、25 共用探针](../../docs/plans/2026-12-26-area-title-editor-interchange.md#跨版本复现)。
 - 本机数据与采样条件见[验收报告](../../docs/plans/2026-12-25-area-title-editor-s8.md)。实机用例另见[运行说明](../ingame-tests/README.md)。

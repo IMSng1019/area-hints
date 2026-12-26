@@ -83,6 +83,8 @@
 
 ## 参考与取舍
 
+以下是《星港》完成时的范围。后续的[《晨岬》与跨片段创作](2026-12-26-area-title-editor-interchange.md)已增加联合关键帧页、独立不透明度、分段中点和静态 SVG 文件交换。
+
 | 官方参考 | 对应操作 | 当前边界 |
 | --- | --- | --- |
 | [After Effects 编辑、移动和复制关键帧](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animation-keyframes/editing-moving-copying-keyframes.html) | 多选、批量改时、首尾缩放和复制 | 选择范围是一个片段中的多个属性，或一个音频片段的音量包络。 |

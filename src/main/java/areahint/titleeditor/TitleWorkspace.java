@@ -186,6 +186,7 @@ final class TitleWorkspace {
     }
 
     void showProperties(int page) {
+        inspector.closeMenu();
         inspector.page = page;
         collapsed = false;
         if (compact) hideTracks = true;

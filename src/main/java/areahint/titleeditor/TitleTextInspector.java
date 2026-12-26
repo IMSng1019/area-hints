@@ -86,7 +86,8 @@ final class TitleTextInspector {
             work.button(canvas, "key_" + id, keyed ? "◆" : "◇", x + field + 1, y(i), 18, row - 1, keyed,
                     () -> work.keyframe(channel));
         }
-        work.field(canvas, id, name + "  " + value, Integer.toString(value), x, y(i), field, row - 1, text -> {
+        work.studio.number(canvas, id, name + "  " + value, Integer.toString(value), x, y(i), field, row - 1,
+                1, min, max, text -> {
             int n = Integer.parseInt(text);
             if (n < min || n > max) throw new IllegalArgumentException();
             update.accept(n);
@@ -95,7 +96,8 @@ final class TitleTextInspector {
 
     private void number(int i, String id, String name, float value, float min, float max, Consumer<Float> update) {
         String raw = new BigDecimal(Float.toString(value)).stripTrailingZeros().toPlainString();
-        work.field(canvas, id, name + "  " + raw, raw, x, y(i), width, row - 1, text -> {
+        work.studio.number(canvas, id, name + "  " + raw, raw, x, y(i), width, row - 1,
+                max <= 10 ? .01f : 1, min, max, text -> {
             float n = new BigDecimal(text).floatValue();
             if (!(n >= min && n <= max)) throw new IllegalArgumentException();
             update.accept(n);

@@ -169,7 +169,8 @@ final class TitleStudioPanel {
     }
 
     void tabs(Canvas c, int x, int y, int w) {
-        Cell bar = new Cell(c, x, y, w, 16);
+        panel.helpButton(c, x + w - 16, y);
+        Cell bar = new Cell(c, x, y, w - 17, 16);
         int count = panel.canPaint() ? TABS.length : TABS.length - 1;
         for (int i = 0; i < count; i++) {
             final int page = i;
@@ -369,6 +370,26 @@ final class TitleStudioPanel {
 
     void field(Canvas c, String id, String label, String original, int x, int y, int w, int h, Consumer<String> update) {
         new Cell(c, x, y, w, h).field(id, label, original, update);
+    }
+
+    void number(Canvas c, String id, String label, String original, int x, int y, int w, int h,
+                float step, float min, float max, Consumer<String> update) {
+        if (focused(id)) panel.editBox(c, input, x, y, w, h);
+        else panel.option(c, id, label, x, y, w, h, false, () -> {
+            TitleInput active = input = createInput(id, original, update);
+            active.numeric(step, min, max);
+            int origin = panel.workspace.mouseX;
+            panel.workspace.drag((px, py) -> {
+                if (input == active) active.drag(px - origin, panel.workspace.shift);
+            });
+        });
+        TitleWorkspace work = panel.workspace;
+        if (work.mouseX >= x && work.mouseX < x + w && work.mouseY >= y && work.mouseY < y + h)
+            work.hint(label + "   ↔  ↑↓  ·  Shift ×10");
+    }
+
+    void endDrag() {
+        if (editing() && input.dragged()) endEdit();
     }
 
     void content(Canvas c, int x, int y, int w, int h, Layer target) {

@@ -2,6 +2,7 @@ package areahint.titleeditor;
 
 import areahint.titleeditor.TitleEditorPanel.Canvas;
 
+import java.math.BigDecimal;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.function.Consumer;
@@ -14,6 +15,8 @@ final class TitleInput {
     private final Deque<Edit> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
     private String text;
     private int anchor, cursor, first;
+    private BigDecimal step, min, max;
+    private boolean dragged;
     private int[] stops;
     private char high;
     boolean invalid;
@@ -77,6 +80,28 @@ final class TitleInput {
         set(next);
     }
 
+    // 初次按下时的数值是拖动基准，反向拖回原点没有累计误差，也不会留下撤销步骤。
+    void numeric(float increment, float lower, float upper) {
+        step = new BigDecimal(Float.toString(increment));
+        min = new BigDecimal(Float.toString(lower));
+        max = new BigDecimal(Float.toString(upper));
+    }
+
+    private String adjusted(String base, int delta) {
+        BigDecimal value = new BigDecimal(base).add(step.multiply(BigDecimal.valueOf(delta))).max(min).min(max);
+        return value.stripTrailingZeros().toPlainString();
+    }
+
+    void drag(int dx, boolean shift) {
+        if (Math.abs(dx) < 3 && !dragged) return;
+        dragged = true;
+        String next = dx == 0 ? original : adjusted(original, dx / 2 * (shift ? 10 : 1));
+        if (!text.equals(next)) set(next);
+        cursor = anchor = text.length();
+    }
+
+    boolean dragged() { return dragged; }
+
     private void insert(String value) { replace(left(), right(), value); }
     private boolean multiline() { return id.equals("fixed") || id.equals("preview_subtitle"); }
 
@@ -139,6 +164,14 @@ final class TitleInput {
             case 257: case 335:
                 if (!shift || !multiline()) return false;
                 insert("\n");
+                return true;
+            case 264: case 265:
+                if (step == null) return false;
+                if (!invalid) {
+                    String number = adjusted(text, (key == 265 ? 1 : -1) * (shift ? 10 : 1));
+                    replace(0, text.length(), number);
+                    selectAll();
+                }
                 return true;
             case 259: case 261:
                 if (left() < right()) insert("");

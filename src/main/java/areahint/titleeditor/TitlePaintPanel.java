@@ -334,8 +334,8 @@ final class TitlePaintPanel {
                 () -> p.change(() -> operation.accept(Math.max(min, value - 1))));
         button(id + "+", "+", sx + sw - step - 1, y, step, row - 1, false,
                 () -> p.change(() -> operation.accept(Math.min(max, value + 1))));
-        work.field(c, "paint_" + id, label + " " + value, Integer.toString(value),
-                sx + step + 1, y, sw - 2 * step - 3, row - 1, text -> {
+        work.studio.number(c, "paint_" + id, label + " " + value, Integer.toString(value),
+                sx + step + 1, y, sw - 2 * step - 3, row - 1, 1, min, max, text -> {
                     int n = Integer.parseInt(text);
                     if (n < min || n > max) throw new IllegalArgumentException();
                     p.editValue(() -> operation.accept(n));

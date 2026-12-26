@@ -222,7 +222,8 @@ final class TitleArtPanel {
         else {
             paint.draw(c, w, h, work.mouseX, work.mouseY, work.now);
             int part = (w - 6) / 4;
-            work.button(c, "art_cancel", t("cancel"), 3, 2, part - 1, 16, false, () -> {
+            work.panel.helpButton(c, 3, 2);
+            work.button(c, "art_cancel", t("cancel"), 20, 2, part - 18, 16, false, () -> {
                 if (paint.dirty()) confirm = true;
                 else work.panel.leavePaint(false);
             });

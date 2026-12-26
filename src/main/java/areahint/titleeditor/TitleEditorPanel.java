@@ -35,6 +35,7 @@ public final class TitleEditorPanel {
     private PreviewTransport transport;
     private TitleStudioPanel studio;
     private TitleQuickPanel quickOptions;
+    private final TitleHelp help = new TitleHelp(this);
     final TitleColorPicker colors = new TitleColorPicker(this);
     final TitleScene scene = new TitleScene(this);
     TitleWorkspace workspace;
@@ -144,6 +145,17 @@ public final class TitleEditorPanel {
         transport.seek(previous.position, draft.style());
     }
 
+    void helpButton(Canvas c, int x, int y) {
+        option(c, "shortcuts", "?", x, y, 16, 16, false, this::showHelp);
+        if (mouseX >= x && mouseX < x + 16 && mouseY >= y && mouseY < y + 16) hint(t("shortcuts") + "  F1");
+    }
+
+    private void showHelp() {
+        pauseProject();
+        wheelTargets.clear();
+        help.open(art != null, colors.active(), studio);
+    }
+
     void projectButton(Canvas c, int x, int y, int w, int h) {
         option(c, "projects", t("projects"), x, y, w, h, false, null);
     }
@@ -229,7 +241,7 @@ public final class TitleEditorPanel {
         else workspace.audio.library.importFailed();
     }
     public void importFiles(List<Path> paths) {
-        if (colors.active() || !draft.canEditTiming() || paths.isEmpty()) return;
+        if (help.visible || colors.active() || !draft.canEditTiming() || paths.isEmpty()) return;
         release();
         endEdit();
         if (scene.visible) {
@@ -296,6 +308,11 @@ public final class TitleEditorPanel {
         tooltip = null;
         hits.clear();
         wheelTargets.clear();
+        if (help.visible) {
+            help.draw(c, width, height);
+            drawTooltip(c, width);
+            return;
+        }
         colors.pointer(mouseX, mouseY);
         drawPage(c, width, height, mouseX, mouseY, nowMs);
         if (colors.active()) {
@@ -629,8 +646,8 @@ public final class TitleEditorPanel {
     // 高精度滚轮在同一控件内累计，跨面板移动时不把余量带入下一个控件。
     public boolean scroll(int x, int y, double amount, boolean ctrl, boolean shift) {
         if (!Double.isFinite(amount) || amount == 0 || workspace.dragging() || dragging != null) return true;
-        if (editing >= 0 || studio.editing()) return true;
-        for (Hit target : colors.active() ? hits : wheelTargets) {
+        if (!help.visible && (editing >= 0 || studio.editing())) return true;
+        for (Hit target : colors.active() && !help.visible ? hits : wheelTargets) {
             if (!target.contains(x, y)) continue;
             String id = target.id + (ctrl ? "+" : shift ? "-" : "");
             if (!id.equals(lastWheel) || amount * wheelRemainder < 0) wheelRemainder = 0;
@@ -642,7 +659,7 @@ public final class TitleEditorPanel {
             workspace.mouseX = x;
             workspace.mouseY = y;
             workspace.modifiers(ctrl, shift, false);
-            if (colors.active()) return colors.wheel(target.id, delta * (shift ? 10 : 1));
+            if (colors.active() && !help.visible) return colors.wheel(target.id, delta * (shift ? 10 : 1));
             target.wheel.accept(delta);
             return true;
         }
@@ -665,6 +682,16 @@ public final class TitleEditorPanel {
         pressedButton = button;
         workspace.modifiers(ctrl, shift, alt);
         workspace.pointer(x, y, ctrl || shift, nowMs);
+        if (help.visible) {
+            if (button == 0) for (Hit hit : hits) {
+                if (!hit.contains(x, y)) continue;
+                hit.action.run();
+                hits.clear();
+                wheelTargets.clear();
+                break;
+            }
+            return Action.NONE;
+        }
         if (button != 0) {
             if (colors.active() || hasProjects() && projects.visible() || scene.visible || expanded) return Action.NONE;
             if (art != null) {
@@ -804,6 +831,7 @@ public final class TitleEditorPanel {
         pressedButton = -1;
         dragging = null;
         if (art != null) art.release();
+        studio.endDrag();
         workspace.release();
         finishStep();
     }
@@ -818,6 +846,16 @@ public final class TitleEditorPanel {
     }
 
     public boolean key(int key, long nowMs, boolean ctrl, boolean shift) {
+        if (help.visible) {
+            help.key(key);
+            hits.clear();
+            wheelTargets.clear();
+            return true;
+        }
+        if (key == 290 && !workspace.dragging() && dragging == null) {
+            showHelp();
+            return true;
+        }
         if (colors.active()) return colors.key(key, ctrl, shift);
         if (scene.visible) {
             if (key == 256) scene.visible = false;
@@ -893,6 +931,7 @@ public final class TitleEditorPanel {
             return true;
         }
         if (studio.creating() && !expanded) {
+            if (key == 256 && workspace.inspector.closeMenu()) return true;
             if (workspace.dragging()) return true;
             if (workspace.shortcuts.navigate(key, ctrl, shift)) {
                 workspace.audio.stopAudition();
@@ -932,6 +971,7 @@ public final class TitleEditorPanel {
     }
 
     public boolean type(int cp) {
+        if (help.visible) return true;
         if (colors.active()) return colors.type(cp);
         if (hasProjects() && projects.visible()) return projects.type(cp);
         if (studio.editing()) return studio.type(cp);

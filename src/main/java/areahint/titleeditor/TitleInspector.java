@@ -24,6 +24,12 @@ final class TitleInspector {
     private final TitleWorkspace work;
     private final TitleTextInspector text;
     int page;
+    private boolean menu;
+    boolean closeMenu() {
+        boolean open = menu;
+        menu = false;
+        return open;
+    }
     private int effect, kind, component, motion;
     private int x, y, width, row;
     private Canvas c;
@@ -42,6 +48,7 @@ final class TitleInspector {
     }
 
     private void step(int delta) {
+        menu = false;
         do { page = Math.floorMod(page + delta, PAGES.length); } while (!available(page));
     }
 
@@ -69,12 +76,22 @@ final class TitleInspector {
                 () -> step(1));
         Layer layer = work.layer();
         String label = label(page) + (layer == null ? "" : " · " + (work.index() + 1));
-        work.button(c, "prop_page", label, x + 17, top, width - 34, title, true,
-                () -> step(1));
+        work.button(c, "prop_page", label, x + 17, top, width - 34, title, true, () -> menu = !menu);
+        if (work.mouseX >= x + 17 && work.mouseX < x + width - 17 && work.mouseY >= top && work.mouseY < top + title)
+            work.hint(label + " · " + t("properties") + " ▾");
         y = top + title + 2;
         int space = Math.min(182, h - title - 2);
         row = space / 7;
-        if (page == 6) view();
+        if (menu) {
+            int item = 0;
+            for (int i = 0; i < PAGES.length; i++) {
+                if (!available(i)) continue;
+                int target = i, column = item % 2, leftEdge = x + column * width / 2;
+                work.button(c, "jump_" + PAGES[i], label(i), leftEdge, y + item / 2 * row, width / 2 - 1,
+                        row - 1, page == i, () -> work.showProperties(target));
+                item++;
+            }
+        } else if (page == 6) view();
         else if (page == 4) library();
         else if (layer == null) work.panel.label(c, t("select") + " · " + t("layer"), x + 4, y + 4, width - 8, MUTED);
         else if (layer.locked) button(0, "unlock", t("lock") + " ×", true, () -> layer.locked = false);
@@ -139,7 +156,8 @@ final class TitleInspector {
             work.button(c, "key_" + id, keyed ? "◆" : "◇", x + field + 1, top, 18, row - 1, keyed,
                     () -> work.keyframe(channel));
         }
-        work.field(c, "prop_" + id, name + "  " + raw, raw, x, top, field, row - 1, text -> {
+        float step = channel == Property.SCALE || id.equals("stretch") ? .01f : 1;
+        work.studio.number(c, "prop_" + id, name + "  " + raw, raw, x, top, field, row - 1, step, min, max, text -> {
             float number = new BigDecimal(text).floatValue();
             if (!(number >= min && number <= max)) throw new IllegalArgumentException();
             set.accept(number);

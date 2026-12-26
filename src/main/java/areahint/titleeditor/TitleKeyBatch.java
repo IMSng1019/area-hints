@@ -132,6 +132,11 @@ final class TitleKeyBatch {
                     .add(new Copy(lane, key, lane.time(style, key) - first)));
         }
 
+        boolean matches(java.util.function.Predicate<Layer> includes) {
+            for (List<Copy> part : copies.values()) if (!includes.test(part.get(0).lane.layer)) return false;
+            return true;
+        }
+
         Map<Key, Lane> paste(Style style, long head) {
             if (head < 0 || head > TitleTimeline.MAX_END_MS) return null;
             Map<Clip, TitleKeyGroup.Clipboard> destinations = new LinkedHashMap<>();

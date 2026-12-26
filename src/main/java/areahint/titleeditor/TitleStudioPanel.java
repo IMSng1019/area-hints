@@ -679,7 +679,8 @@ final class TitleStudioPanel {
     }
 
     private TitleInput createInput(String id, String original, Consumer<String> update) {
-        int limit = id.startsWith("preview_") || id.equals("audio_search") ? 256 : id.endsWith("fixed") ? 128 : 16;
+        int limit = id.startsWith("preview_") || id.equals("audio_search") ? 256
+                : id.endsWith("fixed") ? 128 : id.equals("svg_name") ? 80 : 16;
         return new TitleInput(id, original, limit, update);
     }
 

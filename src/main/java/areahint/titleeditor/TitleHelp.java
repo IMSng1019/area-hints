@@ -38,6 +38,7 @@ final class TitleHelp {
                     {"Shift+Alt", "help_intersect"}, {"Ctrl+Shift+I", "help_inverse"}, {"Ctrl+D", "help_deselect"},
                     {"Ctrl+J", "help_layer_copy"}, {"Ctrl+X/C/V", "help_clipboard"}, {"Del", "help_erase"},
                     {"P / J", "paint_pen", "paint_heal"}, {"U / Shift+U", "paint_rect", "paint_ellipse"},
+                    {"G / Shift+G", "ramp_axis_hint"}, {"Ctrl+Shift+E", "project_export", "paint_vector"},
                     {"Page Up / Down", "paint_frame"}, {"Esc", "help_cancel"}
             }, {
                     {"H / S / V", "picker_h", "picker_s", "picker_v"}, {"R / G / B", "picker_r", "picker_g", "picker_b"},

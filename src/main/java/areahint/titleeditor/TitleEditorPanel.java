@@ -371,6 +371,16 @@ public final class TitleEditorPanel {
             hits.clear();
             return;
         }
+        if (paths.stream().anyMatch(TitleSvg::accepts)) {
+            if (hasProjects() && projects.visible()) { projects.error("asset_error"); return; }
+            if (!canPaint()) return;
+            if (quickOptions.visible()) quickOptions.close();
+            expanded = false;
+            paint(null, false);
+            art.drop(paths);
+            hits.clear();
+            return;
+        }
         if (editingComponent()) {
             for (Path path : paths) {
                 String name = path.getFileName().toString();

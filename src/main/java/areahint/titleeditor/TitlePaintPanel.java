@@ -6,6 +6,7 @@ import areahint.titleeditor.TitlePaint.Tool;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -52,6 +53,25 @@ final class TitlePaintPanel {
     }
 
     TitleArtwork save() throws IOException { return p.save(); }
+
+    TitleArtwork vectors(int scope) {
+        return TitleSvgWriter.visible(p.art, p.frame, scope == 0 ? -1 : p.selected, scope == 2 ? p.activePath : -1);
+    }
+
+    // 导入过程只读原稿。转换与容量检查全部完成后，再把所有新层作为一笔操作加入。
+    void addSvg(Path file) throws IOException {
+        TitleArtwork next = TitleSvg.read(file, p.art.width, p.art.height);
+        if (p.art.layers.size() + next.layers.size() > TitleArtwork.MAX_LAYERS) throw TitleSvgReader.limit();
+        p.change(() -> {
+            int at = p.selected + 1;
+            p.art.layers.addAll(at, next.layers);
+            p.select(at + next.layers.size() - 1);
+        });
+        pathEditor.select(0);
+        pathList = pan = original = playing = moving = false;
+        page = VECTOR;
+        revision = -1;
+    }
     // 从创作页直接进入对应的工具，操作仍在独立原稿上进行，取消不会污染时间轴。
     void tool(String name) {
         if ("crop".equals(name)) p.tool = Tool.SELECT;
@@ -138,7 +158,12 @@ final class TitlePaintPanel {
             case 66: choose(shift ? Tool.PENCIL : Tool.BRUSH); break;
             case 69: choose(Tool.ERASE); break;
             case 73: choose(Tool.PICK); break;
-            case 71: choose(shift ? Tool.GRADIENT : Tool.FILL); break;
+            case 71:
+                if (page == VECTOR && pathEditor.path() != null && pathEditor.path().mode == TitlePath.Mode.DRAW) {
+                    if (shift) p.change(() -> pathEditor.path().axis = null);
+                    else axisTool();
+                } else choose(shift ? Tool.GRADIENT : Tool.FILL);
+                break;
             case 77: choose(Tool.SELECT); break;
             case 87: choose(Tool.WAND); break;
             case 76: choose(Tool.LASSO); break;
@@ -170,6 +195,7 @@ final class TitlePaintPanel {
         work.button(c, "paint_" + id, text, x, y, w, h, active, action);
         if (work.mouseX < x || work.mouseY < y || work.mouseX >= x + w || work.mouseY >= y + h) return;
         switch (id) {
+            case "path_axis": work.hint(t("ramp_axis_hint")); break;
             case "mask": work.hint(name("mask_hint")); break;
             case "paths": work.hint(t("paths") + " · " + t("path_manage")); break;
             case "rasterize": work.hint(t("path_bake")); break;
@@ -226,8 +252,15 @@ final class TitlePaintPanel {
         }
     }
 
+    private void axisTool() {
+        pathList = pathEditor.moving = pan = moving = original = playing = false;
+        pathEditor.tool = TitlePathEditor.Tool.AXIS;
+        revision = -1;
+    }
+
     private void pathTools(int rail) {
         for (TitlePathEditor.Tool tool : TitlePathEditor.Tool.values()) {
+            if (tool == TitlePathEditor.Tool.AXIS) continue;
             String id = tool.name().toLowerCase(Locale.ROOT);
             String label = tool == TitlePathEditor.Tool.IN ? name("handle") + " 1"
                     : tool == TitlePathEditor.Tool.OUT ? name("handle") + " 2" : name(id);
@@ -240,8 +273,12 @@ final class TitlePaintPanel {
                     });
         }
         TitlePath path = pathEditor.path();
-        if (path != null && !path.hidden && path.mode != TitlePath.Mode.MOTION)
-            button("rasterize", name("rasterize"), 3, sy + sh * 7 / 8, rail - 1, row - 1, false, p::rasterize);
+        if (path != null && !path.hidden && path.mode != TitlePath.Mode.MOTION) {
+            int split = path.mode == TitlePath.Mode.DRAW ? rail / 2 : 0;
+            if (split > 0) button("path_axis", t("ramp_axis"), 3, sy + sh * 7 / 8, split - 1, row - 1,
+                    pathEditor.tool == TitlePathEditor.Tool.AXIS && !pathEditor.moving, this::axisTool);
+            button("rasterize", name("rasterize"), 3 + split, sy + sh * 7 / 8, rail - split - 1, row - 1, false, p::rasterize);
+        }
     }
 
     private void pathProperties(Plane plane) {
@@ -286,8 +323,9 @@ final class TitlePaintPanel {
         if (path.mode == TitlePath.Mode.DRAW)
             cell(7, 1, 2, "path_ramp", t("ramp"), path.ramp.used(), () -> work.panel.editGradient(null, p, path));
         if (path.mode != TitlePath.Mode.MOTION)
-            cell(7, 0, path.mode == TitlePath.Mode.DRAW ? 2 : 1, "path_stroke", name("stroke") + " " + path.size, path.size > 0, () -> p.change(() -> {
-                path.size = path.size == p.size && path.stroke == p.color ? 0 : p.size;
+            cell(7, 0, path.mode == TitlePath.Mode.DRAW ? 2 : 1, "path_stroke", name("stroke") + " "
+                    + java.math.BigDecimal.valueOf(path.strokeWidth()).stripTrailingZeros().toPlainString(), path.size > 0, () -> p.change(() -> {
+                path.strokeWidth(path.strokeWidth() == p.size && path.stroke == p.color ? 0 : p.size);
                 path.stroke = p.color;
             }));
     }

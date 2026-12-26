@@ -49,6 +49,7 @@ final class TitleBatchPanel {
     private void sync() {
         if (style != work.style()) {
             style = work.style();
+            rows.clear();
             selected.clear();
             focus = null;
             clipboard = null;
@@ -215,7 +216,10 @@ final class TitleBatchPanel {
     void shortcut(int key) {
         sync();
         if (key == 86) {
-            if (clipboard != null && !paste(clipboard, work.transport.position())) work.panel.warn("batch_conflict");
+            if (clipboard != null) {
+                if (!clipboard.matches(this::includes)) work.panel.warn("batch_filter_paste");
+                else if (!paste(clipboard, work.transport.position())) work.panel.warn("batch_conflict");
+            }
             return;
         }
         if (focus == null) return;

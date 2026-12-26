@@ -258,6 +258,22 @@ class TitleBatchTest extends TitleControls {
         assertTimes(550, 1050, 1550, 2450);
     }
 
+    @Test void changingTheFilterNeverPastesIntoRowsOutsideTheCurrentScope() {
+        setup();
+        key(65, true);
+        key(67, true);
+        click("batch_scope");
+        enter("seek", "12");
+        var before = json();
+        key(86, true);
+        assertEquals(before, json());
+        assertFalse(panel.canUndo());
+        click("batch_scope", "batch_scope", "batch_scope");
+        key(86, true);
+        assertEquals(List.of(1500L, 1600L), times(volume(), OPACITY));
+        assertEquals(List.of(500L, 600L), times(first(), X));
+    }
+
     @Test void trackFilterAndPagingKeepCompactRowsEditable() {
         setup();
         width = 320; height = 180;

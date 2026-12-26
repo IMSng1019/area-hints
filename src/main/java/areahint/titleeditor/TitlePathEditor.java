@@ -6,7 +6,7 @@ import areahint.titleeditor.TitlePath.Node;
 
 /** 钢笔新建节点时向两侧拉出控制柄，已有曲线可以分别调整两侧切线。 */
 final class TitlePathEditor {
-    enum Tool { PEN, LINE, RECT, ELLIPSE, NODE, IN, OUT }
+    enum Tool { PEN, LINE, RECT, ELLIPSE, NODE, IN, OUT, AXIS }
     private final TitlePaint p;
     Tool tool = Tool.PEN;
     int index;
@@ -127,13 +127,18 @@ final class TitlePathEditor {
             dragStart = path.copy();
             return true;
         }
+        if (tool == Tool.AXIS) {
+            if (path == null || path.hidden || path.mode != TitlePath.Mode.DRAW) return false;
+            dragStart = path.copy();
+            return true;
+        }
         if (tool == Tool.NODE || tool == Tool.IN || tool == Tool.OUT) {
             if (path == null) return false;
             if (tool == Tool.NODE) {
                 double best = Double.MAX_VALUE;
                 for (int i = 0; i < path.nodes.size(); i++) {
                     Node n = path.nodes.get(i);
-                    double d = Math.hypot(n.x - startX, n.y - startY);
+                    double d = Math.hypot(n.px() - startX, n.py() - startY);
                     if (d < best) { index = i; best = d; }
                 }
                 p.revision++;
@@ -166,6 +171,7 @@ final class TitlePathEditor {
             dy = Math.max(-n.y, Math.min(p.art.height - 1 - n.y, dy));
         }
         TitlePath current = path();
+        if (start.axis != null) current.axis = start.axis.translate(dx, dy);
         for (int i = 0; i < current.nodes.size(); i++) {
             Node from = start.nodes.get(i), to = current.nodes.get(i);
             to.x = from.x + dx;
@@ -179,6 +185,15 @@ final class TitlePathEditor {
         if (at < 0 || n == null) return;
         int u = at % p.art.width, v = at / p.art.width;
         p.editValue(() -> {
+            if (tool == Tool.AXIS && !moving && dragStart != null) {
+                TitlePath current = path();
+                boolean changed = startX != u || startY != v;
+                current.fill = changed || dragStart.fill;
+                current.gradient = changed || dragStart.gradient;
+                current.axis = changed ? TitleGradientAxis.line(startX + .5, startY + .5, u - startX, v - startY)
+                        : dragStart.axis;
+                return;
+            }
             if (dragStart != null) {
                 translate(dragStart, u - startX, v - startY);
                 return;
@@ -186,8 +201,8 @@ final class TitlePathEditor {
             switch (tool) {
                 case PEN: n.handles(n.x - u, n.y - v, u - n.x, v - n.y); break;
                 case NODE: n.x = u; n.y = v; break;
-                case IN: n.inX = u - n.x; n.inY = v - n.y; break;
-                case OUT: n.outX = u - n.x; n.outY = v - n.y; break;
+                case IN: n.clearPair(2); n.inX = u - n.x; n.inY = v - n.y; break;
+                case OUT: n.clearPair(4); n.outX = u - n.x; n.outY = v - n.y; break;
                 default: path().shape(startX, startY, u, v, tool == Tool.LINE, tool == Tool.ELLIPSE);
             }
         });
@@ -207,6 +222,15 @@ final class TitlePathEditor {
             }
         }
         if (path == null || path.hidden) return;
+        if (tool == Tool.AXIS && !moving && path.axis != null && path.gradient) {
+            TitleGradientAxis axis = path.axis;
+            for (int i = 0; i <= 40; i++) {
+                double f = i / 40.0;
+                mark(c, x, y, w, h, l, t, r, b, axis.x - .5 + f * axis.a, axis.y - .5 + f * axis.b,
+                        i == 0 || i == 40 ? 3 : 0, i == 0 ? 0xff74baff : 0xffffbf57);
+            }
+            return;
+        }
         Node current = node();
         int steps = Math.min(512, path.nodes.size() * 18);
         for (int i = 0; i <= steps; i++) {
@@ -214,12 +238,12 @@ final class TitlePathEditor {
             mark(c, x, y, w, h, l, t, r, b, path.point(f, false), path.point(f, true), 0, 0xb367e5c4);
         }
         for (Node n : path.nodes)
-            mark(c, x, y, w, h, l, t, r, b, n.x, n.y, 2, n == current ? 0xffffbf57 : 0xff67e5c4);
+            mark(c, x, y, w, h, l, t, r, b, n.px(), n.py(), 2, n == current ? 0xffffbf57 : 0xff67e5c4);
         for (int i = 1; i <= 16; i++) {
             double f = i / 16.0;
-            mark(c, x, y, w, h, l, t, r, b, current.x + f * current.inX, current.y + f * current.inY,
+            mark(c, x, y, w, h, l, t, r, b, current.px() + f * current.ix(), current.py() + f * current.iy(),
                     i == 16 ? 1 : 0, 0xff6fbbff);
-            mark(c, x, y, w, h, l, t, r, b, current.x + f * current.outX, current.y + f * current.outY,
+            mark(c, x, y, w, h, l, t, r, b, current.px() + f * current.ox(), current.py() + f * current.oy(),
                     i == 16 ? 1 : 0, 0xffff8585);
         }
     }

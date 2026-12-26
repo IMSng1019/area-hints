@@ -118,6 +118,29 @@ class TitleMultiPathTest extends TitleControls {
         point("paint_path_fill");
     }
 
+    @Test void vectorGradientAxisCanBeRedrawnReversedAndMovedWithTheWholeShape() {
+        click("paint_path_gradient", "paint_path_axis");
+        drag(3, 8, 16, 8);
+        assertEquals(sample(7, 5), sample(7, 14));
+        assertNotEquals(sample(7, 5), sample(13, 5));
+        int before = sample(7, 5);
+        click("paint_path_ramp", "ramp_reverse", "ramp_ok");
+        assertNotEquals(before, sample(7, 5));
+        click("paint_undo");
+        assertEquals(before, sample(7, 5));
+        panel.key(86, ++now);
+        drag(5, 5, 10, 10);
+        assertEquals(before, sample(12, 10));
+        click("art_insert");
+        assertEquals(17, project().get("version").getAsInt());
+        var restored = TitleProject.read(project());
+        assertNotNull(restored);
+        assertEquals(before, restored.styles.get(0).layers.get(2).art.frame(0, media).getRGB(12, 10));
+        var invalid = project();
+        plane(invalid).getAsJsonObject("path").getAsJsonObject("axis").addProperty("a", 0);
+        assertNull(TitleProject.read(invalid));
+    }
+
     @Test void vectorAlphaAndItsMidpointsSurviveRasterizationInArtworkHistory() {
         click("paint_path_ramp", "ramp_opacity");
         enter("ramp_alpha", "0");

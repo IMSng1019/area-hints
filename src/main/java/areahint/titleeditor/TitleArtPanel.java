@@ -23,6 +23,10 @@ final class TitleArtPanel {
     private TitlePaintPanel paint;
     private TitleScreenshotPanel screenshot;
     private boolean editing, waiting, confirm;
+    private boolean svg;
+    private int scope;
+    private String filename;
+    private Path exported;
     private float speed;
     private String message;
     private long until;
@@ -106,8 +110,21 @@ final class TitleArtPanel {
     }
 
     void drop(List<Path> paths) {
+        if (confirm) return;
+        if (paths.size() == 1 && TitleSvg.accepts(paths.get(0))) {
+            if (waiting || screenshot != null) { error("asset_error"); return; }
+            try {
+                if (paint == null) {
+                    start(TitleSvg.read(paths.get(0), 0, 0), false);
+                    paint.tool("vector");
+                } else paint.addSvg(paths.get(0));
+                message = null;
+                svg = false;
+            } catch (IOException | RuntimeException failure) { error(TitleSvg.error(failure)); }
+            return;
+        }
         try {
-            if (confirm || paths.size() != 1 || !TitleMedia.validImage(paths.get(0).getFileName().toString()))
+            if (svg || paths.size() != 1 || !TitleMedia.validImage(paths.get(0).getFileName().toString()))
                 throw new IOException();
             if (waiting || screenshot != null) {
                 screenshot = new TitleScreenshotPanel(this, TitleMedia.reference(paths.get(0)));
@@ -131,7 +148,7 @@ final class TitleArtPanel {
     }
 
     void alternate(String id, int button) {
-        if (!confirm && paint != null) paint.alternate(id, button);
+        if (!confirm && !svg && paint != null) paint.alternate(id, button);
     }
 
     void abort() {
@@ -140,6 +157,18 @@ final class TitleArtPanel {
     }
 
     boolean key(int key, boolean ctrl, boolean shift) {
+        if (svg) {
+            if (key == 256) svg = false;
+            else if (key == 257 || key == 335) {
+                if (exported != null) svg = false;
+                else exportSvg();
+            }
+            return true;
+        }
+        if (paint != null && !confirm && key == 69 && shift && ctrl) {
+            openSvg();
+            return true;
+        }
         if (key == 256) {
             if (paint == null && screenshot == null) work.panel.leavePaint(false);
             else confirm = !confirm;
@@ -215,9 +244,55 @@ final class TitleArtPanel {
                 });
     }
 
+    private void openSvg() {
+        exported = null;
+        message = null;
+        scope = 0;
+        if (filename == null) {
+            String project = work.panel.draft().projectName();
+            filename = TitleDocument.validName(project) ? project : "vector";
+        }
+        svg = true;
+    }
+
+    private void exportSvg() {
+        try {
+            exported = TitleSvg.write(media, filename, paint.vectors(scope));
+            message = null;
+        } catch (IOException failure) { error("project_write_error"); }
+        catch (RuntimeException invalid) { error(TitleSvg.error(invalid)); }
+    }
+
+    private void svgMenu(Canvas c, int width, int height) {
+        int w = Math.min(440, width - 24), x = (width - w) / 2, y = (height - 144) / 2;
+        c.box(x - 6, y - 6, x + w + 6, y + 150, 0xff182638);
+        work.panel.label(c, t("paint_vector") + " · SVG", x + 3, y + 4, w - 85, ACCENT);
+        work.button(c, "svg_done", t("project_back"), x + w - 78, y, 78, 17, false, () -> svg = false);
+        if (exported != null) {
+            work.panel.label(c, t("project_export") + " ✓", x + 2, y + 34, w - 4, ACCENT);
+            work.panel.label(c, "title-exports/" + exported.getFileName(), x + 2, y + 56, w - 4, WHITE);
+            work.button(c, "svg_copy", t("svg_copy"), x, y + 88, w, 19, false,
+                    () -> work.panel.copy(exported.toAbsolutePath().toString()));
+            return;
+        }
+        String[] modes = {"svg_visible", "svg_layer", "svg_path"};
+        work.button(c, "svg_scope", t(modes[scope]) + " >", x, y + 23, w, 18, true, () -> {
+            message = null;
+            scope = (scope + 1) % modes.length;
+        });
+        work.field(c, "svg_name", filename + ".svg", filename, x, y + 45, w, 18, value -> filename = value);
+        work.panel.label(c, "title-exports/ · " + t("svg_local"), x + 2, y + 70, w - 4, MUTED);
+        work.panel.label(c, t(scope == 2 ? "svg_path_hint" : "svg_hint"), x + 2, y + 87, w - 4, WHITE);
+        int half = work.panel.sound() == null ? 0 : w / 2;
+        if (half > 0) work.button(c, "svg_import", t("import_audio") + " SVG", x, y + 119, half - 2, 19,
+                false, work.panel.sound()::choose);
+        work.button(c, "svg_export", t("project_export") + " SVG", x + half, y + 119, w - half, 19, true, this::exportSvg);
+    }
+
     void draw(Canvas c, int w, int h) {
         c.box(0, 0, w, h, 0xff0c1520);
-        if (confirm) {
+        if (svg) svgMenu(c, w, h);
+        else if (confirm) {
             int x = w / 4;
             work.panel.label(c, t("project_dirty"), x, h / 2 - 18, w / 2, WHITE);
             work.button(c, "art_resume", t("project_back"), x, h / 2, x - 1, 18, true, () -> confirm = false);
@@ -228,7 +303,9 @@ final class TitleArtPanel {
             paint.draw(c, w, h, work.mouseX, work.mouseY, work.now);
             int part = (w - 6) / 4;
             work.panel.helpButton(c, 3, 2);
-            work.button(c, "art_cancel", t("cancel"), 20, 2, part - 18, 16, false, () -> {
+            int share = Math.min(52, part / 3);
+            work.button(c, "art_svg", "SVG", 20, 2, share - 1, 16, false, this::openSvg);
+            work.button(c, "art_cancel", t("cancel"), 20 + share, 2, part - 18 - share, 16, false, () -> {
                 if (paint.dirty()) confirm = true;
                 else work.panel.leavePaint(false);
             });
@@ -284,7 +361,7 @@ final class TitleArtPanel {
             paint.tool("vector");
         });
         if (work.panel.sound() != null)
-            work.button(c, "art_import", t("import_audio") + " PNG", left, y + 40, part - 2, 17, false, work.panel.sound()::choose);
+            work.button(c, "art_import", t("import_audio") + " PNG / SVG", left, y + 40, part - 2, 17, false, work.panel.sound()::choose);
         if (!files.isEmpty()) {
             work.button(c, "art_prev", "<", right, y + 40, 17, 17, false, () -> index = Math.floorMod(index - 1, files.size()));
             work.button(c, "art_open", files.get(index), right + 18, y + 40, part - 38, 17, false, () -> open(files.get(index)));
@@ -300,5 +377,6 @@ final class TitleArtPanel {
         }
         work.panel.label(c, t("image_only"), left + 2, y + 113, span - 4, MUTED);
         work.panel.label(c, t("shot_private"), left + 2, y + 129, span - 4, MUTED);
+        work.panel.label(c, t("svg_drop"), left + 2, y + 142, span - 4, MUTED);
     }
 }

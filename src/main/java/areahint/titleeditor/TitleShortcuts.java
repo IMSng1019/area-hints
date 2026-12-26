@@ -181,6 +181,7 @@ final class TitleShortcuts {
                 f.glow = from.glow;
                 f.ink = from.ink;
                 f.gradient = from.gradient;
+                f.ramp = from.ramp.copy();
                 f.background = from.background;
                 f.padding = from.padding;
             }

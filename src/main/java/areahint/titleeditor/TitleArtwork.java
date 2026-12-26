@@ -41,6 +41,12 @@ public final class TitleArtwork {
     }
 
     // 已栅格化的当前帧也可能从历史撤销回路径，版本判断必须包含这些历史快照。
+    boolean hasGradients() {
+        for (Plane plane : layers) if (plane.path != null && plane.path.ramp.used()) return true;
+        for (TitleArtwork old : history) if (old.hasGradients()) return true;
+        return false;
+    }
+
     boolean hasPaths() {
         for (Plane plane : layers) if (plane.path != null) return true;
         for (TitleArtwork old : history) if (old.hasPaths()) return true;

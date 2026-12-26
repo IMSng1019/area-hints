@@ -215,6 +215,9 @@ final class TitleProjectCodec {
 
     // 读写共用能力判定。原稿历史、组件和未启用样式中的高级功能同样需要保留。
     private static int extensionVersion(TitleProject project, List<TitleArtwork> art) {
+        for (Style style : project.styles) for (Layer layer : style.layers) if (layer.format.ramp.used()) return 13;
+        for (List<Layer> group : project.components) for (Layer layer : group) if (layer.format.ramp.used()) return 13;
+        for (TitleArtwork original : art) if (original.hasGradients()) return 13;
         for (TitleAnimation motion : project.animations) if (motion.colors()) return 12;
         for (Style style : project.styles) if (hasColors(style.layers)) return 12;
         for (List<Layer> component : project.components) if (hasColors(component)) return 12;
@@ -264,7 +267,7 @@ final class TitleProjectCodec {
         if (raw == null || !raw.isJsonObject()) return null;
         JsonObject data = raw.getAsJsonObject();
         try {
-            int version = integer(data, "version", 1, 12);
+            int version = integer(data, "version", 1, 13);
             if (version == 1) return new TitleProject(readTiming(data));
             List<TitleArtwork> art = new ArrayList<>();
             if (version >= 6) {
@@ -533,6 +536,7 @@ final class TitleProjectCodec {
         row.addProperty("font", f.font);
         row.addProperty("ink", f.ink);
         row.addProperty("gradient", f.gradient);
+        if (f.ramp.used()) row.add("ramp", TitleGradientCodec.write(f.ramp, false));
         row.addProperty("align", f.align.name());
         row.addProperty("fit", f.fit.name());
         row.addProperty("anchor", f.anchor.name());
@@ -600,6 +604,7 @@ final class TitleProjectCodec {
             throw new IllegalArgumentException("font");
         f.ink = string(row, "ink");
         f.gradient = string(row, "gradient");
+        if (row.has("ramp")) f.ramp = TitleGradientCodec.read(row.getAsJsonObject("ramp"), false);
         if (!f.ink.matches("#[0-9a-fA-F]{6}") || !f.gradient.isEmpty() && !f.gradient.matches("#[0-9a-fA-F]{6}"))
             throw new IllegalArgumentException("color");
         f.align = TitleFormat.Align.valueOf(string(row, "align"));

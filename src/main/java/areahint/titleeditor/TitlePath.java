@@ -40,6 +40,7 @@ final class TitlePath {
     }
 
     final List<Node> nodes = new ArrayList<>();
+    TitleGradient ramp = new TitleGradient();
     Mode mode = Mode.DRAW;
     boolean closed, fill, gradient, mirrorX, mirrorY;
     int stroke = -1, size = 1, color = -1, end = -1;
@@ -47,6 +48,7 @@ final class TitlePath {
     TitlePath copy() {
         TitlePath result = new TitlePath();
         result.mode = mode;
+        result.ramp = ramp.copy();
         result.closed = closed;
         result.fill = fill;
         result.gradient = gradient;
@@ -63,7 +65,7 @@ final class TitlePath {
     static boolean same(TitlePath a, TitlePath b) {
         if (a == b) return true;
         if (a == null || b == null || a.mode != b.mode || a.closed != b.closed || a.fill != b.fill
-                || a.gradient != b.gradient || a.mirrorX != b.mirrorX || a.mirrorY != b.mirrorY
+                || a.gradient != b.gradient || !a.ramp.sameAs(b.ramp) || a.mirrorX != b.mirrorX || a.mirrorY != b.mirrorY
                 || a.stroke != b.stroke || a.size != b.size || a.color != b.color || a.end != b.end
                 || a.nodes.size() != b.nodes.size()) return false;
         for (int i = 0; i < a.nodes.size(); i++) if (!a.nodes.get(i).same(b.nodes.get(i))) return false;
@@ -127,11 +129,24 @@ final class TitlePath {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             if (fill || mode == Mode.MASK && closed) {
                 java.awt.Rectangle b = curve.getBounds();
-                if (mode == Mode.MASK) g.setColor(Color.WHITE);
+                if (mode == Mode.MASK || gradient && ramp.used()) g.setColor(Color.WHITE);
                 else if (gradient) g.setPaint(new GradientPaint(b.x, b.y, new Color(color, true),
                         b.x + Math.max(1, b.width), b.y + b.height, new Color(end, true)));
                 else g.setColor(new Color(color, true));
                 g.fill(curve);
+                if (gradient && ramp.used() && mode == Mode.DRAW) {
+                    // 先取得形状的抗锯齿覆盖率，再采样与画笔一致的色标，描边最后叠加。
+                    int[] pixels = image.getRGB(0, 0, width, height, null, 0, width);
+                    for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
+                        int i = y * width + x;
+                        if (pixels[i] == 0) continue;
+                        double u = (x + .5 - b.x) / Math.max(1, b.width), v = (y + .5 - b.y) / Math.max(1, b.height);
+                        double t = ramp.geometry == TitleGradient.Geometry.RADIAL ? Math.hypot(2 * u - 1, 2 * v - 1)
+                                : ramp.geometry == TitleGradient.Geometry.REFLECTED ? Math.abs(u + v - 1) : (u + v) / 2;
+                        pixels[i] = TitlePaintComposite.alpha(ramp.sample(color, end, t), pixels[i] >>> 24);
+                    }
+                    image.setRGB(0, 0, width, height, pixels, 0, width);
+                }
             }
             if (size > 0 || mode == Mode.MASK && !closed) {
                 g.setColor(mode == Mode.MASK ? Color.WHITE : new Color(stroke, true));
@@ -161,6 +176,7 @@ final class TitlePath {
         data.addProperty("closed", closed);
         data.addProperty("fill", fill);
         data.addProperty("gradient", gradient);
+        if (ramp.used()) data.add("ramp", TitleGradientCodec.write(ramp, true));
         data.addProperty("mirrorX", mirrorX);
         data.addProperty("mirrorY", mirrorY);
         data.addProperty("size", size);
@@ -188,6 +204,7 @@ final class TitlePath {
         path.closed = flag(data, "closed");
         path.fill = flag(data, "fill");
         path.gradient = flag(data, "gradient");
+        if (data.has("ramp")) path.ramp = TitleGradientCodec.read(data.getAsJsonObject("ramp"), true);
         path.mirrorX = flag(data, "mirrorX");
         path.mirrorY = flag(data, "mirrorY");
         path.size = integer(data, "size", 0, 12);

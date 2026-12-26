@@ -83,6 +83,7 @@ final class TitleColorPicker {
         projectOffset = 0;
         panel.draft().project().eachLayer(layer -> {
             if (layer.color != null) addProject(display(layer.color));
+            for (TitleGradient.Stop stop : layer.format.ramp.stops) addProject(stop.argb);
             if (!layer.format.gradient.isEmpty()) addProject(display(layer.format.gradient));
             if (layer.format.background > 0 || layer.format.outline > 0) addProject(display(layer.format.ink));
             for (TitleTimeline.Clip clip : layer.clips) {
@@ -97,6 +98,7 @@ final class TitleColorPicker {
                 if (path == null || path.mode != TitlePath.Mode.DRAW) continue;
                 if (path.fill) addProject(path.color);
                 if (path.gradient) addProject(path.end);
+                for (TitleGradient.Stop stop : path.ramp.stops) addProject(stop.argb);
                 if (path.size > 0) addProject(path.stroke);
             }
         });

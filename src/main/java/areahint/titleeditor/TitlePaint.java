@@ -30,6 +30,7 @@ final class TitlePaint {
     TitleArtwork art;
     TitlePaintComposite raster;
     int selected, frame, revision;
+    TitleGradient ramp = new TitleGradient();
     int color = 0xffffce57, secondary = 0xff8b4819, size = 1, tolerance = 16;
     boolean symmetryX, symmetryY, mask;
     Tool tool = PENCIL;
@@ -531,7 +532,9 @@ final class TitlePaint {
                 int sx = symmetryX && (u < w / 2) != (a < w / 2) ? w - 1 - u : u;
                 int sy = symmetryY && (v < h / 2) != (b < h / 2) ? h - 1 - v : v;
                 int ratio = Math.max(0, Math.min(255, 255 * ((sx - a) * dx + (sy - b) * dy) / norm));
-                dot(u, v, masking ? ratio : mix(color, secondary, ratio), 255);
+                if (ramp.used() && !masking) dot(u, v, ramp.sample(color, secondary,
+                        ramp.projection(sx - a, sy - b, dx, dy)), 255);
+                else dot(u, v, masking ? ratio : mix(color, secondary, ratio), 255);
             }
         }
 

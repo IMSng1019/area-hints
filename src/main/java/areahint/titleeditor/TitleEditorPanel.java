@@ -36,6 +36,7 @@ public final class TitleEditorPanel {
     private TitleStudioPanel studio;
     private TitleQuickPanel quickOptions;
     private final TitleHelp help = new TitleHelp(this);
+    TitleGradientPanel gradient;
     final TitleColorPicker colors = new TitleColorPicker(this);
     final TitleScene scene = new TitleScene(this);
     TitleWorkspace workspace;
@@ -103,6 +104,7 @@ public final class TitleEditorPanel {
     void load(TitleDraft next) {
         scene.clear();
         art = null;
+        gradient = null;
         editing = -1;
         invalid = false;
         input = null;
@@ -154,7 +156,7 @@ public final class TitleEditorPanel {
     private void showHelp() {
         pauseProject();
         wheelTargets.clear();
-        help.open(art != null, colors.active(), studio);
+        help.open(art != null, colors.active() || gradient != null, studio);
     }
 
     void projectButton(Canvas c, int x, int y, int w, int h) {
@@ -166,7 +168,7 @@ public final class TitleEditorPanel {
     String t(String name) { return translate.apply("areahint.title_editor." + name); }
     String panLabel() { return translate.apply("vizedit.tool.pan"); }
     // 视口变换仅用于创作画布，切到全屏时按 HUD 原始坐标绘制。
-    public float zoom() { return studio.creating() && !expanded && !colors.active() ? workspace.canvas.zoom : 1; }
+    public float zoom() { return studio.creating() && !expanded && !colors.active() && gradient == null ? workspace.canvas.zoom : 1; }
     public float viewX() { return zoom() == 1 ? 0 : workspace.canvas.viewX; }
     public float viewY() { return zoom() == 1 ? 0 : workspace.canvas.viewY; }
     public TitleDraft draft() { return draft; }
@@ -184,7 +186,7 @@ public final class TitleEditorPanel {
     }
     public boolean useLive() { return live; }
     public boolean standardPreview() { return live && initialStyle.equals(draft.titleStyle()) && !studio.creating() && !studio.simulating() && !draft.project().advanced(); }
-    public void bounds(TitleLayout.Bounds box) { if (studio.creating() && !expanded && !colors.active()) workspace.canvas.bounds(box); }
+    public void bounds(TitleLayout.Bounds box) { if (studio.creating() && !expanded && !colors.active() && gradient == null) workspace.canvas.bounds(box); }
     public void liveContext(TitleContext context) {
         localContext = context;
         studio.liveContext(context == null ? null : context.withStyle(draft.titleStyle()));
@@ -242,7 +244,7 @@ public final class TitleEditorPanel {
         else workspace.audio.library.importFailed();
     }
     public void importFiles(List<Path> paths) {
-        if (help.visible || colors.active() || !draft.canEditTiming() || paths.isEmpty()) return;
+        if (help.visible || colors.active() || gradient != null || !draft.canEditTiming() || paths.isEmpty()) return;
         release();
         endEdit();
         if (scene.visible) {
@@ -319,7 +321,15 @@ public final class TitleEditorPanel {
             // 部分宿主将文字延后提交，不能靠覆盖矩形遮住底层工具栏。
             colors.draw(c, width, height);
             drawTooltip(c, width);
+        } else if (gradient != null) {
+            gradient.draw(c, width, height);
+            drawTooltip(c, width);
         } else drawPage(c, width, height, mouseX, mouseY, nowMs);
+    }
+
+    void editGradient(TitleProject.Layer layer, TitlePaint paint, TitlePath path) {
+        pauseProject();
+        gradient = new TitleGradientPanel(this, layer, paint, path);
     }
 
     void colorPreview(Canvas c, int x, int y, int w, int h, int viewportW, int viewportH) {
@@ -707,7 +717,7 @@ public final class TitleEditorPanel {
             return Action.NONE;
         }
         if (button != 0) {
-            if (colors.active() || hasProjects() && projects.visible() || scene.visible || expanded) return Action.NONE;
+            if (gradient != null || colors.active() || hasProjects() && projects.visible() || scene.visible || expanded) return Action.NONE;
             if (art != null) {
                 for (Hit hit : hits) if (hit.contains(x, y)) {
                     endEdit();
@@ -743,6 +753,11 @@ public final class TitleEditorPanel {
             }
             if (colors.active()) {
                 if (colors.press(id) && hit.action != null) hit.action.run();
+                return Action.NONE;
+            }
+            if (gradient != null) {
+                if (gradient.press(id) && hit.action != null) hit.action.run();
+                hits.clear();
                 return Action.NONE;
             }
             if (hasProjects() && projects.visible()) {
@@ -814,7 +829,7 @@ public final class TitleEditorPanel {
             finishStep();
             return Action.NONE;
         }
-        if (!colors.active()) endEdit();
+        if (!colors.active() && gradient == null) endEdit();
         return Action.NONE;
     }
 
@@ -871,6 +886,7 @@ public final class TitleEditorPanel {
             return true;
         }
         if (colors.active()) return colors.key(key, ctrl, shift);
+        if (gradient != null) return gradient.key(key, ctrl, shift);
         if (scene.visible) {
             if (key == 256) scene.visible = false;
             return true;
@@ -987,6 +1003,7 @@ public final class TitleEditorPanel {
     public boolean type(int cp) {
         if (help.visible) return true;
         if (colors.active()) return colors.type(cp);
+        if (gradient != null) return gradient.type(cp);
         if (hasProjects() && projects.visible()) return projects.type(cp);
         if (studio.editing()) return studio.type(cp);
         return editing >= 0 && input.type(cp);
@@ -1007,7 +1024,7 @@ public final class TitleEditorPanel {
 
     // 仅在松开鼠标或结束输入时比较一次，避免逐帧序列化或让播放头移动产生历史。
     private void finishStep() {
-        if (pending == null || colors.active() || editing >= 0 || studio.editing() || workspace.dragging()) return;
+        if (pending == null || colors.active() || gradient != null || editing >= 0 || studio.editing() || workspace.dragging()) return;
         if (!pending.data.sameContent(draft)) {
             history.push(pending);
             if (hasProjects()) projects.changed();

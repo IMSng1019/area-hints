@@ -164,12 +164,16 @@ final class TitleTypeset {
         }
     }
 
-    private static String color(String base, String last, int i, int count) {
-        // 保留整段和逐字闪烁色；普通 RGB 在字素之间插值，不按 UTF-16 单位分色。
-        if (last.isEmpty() || i == 0 || base.length() != 7 || base.charAt(0) != '#') return base;
+    private String color(String base, String last, int i, int count) {
+        // 按可见字素比例投影，动态闪烁色仍由原生绘制端求值。
+        if (count < 2 || base.length() != 7 || base.charAt(0) != '#') return base;
+        boolean custom = format.ramp.used();
+        if (!custom && (last.isEmpty() || i == 0)) return base;
         try {
-            int a = Integer.parseInt(base.substring(1), 16), b = Integer.parseInt(last.substring(1), 16);
-            return TitleColor.rgb(TitleColor.mix(a, b, i / (double) (count - 1)), false);
+            int a = Integer.parseInt(base.substring(1), 16);
+            int b = last.isEmpty() ? a : Integer.parseInt(last.substring(1), 16);
+            double t = i / (double) (count - 1);
+            return custom ? TitleColor.rgb(format.ramp.sample(a, b, t), true) : TitleColor.rgb(TitleColor.mix(a, b, t), false);
         } catch (NumberFormatException invalid) {
             return base;
         }

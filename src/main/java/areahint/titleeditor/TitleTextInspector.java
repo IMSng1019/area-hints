@@ -305,7 +305,8 @@ final class TitleTextInspector {
 
     private void color(int i, String id, String value, boolean optional, Consumer<String> update) {
         String label = t(id) + " " + (value.isEmpty() ? t("off") : value);
-        int clear = optional && !value.isEmpty() ? 18 : 0;
+        Layer layer = work.layer();
+        int clear = optional && (!value.isEmpty() || layer.format.ramp.used()) ? 18 : 0;
         int space = width;
         if (work.clip() != null) {
             Property channel = optional ? Property.GRADIENT : Property.INK;
@@ -313,6 +314,26 @@ final class TitleTextInspector {
             space -= 19;
             work.button(canvas, "key_" + id, keyed ? "◆" : "◇", x + space + 1, y(i), 18, row - 1, keyed,
                     () -> work.keyframe(channel));
+        }
+        if (optional) {
+            int span = Math.max(20, Math.min(space / 4, 46));
+            space -= span + 2;
+            int start = work.studio.displayColor(layer);
+            int end = value.isEmpty() ? start : TitleColor.display(value);
+            int left = x + space + 2;
+            for (int dx = 0; dx < span; dx++) {
+                int rgb = layer.format.ramp.sample(start, end, dx / (double) (span - 1));
+                canvas.box(left + dx, y(i), left + dx + 1, y(i) + row - 1, rgb);
+            }
+            int mid = left + span / 2;
+            canvas.box(mid - 3, y(i) + row / 2 - 1, mid + 4, y(i) + row / 2 + 2, 0xff172336);
+            canvas.box(mid - 1, y(i) + row / 2 - 3, mid + 2, y(i) + row / 2 + 4, 0xff172336);
+            canvas.box(mid - 2, y(i) + row / 2, mid + 3, y(i) + row / 2 + 1, WHITE);
+            canvas.box(mid, y(i) + row / 2 - 2, mid + 1, y(i) + row / 2 + 3, WHITE);
+            work.region("gradient_editor", left, y(i), span, row - 1,
+                    () -> work.panel.editGradient(layer, null, null));
+            if (work.mouseX >= left && work.mouseX < left + span && work.mouseY >= y(i) && work.mouseY < y(i) + row)
+                work.hint(t("ramp"));
         }
         int chip = Math.min(row, 20);
         if (work.tracks.keys.swatch(canvas, optional ? Property.GRADIENT : Property.INK, id, x, y(i), chip, row - 1))
@@ -324,7 +345,10 @@ final class TitleTextInspector {
             else update.accept(TitleColor.hex(TitleColor.parse(raw, false), false));
         });
         if (clear > 0) work.button(canvas, "clear_" + id, "×", x + space - clear + 1, y(i), clear - 1,
-                row - 1, false, () -> update.accept(""));
+                row - 1, false, () -> {
+                    update.accept("");
+                    layer.format.ramp = new TitleGradient();
+                });
     }
 
     private void appearance(Layer layer, TitleFormat f) {

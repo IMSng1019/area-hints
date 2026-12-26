@@ -12,6 +12,7 @@ public final class TitleFormat {
     public enum Anchor { FLOW, SCREEN, GROUP, LAYER }
 
     public String font = "", ink = "#101820", gradient = "";
+    TitleGradient ramp = new TitleGradient();
     public Align align = Align.CENTER;
     public Fit fit = Fit.AUTO;
     public Anchor anchor = Anchor.FLOW;
@@ -28,6 +29,7 @@ public final class TitleFormat {
         f.font = font;
         f.ink = ink;
         f.gradient = gradient;
+        f.ramp = ramp.copy();
         f.align = align;
         f.fit = fit;
         f.anchor = anchor;
@@ -52,7 +54,7 @@ public final class TitleFormat {
 
     // 字体单独兼容旧设置。跨工程的引用比较由所属图层列表按目标位置完成。
     boolean sameAs(TitleFormat f) {
-        return ink.equals(f.ink) && gradient.equals(f.gradient) && align == f.align && fit == f.fit
+        return ink.equals(f.ink) && gradient.equals(f.gradient) && ramp.sameAs(f.ramp) && align == f.align && fit == f.fit
                 && anchor == f.anchor && vertical == f.vertical && shadow == f.shadow && spacing == f.spacing
                 && leading == f.leading && minWidth == f.minWidth && maxWidth == f.maxWidth && padding == f.padding
                 && outline == f.outline && glow == f.glow && background == f.background

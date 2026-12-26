@@ -32,6 +32,7 @@ final class TitlePaintPanel {
     private double baseScale;
     private int revision = -1, cachedFrame;
     private int[] pixels, samplePixels;
+    private int sampledRevision = -1;
     private long started;
     private int x, y, w, h, left, top, right, bottom;
     private int sx, sy, sw, sh, row;
@@ -263,8 +264,10 @@ final class TitlePaintPanel {
                 path.end = p.secondary;
             }));
         }
+        if (path.mode == TitlePath.Mode.DRAW)
+            cell(7, 1, 2, "path_ramp", t("ramp"), path.ramp.used(), () -> work.panel.editGradient(null, p, path));
         if (path.mode != TitlePath.Mode.MOTION)
-            cell(7, 0, 1, "path_stroke", name("stroke") + " " + path.size, path.size > 0, () -> p.change(() -> {
+            cell(7, 0, path.mode == TitlePath.Mode.DRAW ? 2 : 1, "path_stroke", name("stroke") + " " + path.size, path.size > 0, () -> p.change(() -> {
                 path.size = path.size == p.size && path.stroke == p.color ? 0 : p.size;
                 path.stroke = p.color;
             }));
@@ -276,7 +279,16 @@ final class TitlePaintPanel {
             String id = tool.name().toLowerCase(Locale.ROOT);
             String label = tool == Tool.SELECT ? t("select") : name(id);
             int x = 3 + (rail * (i % 2)) / 2, y = sy + sh * (i / 2) / 8;
-            button(id, label, x, y, rail / 2 - 1, row - 1, !pan && !moving && p.tool == tool, () -> choose(tool));
+            int extra = tool == Tool.GRADIENT ? Math.max(13, rail / 7) : 0;
+            button(id, label, x, y, rail / 2 - 1 - extra, row - 1, !pan && !moving && p.tool == tool, () -> choose(tool));
+            if (extra > 0) {
+                button("ramp", "+", x + rail / 2 - extra, y, extra - 1, row - 1, p.ramp.used(), () -> {
+                    choose(Tool.GRADIENT);
+                    work.panel.editGradient(null, p, null);
+                });
+                if (work.mouseX >= x + rail / 2 - extra && work.mouseX < x + rail / 2 && work.mouseY >= y
+                        && work.mouseY < y + row) work.hint(t("ramp"));
+            }
         }
     }
 
@@ -512,6 +524,10 @@ final class TitlePaintPanel {
     }
 
     void colorPreview(Canvas c, int left, int top, int width, int height) {
+        if (sampledRevision != p.revision) {
+            samplePixels = p.raster.composite(p.art, p.frame);
+            sampledRevision = p.revision;
+        }
         work.panel.colors.artwork(c, left, top, width, height, p.art.width, p.art.height,
                 (px, py) -> samplePixels[py * p.art.width + px]);
     }
@@ -607,6 +623,7 @@ final class TitlePaintPanel {
             cachedFrame = frame;
             pixels = original ? p.raster.read(p.plane().source, 0) : p.raster.composite(p.art, frame);
             samplePixels = pixels;
+            sampledRevision = p.revision;
             if (onion && p.art.frames > 1 && !playing && !original) {
                 pixels = pixels.clone();
                 int[] under = p.raster.composite(p.art, Math.floorMod(frame - 1, p.art.frames));

@@ -1,6 +1,6 @@
 # 沿岸手记 · 12 套原创域名跳字
 
-[下载全部工程（ZIP，约 25 KB）](Coastal-Notes.zip) · [查看 S8 原版实测结果](../plans/2026-12-25-area-title-editor-s8.md)
+[下载全部工程（ZIP，约 25 KB）](Coastal-Notes.zip) · [新版时长与交接实测](../plans/2026-12-26-area-title-editor-s9-s11-acceptance.md) · [S8 原版实测](../plans/2026-12-25-area-title-editor-s8.md)
 
 每个作品名链接到一份独立的 `.areahints`。点击左侧缩略图可以放大查看第 20 刻的游戏内预览。图中“南渡”和“雾起”来自测试世界。作品会读取你自己的域名、联合域名、颜色和副字幕。
 

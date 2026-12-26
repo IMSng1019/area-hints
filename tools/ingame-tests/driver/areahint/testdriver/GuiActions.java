@@ -521,7 +521,8 @@ public final class GuiActions {
                     throw new IllegalStateException("不在跳字编辑器");
                 String key = request.get("key").getAsString();
                 if ("F1".equals(key)) sendKey(screen, false, "KEY_F1", 59, 290);
-                else if ("J".equals(key) || "K".equals(key) || "X".equals(key))
+                else if ("F9".equals(key)) sendKey(screen, false, "KEY_F9", 67, 298);
+                else if ("J".equals(key) || "K".equals(key) || "U".equals(key) || "X".equals(key))
                     sendKey(screen, false, "KEY_" + key, 0, key.charAt(0));
                 else throw new IllegalArgumentException("不支持的跳字测试按键");
                 return true;

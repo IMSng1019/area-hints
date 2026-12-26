@@ -22,6 +22,18 @@ def button(x=20, y=40, hit=True, **kwargs):
 
 
 class GuiContractTest(unittest.TestCase):
+    def test_workspace_keeps_first_error_if_unsaved_draft_interrupts_cleanup(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock, patch
+        ui = Mock()
+        ui.game.config.return_value = {}
+        ui.leave.side_effect = AssertionError("仍在未保存确认页")
+        with patch.object(gui_cases, "session", return_value=nullcontext(ui)), \
+                patch.object(gui_cases, "_open_title_editor", side_effect=AssertionError("缺失目标控件")):
+            with self.assertRaisesRegex(AssertionError, "缺失目标控件"):
+                gui_cases.title_workspace(SimpleNamespace())
+        ui.leave.assert_called_once()
+
     def test_title_rule_case_uses_the_shared_screen_and_requires_distinct_evidence(self):
         def by_id(loader, mc):
             return {item.id: item for item in gui_cases.scenarios(SimpleNamespace(loader=loader, mc=mc))}
@@ -30,6 +42,13 @@ class GuiContractTest(unittest.TestCase):
             self.assertTrue(scenario.visual)
             self.assertEqual(scenario.player_states, ("title.rule-preview", "title.rule-gate", "title.rule-bridge",
                                                       "title.rule-union"))
+            advanced = by_id(loader, mc)["gui.title-advanced"]
+            self.assertTrue(advanced.visual and advanced.fresh_client)
+            self.assertEqual(advanced.player_states, ("advanced.gradient", "advanced.gallery", "advanced.keys", "advanced.paths",
+                                                      "advanced.component", "advanced.preview", "advanced.hud"))
+            linked = by_id(loader, mc)["gui.title-advanced-import"]
+            self.assertTrue(linked.visual and linked.fresh_client)
+            self.assertEqual(linked.player_states, ("linked.original", "linked.edited", "linked.hud"))
             recolor = by_id(loader, mc)["gui.title-recolor"]
             self.assertTrue(recolor.visual and recolor.fresh_client)
             self.assertEqual(recolor.player_states, ("recolor.from-package", "recolor.edited", "recolor.playback"))
@@ -56,6 +75,8 @@ class GuiContractTest(unittest.TestCase):
         self.assertNotIn("gui.title-workspace", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-tools", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-recolor", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-advanced", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-advanced-import", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-typography", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-audio", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-export", by_id("forge", "1.7.10"))

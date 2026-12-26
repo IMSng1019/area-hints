@@ -1044,6 +1044,7 @@ def title_workspace(ctx):
             ui.screen("AreasHintConfigScreen")
             ui.leave()
 
+        error = None
         try:
             game.place(288.5, 16.5)
             game.call("look", yaw=0.0, pitch=85.0)
@@ -1110,13 +1111,22 @@ def title_workspace(ctx):
             assert abs(top / scale - (view["height"] // 4 + layer["y"])) <= 3, measured
             ctx.record_player_state("title.transformed", frames[0] + ".png")
             ui.evidence["checks"].append("真实 HUD 字形位置包含画布位移和末关键帧偏移")
+        except Exception as exc:
+            error = exc
+            raise
         finally:
-            ui.leave()
-            if game.config().get("titleProject"):
-                _open_title_editor(ui)
-                click("tab_rules", "delete_rule", "tab_layers", "style+", "delete_style", "tab_quick", "reset")
-                apply()
-                assert not game.config().get("titleProject")
+            # 未保存确认页会挡住清理时的 Esc，保留实际失败的控件或画面断言。
+            try:
+                ui.leave()
+                if game.config().get("titleProject"):
+                    _open_title_editor(ui)
+                    click("tab_rules", "delete_rule", "tab_layers", "style+", "delete_style", "tab_quick", "reset")
+                    apply()
+                    assert not game.config().get("titleProject")
+            except Exception as cleanup:
+                if error is None:
+                    raise
+                error.add_note(f"恢复创作工作区失败：{cleanup}")
 
 
 def _check_title_reveal(first, complete):
@@ -1542,6 +1552,14 @@ def scenarios(target):
                               title_editor_rules, visual=True,
                               player_states=("title.rule-preview", "title.rule-gate", "title.rule-bridge",
                                              "title.rule-union")))
+        from title_advanced_cases import title_advanced, title_advanced_import
+        cases.append(Scenario("gui.title-advanced", "色标、关键帧框选、多路径和嵌套组件组合创作与实播",
+                              title_advanced, visual=True, fresh_client=True,
+                              player_states=("advanced.gradient", "advanced.gallery", "advanced.keys", "advanced.paths",
+                                             "advanced.component", "advanced.preview", "advanced.hud")))
+        cases.append(Scenario("gui.title-advanced-import", "全新客户端导入星港、同步编辑两侧嵌套组件与实播",
+                              title_advanced_import, visual=True, fresh_client=True,
+                              player_states=("linked.original", "linked.edited", "linked.hud")))
         from title_tool_cases import title_recolor, title_tools
         cases.append(Scenario("gui.title-recolor", "干净客户端导入暮潮、改色、重新导出与实播",
                               title_recolor, visual=True, fresh_client=True,

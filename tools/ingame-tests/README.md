@@ -64,6 +64,16 @@ Fabric 1.20.4 和 26.3 的 OpenGL 用例还会在进入编辑器前保留游戏�
 
 用 `--case gui.title-recolor` 在全新客户端导入[已保存的《暮潮》](../../docs/area-title-tools/暮潮.areahints)。接收端以自己的域名“青石渡口北岸”预览，收藏新色、放大查看，改名为“新岸”后重新导出。脚本逐字段比对两个包，允许改动工程名和第二个颜色关键帧。对照原预览、改色后预览及实播笔画像素数，核实本地色板没有进入工程。
 
+用 `--case gui.title-advanced` 从空白界面创建《星港》。脚本通过真实控件编辑三色渐变、切换预设、收藏、撤销和重做，按 U 过滤属性，跨行框选四点、拉伸并按 F9 缓动。随后在同一图层画三个形状，挖空、填色并建立两级链接。导出工程和应用后配置须一致。报告保留渐变编辑、渐变库、框选结果、路径、源时间轴、全屏预览和 HUD 截图。
+
+用 `--case gui.title-advanced-import` 在独立客户端导入[已保存的《星港》](../../docs/area-title-advanced/星港.areahints)。新域名为“青石渡”。只调整第二层组件的倍率，检查两侧金色星芯同时放大，撤销和重做后各自回到对应画面。另存“潮汐”，除工程名与倍率外所有字段应保持不变。两个用例可独立执行，接收端使用仓库里的文件。
+
+两种用例都检查三处标题笔画以及两侧星芯的像素位置。半透明边缘会混入不同的预览底色和天空色，星芯仅取每通道偏差不超过 1 的区域。标题中间色只在首尾笔画之间计数，避免误把浅色花环算作标题。报告的 `maskSha256` 来自四张按位置排列的二值掩码。
+
+```powershell
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-advanced --case gui.title-advanced-import --case gui.title-workspace --display 1280x720@3
+```
+
 ```powershell
 & $testPython tools/ingame-tests/run.py --loader forge --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-tools --case gui.title-recolor --display 1280x720@3
 ```

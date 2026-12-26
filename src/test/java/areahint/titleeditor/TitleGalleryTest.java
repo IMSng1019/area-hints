@@ -188,6 +188,53 @@ class TitleGalleryTest implements TitleLayout.Painter {
         }
     }
 
+    @Test void starHarborKeepsBothLinkedOrnamentsInsideTheScreenAndFollowsLocalNames() throws IOException {
+        media = new TitleMedia(temp.resolve("star"), null);
+        var doc = TitleArchive.read(root().resolve("docs/area-title-advanced/星港.areahints"), media);
+        var project = doc.project;
+        assertEquals("星港", doc.name);
+        assertEquals("none", doc.soundEvent);
+        assertTrue(TitleResources.files(doc).isEmpty());
+        assertEquals(2, project.components.size());
+        assertEquals(3, project.components.get(0).get(0).art.layers.get(0).count());
+        assertEquals(Source.COMPONENT, project.components.get(1).get(0).source);
+        assertEquals(196, project.styles.get(0).layers.get(0).format.maxWidth);
+        assertEquals(14, project.styles.get(0).layers.get(0).format.padding);
+        var original = project.toJson();
+        assertEquals(15, original.get("version").getAsInt());
+        assertFalse(original.toString().contains("云帆星港湾"));
+        try (var languages = Files.list(root().resolve("src/main/resources/assets/areas-hint/lang"))) {
+            for (Path file : languages.filter(p -> p.toString().endsWith(".json")).sorted().toList()) {
+                JsonObject lang = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+                for (TitleSamples.Kind kind : TitleSamples.Kind.values()) {
+                    TitleContext context = TitleSamples.create(k -> lang.get(k).getAsString(), 7, kind, "simple");
+                    TitleSequence hud = new TitleSequence();
+                    hud.trigger(project, context, Visit.FIRST, 0);
+                    for (int[] size : new int[][]{{320, 180}, {427, 240}, {720, 450}}) {
+                        for (long ms : new long[]{500, 2000, 3600}) {
+                            int w = size[0], h = size[1];
+                            String label = file.getFileName() + " " + kind + " " + w + " " + ms;
+                            draw(hud.frames(ms), w, h);
+                            List<String> expected = List.copyOf(draws);
+                            assertEquals(2, boxes.stream().filter(b -> b.layer.source == Source.COMPONENT).count(), label);
+                            assertEquals(context.hasSubtitle(), boxes.stream().anyMatch(b -> b.layer.source == Source.SUBTITLE), label);
+                            var title = bounds(Source.TITLE);
+                            for (var b : boxes) {
+                                assertTrue(b.left >= -.01f && b.right <= w + .01f && b.top >= -.01f && b.bottom <= h + .01f,
+                                        () -> label + " " + b.layer.source + " " + b.left + "," + b.top + " - " + b.right + "," + b.bottom);
+                                if (b.layer.source == Source.COMPONENT)
+                                    assertTrue(b.right < title.left || b.left > title.right, label);
+                            }
+                            draw(TitleSequence.preview(project.styles.get(0), context, ms), w, h);
+                            assertEquals(expected, draws, label);
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(original, project.toJson());
+    }
+
     @Test void allTranslationsAndSamplesRebindAtThreeGuiSizes() throws IOException {
         List<Path> languages;
         try (var paths = Files.list(root().resolve("src/main/resources/assets/areas-hint/lang"))) {

@@ -29,13 +29,19 @@ final class TitleShortcuts {
         else if (id.startsWith("lane_") || id.startsWith("clip_") || id.equals("new_clip") || id.equals("copy_clip")
                 || id.equals("delete_clip") || id.equals("split")) focus = Focus.CLIP;
         else if (id.startsWith("key_") || id.startsWith("channel_") || id.startsWith("point_")
-                || id.equals("view_keys") || id.equals("view_curve")) focus = Focus.KEYS;
+                || id.equals("view_keys") || id.equals("view_curve") || id.equals("view_batch")
+                || id.startsWith("batch_")) focus = Focus.KEYS;
         else if (id.equals("view_tracks") || id.equals("tab_create") || id.equals("style")) focus = Focus.LAYERS;
         else if ((id.equals("seek") || id.equals("ruler")) && focus == Focus.CANVAS) focus = Focus.LAYERS;
     }
 
     private boolean audio() { return work.studio.audio(); }
-    private boolean keys() { return audio() ? work.audio.page != 0 : focus == Focus.KEYS && work.keysVisible(); }
+    private boolean joint() {
+        return work.tracks.jointVisible() && (audio() || work.keysVisible() && focus != Focus.CANVAS);
+    }
+    private boolean keys() {
+        return !work.tracks.jointVisible() && (audio() ? work.audio.page != 0 : focus == Focus.KEYS && work.keysVisible());
+    }
 
     private long next(long best, long candidate, int direction, long limit) {
         if (candidate < 0 || candidate > limit) return best;
@@ -67,6 +73,17 @@ final class TitleShortcuts {
 
     // 定位、切换工具和缩放都不需要深拷贝整个工程。
     boolean navigate(int key, boolean ctrl, boolean shift) {
+        if (shift && !ctrl && key == 85 && (audio() || !work.studio.legacy())) {
+            work.jointKeys();
+            focus = Focus.KEYS;
+            return true;
+        }
+        if (joint()) {
+            TitleBatchPanel batch = work.tracks.batch;
+            if (key == 256) return batch.clear();
+            if (ctrl && key == 65) { batch.selectAll(); return true; }
+            if (!ctrl && (key == 74 || key == 75)) { batch.jump(key == 74 ? -1 : 1); return true; }
+        }
         if (key == 256 && keys()) return (audio() ? work.audio.keys : work.tracks.keys).dropSelection();
         if (ctrl && key == 65 && keys()) {
             (audio() ? work.audio.keys : work.tracks.keys).selectAll();
@@ -95,6 +112,13 @@ final class TitleShortcuts {
     // 返回一次完整的编辑操作，交给面板统一记录历史并更新未保存标志。
     Runnable edit(int key, boolean ctrl, boolean shift, boolean alt) {
         if (work.studio.legacy() && !audio()) return null;
+        if (joint()) {
+            TitleBatchPanel batch = work.tracks.batch;
+            if (alt && !ctrl && (key == 263 || key == 262))
+                return () -> batch.nudge((key == 263 ? -1 : 1) * (shift ? 10 : 1));
+            if (key == 261 || key == 298 && !ctrl || ctrl && (key == 67 || key == 68 || key == 86 || key == 88))
+                return () -> batch.shortcut(key);
+        }
         if (alt && !ctrl && (key == 263 || key == 262) && keys()) {
             int delta = (key == 263 ? -1 : 1) * (shift ? 10 : 1);
             return () -> (audio() ? work.audio.keys : work.tracks.keys).nudge(delta);

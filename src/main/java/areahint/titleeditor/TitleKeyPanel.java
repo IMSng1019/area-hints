@@ -116,7 +116,7 @@ final class TitleKeyPanel {
         return points;
     }
 
-    private String name(Property p) {
+    String name(Property p) {
         String id = PROPERTIES[p.ordinal()];
         if (p == Property.X || p == Property.Y) return id;
         return work.t(id) + (p == Property.BACKGROUND || p == Property.REVEAL || p == Property.APERTURE ? " %" : "");

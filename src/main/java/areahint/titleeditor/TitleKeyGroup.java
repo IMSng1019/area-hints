@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.ToLongFunction;
 
 /** 一次多点手势的不可变起点。计算采用源时间，落点校验通过后才写回各通道。 */
 final class TitleKeyGroup {
@@ -103,12 +104,26 @@ final class TitleKeyGroup {
     private boolean retime(long left, long right) {
         if (left < min || right > max || left > right || left == right && earliest != latest) return false;
         boolean reset = left == earliest && right == latest;
+        return prepare(point -> earliest == latest ? left : left + Math.round((point.source - earliest)
+                * (double) (right - left) / (latest - earliest)), reset, null);
+    }
+
+    // 联合改时先算工程时刻，再通过各片段独立的裁切和速度换算到源时间。
+    boolean plan(long from, long to, long left, long right, List<Runnable> writes) {
+        return prepare(point -> {
+            long absolute = from == to ? left : left + Math.round((point.absolute - from)
+                    * (double) (right - left) / (to - from));
+            if (absolute < clip.start(style) || absolute > clip.end(style)) return -1;
+            return absolute == point.absolute ? point.source : clip.source(style, absolute);
+        }, left == from && right == to, writes);
+    }
+
+    private boolean prepare(ToLongFunction<Point> mapping, boolean reset, List<Runnable> writes) {
         Map<Property, Map<Long, Long>> used = new EnumMap<>(Property.class);
         Map<Key, Key> next = new LinkedHashMap<>();
         for (Point point : points.values()) {
-            long offset = earliest == latest ? 0 : Math.round((point.source - earliest)
-                    * (double) (right - left) / (latest - earliest));
-            long target = left + offset;
+            long target = mapping.applyAsLong(point);
+            if (target < min || target > max) return false;
             if (target != point.source && occupied.get(point.property).contains(target)) return false;
             Map<Long, Long> placed = used.computeIfAbsent(point.property, p -> new HashMap<>());
             Long previous = placed.put(target, point.source);
@@ -117,20 +132,22 @@ final class TitleKeyGroup {
             if (target != point.source) copy.move(timing, target);
             next.put(point.live, copy);
         }
-        return commit(next, reset);
+        return checked(next, reset, writes);
     }
 
-    boolean bind(Anchor anchor) {
+    boolean bind(Anchor anchor) { return bind(anchor, null); }
+
+    boolean bind(Anchor anchor, List<Runnable> writes) {
         Map<Key, Key> next = new LinkedHashMap<>();
         for (Point point : points.values()) {
             Key copy = point.initial.copy();
             copy.bind(timing, anchor);
             next.put(point.live, copy);
         }
-        return commit(next, false);
+        return checked(next, false, writes);
     }
 
-    private boolean commit(Map<Key, Key> next, boolean reset) {
+    private boolean checked(Map<Key, Key> next, boolean reset, List<Runnable> writes) {
         for (List<Key> row : order.values()) {
             List<Key> candidates = new ArrayList<>(row.size());
             for (Key key : row) candidates.add(next.getOrDefault(key, key));
@@ -141,6 +158,12 @@ final class TitleKeyGroup {
                     if (key.sameTime(candidates.get(j))) return false;
             }
         }
+        if (writes == null) commit(next, reset);
+        else writes.add(() -> commit(next, reset));
+        return true;
+    }
+
+    private void commit(Map<Key, Key> next, boolean reset) {
         next.forEach(Key::restoreTime);
         order.forEach((property, original) -> {
             List<Key> row = clip.animation.keys(property);
@@ -148,7 +171,6 @@ final class TitleKeyGroup {
             row.addAll(original);
             if (!reset) row.sort(Comparator.comparingLong(k -> k.ms));
         });
-        return true;
     }
 
     void gain(float amount) {
@@ -160,15 +182,15 @@ final class TitleKeyGroup {
     static final class Clipboard {
         private final Map<Key, Property> copies = new LinkedHashMap<>();
         private final Map<Key, Long> offsets = new HashMap<>();
-        private long duration;
+        Clipboard() {}
 
         Clipboard(TitleKeyGroup group) {
-            for (Point point : group.points.values()) {
-                Key copy = point.initial;
-                copies.put(copy, point.property);
-                offsets.put(copy, point.absolute - group.first);
-                duration = Math.max(duration, point.absolute - group.first);
-            }
+            for (Point point : group.points.values()) add(point.initial, point.property, point.absolute - group.first);
+        }
+
+        void add(Key copy, Property property, long offset) {
+            copies.put(copy, property);
+            offsets.put(copy, offset);
         }
 
         boolean supports(TitleProject.Source source) {
@@ -177,7 +199,13 @@ final class TitleKeyGroup {
         }
 
         Map<Key, Property> paste(Style style, Clip target, long head) {
-            if (head < target.start(style) || head > target.end(style) - duration) return null;
+            Map<Key, Property> result = prepare(style, target, head);
+            if (result != null) result.forEach((key, property) -> target.animation.put(property, key));
+            return result;
+        }
+
+        Map<Key, Property> prepare(Style style, Clip target, long head) {
+            long start = target.start(style), end = target.end(style);
             TitleTiming timing = target.playTiming(style);
             Map<Key, Property> result = new LinkedHashMap<>();
             Map<Property, Set<Long>> times = new EnumMap<>(Property.class);
@@ -191,13 +219,14 @@ final class TitleKeyGroup {
                     for (Key key : existing) values.add(key.source(timing));
                     return values;
                 });
-                long ms = target.source(style, head + offsets.get(entry.getKey()));
+                long at = head + offsets.get(entry.getKey());
+                if (at < start || at > end) return null;
+                long ms = target.source(style, at);
                 if (!used.add(ms) || !target.containsSource(style, ms)) return null;
                 Key next = entry.getKey().copy();
                 next.move(timing, ms);
                 result.put(next, property);
             }
-            result.forEach((key, property) -> target.animation.put(property, key));
             return result;
         }
     }

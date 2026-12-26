@@ -223,6 +223,11 @@ final class TitleWorkspace {
         tracks.filterKeys();
     }
 
+    void jointKeys() {
+        hideTracks = false;
+        tracks.joint();
+    }
+
     void keyframe(Property channel) {
         hideTracks = false;
         tracks.keys(channel);
@@ -294,6 +299,7 @@ final class TitleWorkspace {
         audio.abort();
         gesture = null;
         tracks.keys.release();
+        tracks.batch.release();
         audio.keys.release();
         canvas.release();
     }
@@ -323,6 +329,7 @@ final class TitleWorkspace {
         audio.release();
         gesture = null;
         tracks.keys.release();
+        tracks.batch.release();
         audio.keys.release();
         canvas.release();
     }

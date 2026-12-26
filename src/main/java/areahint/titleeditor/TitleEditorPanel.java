@@ -260,6 +260,7 @@ public final class TitleEditorPanel {
         workspace.audio.restore(before.audioSelection);
         workspace.tracks.keys.restore(before.visualKeys);
         workspace.audio.keys.restore(before.audioKeys);
+        workspace.tracks.batch.restore(before.jointKeys);
         workspace.audio.library.refresh(null);
         transport.seek(before.position, draft.style());
         pending = save ? before : null;
@@ -865,7 +866,8 @@ public final class TitleEditorPanel {
                             workspace.canvas.inspect(x, y);
                         } else workspace.canvas.panFrom(x, y);
                     } else if (button == 2 && ("ruler".equals(hit.id) || hit.id.startsWith("lane_")
-                            || hit.id.startsWith("key_lane_") || hit.id.startsWith("audio_lane_"))) {
+                            || hit.id.startsWith("key_lane_") || hit.id.startsWith("audio_lane_")
+                            || hit.id.startsWith("batch_lane_"))) {
                         workspace.tracks.panFrom(x);
                     }
                     break;
@@ -1206,6 +1208,7 @@ public final class TitleEditorPanel {
         final int[] audioSelection = workspace.audio.selection();
         final int[] visualKeys = workspace.tracks.keys.snapshot();
         final int[] audioKeys = workspace.audio.keys.snapshot();
+        final int[] jointKeys = workspace.tracks.batch.snapshot();
         final long position = transport.position();
     }
 
@@ -1226,6 +1229,7 @@ public final class TitleEditorPanel {
         workspace.audio.restore(saved.audioSelection);
         workspace.tracks.keys.restore(saved.visualKeys);
         workspace.audio.keys.restore(saved.audioKeys);
+        workspace.tracks.batch.restore(saved.jointKeys);
         transport.seek(saved.position, draft.style());
         hits.clear();
     }

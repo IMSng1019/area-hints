@@ -23,6 +23,7 @@ final class TitleHelp {
                     {"Ctrl+← / →", "help_markers"}, {"J / K", "help_keys"}, {"↑ / ↓", "help_edges"},
                     {"Shift / Ctrl + @drag", "key_marquee"}, {"Alt + @drag", "key_stretch"},
                     {"Alt + ← / →", "key_nudge"}, {"Ctrl / Shift", "key_select_channel"},
+                    {"Shift+U", "batch", "batch_hint"},
                     {"U", "help_animated"}, {"F9", "ease"}, {"Shift+Del", "help_ripple_delete"},
                     {"S", "snap"}, {"Alt + @drag", "help_free"}, {"Ctrl + @wheel", "zoom"},
                     {"Shift + @wheel", "help_pan"}, {"@middle", "help_pan"}, {"+ / − / \\", "zoom", "fit_auto"},

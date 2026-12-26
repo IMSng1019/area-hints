@@ -53,7 +53,7 @@ final class TitleAudioPanel {
         return current;
     }
 
-    private void select(Track track, Clip clip) {
+    void select(Track track, Clip clip) {
         if (selected != track) reveal = true;
         selected = track;
         current = clip;

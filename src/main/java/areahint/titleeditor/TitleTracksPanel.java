@@ -17,7 +17,8 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 
 /** 工作区下方的共享时间轴。只保存视口、工具和选择，时间全部从当前样式求得。 */
 final class TitleTracksPanel {
-    private static final String[] PAGES = {"tracks", "keys", "curve"};
+    private static final String[] PAGES = {"tracks", "keys", "curve", "batch"};
+    private static final int JOINT = 3;
     private static final String[] TOOLS = {"trim", "ripple", "roll", "stretch_time"};
     static final String[] BINDINGS = {"fixed_time", "start", "enter_end", "exit_start", "end", "ratio"};
     private static final String[] PHASES = {"enter", "hold", "exit"};
@@ -25,6 +26,7 @@ final class TitleTracksPanel {
     private static final int[] UNITS = {TitleTiming.TICK_MS, 1000, 1};
     private final TitleWorkspace work;
     final TitleKeyPanel keys;
+    final TitleBatchPanel batch;
     private int page, tool, unit, scroll;
     private long start, span, dragSpan;
     private Layer focus;
@@ -36,6 +38,7 @@ final class TitleTracksPanel {
     TitleTracksPanel(TitleWorkspace work) {
         this.work = work;
         keys = new TitleKeyPanel(work, this);
+        batch = new TitleBatchPanel(work, this);
     }
 
     void keys(Property property) {
@@ -56,6 +59,28 @@ final class TitleTracksPanel {
     }
 
     boolean keysVisible() { return page != 0; }
+
+    boolean jointVisible() { return (work.studio.audio() ? work.audio.page : page) == JOINT; }
+
+    void joint() {
+        if (work.studio.audio()) work.audio.page = JOINT;
+        else page = JOINT;
+    }
+
+    // 由联合页进入实际拥有该点的片段，保留原有选择并让输入框、曲线和快捷键指向同一对象。
+    void openKey(TitleKeyBatch.Lane lane, TitleAnimation.Key key) {
+        if (lane.layer != null) {
+            work.studio.timeline();
+            page = 1;
+            work.property = lane.property;
+            keys.select(key);
+        } else {
+            work.studio.openAudio();
+            work.audio.page = 1;
+            work.audio.keys.select(key);
+        }
+        work.shortcuts.pressed("view_keys");
+    }
 
     void tool(int next) {
         page = 0;
@@ -109,6 +134,11 @@ final class TitleTracksPanel {
         TitleAudioPanel audio = work.audio;
         boolean sound = work.studio.audio();
         dropAxis = null;
+        if (jointVisible()) {
+            batch.draw(c, x, y, w, h, header, axis);
+            playhead(c, y, h, style, axis);
+            return;
+        }
         (sound ? audio.keys : keys).beginLanes();
         if (sound) {
             audio.timeline(c, x, y, w, h, header, axis);
@@ -124,6 +154,11 @@ final class TitleTracksPanel {
         if (!sound) lanes(c, x, y, h, header, axis, style);
         int top = y + 46;
         (sound ? audio.keys : keys).overlay(c, top, y + h);
+        playhead(c, y, h, style, axis);
+    }
+
+    private void playhead(Canvas c, int y, int h, Style style, TitleTrackAxis axis) {
+        int top = y + 46;
         // 标记和播放头最后覆盖，拖动时能直接看出多轨是否对齐。
         for (long mark : style.markers) {
             if (!axis.visible(mark)) continue;
@@ -186,7 +221,7 @@ final class TitleTracksPanel {
     }
 
     private void toolbar(Canvas c, int x, int y, int w, TitleTrackAxis axis) {
-        int tab = w * 12 / 100;
+        int tab = w * 11 / 100;
         boolean audio = work.studio.audio();
         for (int i = 0; i < PAGES.length; i++) {
             final int value = i;
@@ -203,8 +238,8 @@ final class TitleTracksPanel {
                 focus = null;
             });
         }
-        int control = (w - tab * 3) / 6;
-        int at = x + tab * 3;
+        int control = (w - tab * PAGES.length) / 6;
+        int at = x + tab * PAGES.length;
         work.button(c, "unit", unit(), at, y, control - 1, 15, false, () -> unit = (unit + 1) % UNITS.length);
         work.button(c, "snap", work.t("snap"), at + control, y, control - 1, 15, snap, () -> snap = !snap);
         if (!work.panel.editingComponent()) work.button(c, "marker", work.t("marker"), at + control * 2, y,
@@ -236,7 +271,8 @@ final class TitleTracksPanel {
             long point = axis.time(px);
             span = Math.min(TitleTimeline.MAX_END_MS, Math.max(10, Math.round(axis.span * Math.pow(.8, delta))));
             start = Math.max(0, point - Math.round((px - axis.x) * (double) span / (axis.right - axis.x)));
-        } else if (!audio && page == 1) work.property = keys.channel(Math.floorMod(-delta, keys.count()));
+        } else if (jointVisible()) batch.scroll = Math.max(0, Math.min(count - rows, batch.scroll - delta));
+        else if (!audio && page == 1) work.property = keys.channel(Math.floorMod(-delta, keys.count()));
         else if (audio) work.audio.scroll = Math.max(0, Math.min(count - rows, work.audio.scroll - delta));
         else scroll = Math.max(0, Math.min(count - rows, scroll - delta));
     }
@@ -258,7 +294,11 @@ final class TitleTracksPanel {
 
     void ruler(Canvas c, int x, int y, int header, TitleTrackAxis axis, int count, int rows) {
         work.panel.wheel("lanes", x, y, axis.right + 3 - x, viewportBottom - y, delta -> wheel(delta, y, count, rows));
-        if (work.studio.audio()) {
+        if (jointVisible()) {
+            if (batch.scroll > 0) work.button(c, "tracks_up", "↑", x, y, 17, 13, false, () -> batch.scroll--);
+            if (batch.scroll + rows < count)
+                work.button(c, "tracks_down", "↓", x + header - 17, y, 17, 13, false, () -> batch.scroll++);
+        } else if (work.studio.audio()) {
             TitleAudioPanel audio = work.audio;
             if (audio.scroll > 0) work.button(c, "tracks_up", "↑", x, y, 17, 13, false, () -> audio.scroll--);
             if (audio.scroll + rows < count)

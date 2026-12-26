@@ -66,6 +66,14 @@ Fabric 1.20.4 和 26.3 的 OpenGL 用例还会在进入编辑器前保留游戏�
 
 用 `--case gui.title-advanced` 从空白界面创建《星港》。脚本通过真实控件编辑三色渐变、切换预设、收藏、撤销和重做，按 U 过滤属性，跨行框选四点、拉伸并按 F9 缓动。随后在同一图层画三个形状，挖空、填色并建立两级链接。导出工程和应用后配置须一致。报告保留渐变编辑、渐变库、框选结果、路径、源时间轴、全屏预览和 HUD 截图。
 
+用 `--case gui.title-interchange` 从[晨岬.svg](../../docs/area-title-interchange/晨岬.svg)制作跳字。独立实例通过游戏投递入口导入 SVG，微调一个节点并撤销，导出独立 SVG，检查 13 条路径、渐变和蒙版。标题颜色和不透明度分别打点。在 **联合** 页用鼠标跨两个视觉片段框选四点，修改跨度并按 F9，检查归档中的时刻、类型和外部附件。截图状态涵盖不透明度曲线、矢量编辑、SVG 导出、联合页、预览和 HUD。
+
+用 `--case gui.title-interchange-import` 检查接收端。全新实例先读取[导出的 SVG](../../docs/area-title-interchange/晨岬-导出.svg)，再次导出的字节必须一致。再导入[晨岬.areahints](../../docs/area-title-interchange/晨岬.areahints)，把跨片段选择整体平移 200 毫秒，撤销、重做后另存。与原包比对，允许更改名称和四个时刻。两个用例均对照实际域名跳字与预览中太阳、波浪和中央字的像素掩码，图标只取完全匹配的实色，文字每通道容差为 3。
+
+```powershell
+& $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-interchange --case gui.title-interchange-import --display 1280x720@3
+```
+
 用 `--case gui.title-advanced-import` 在独立客户端导入[已保存的《星港》](../../docs/area-title-advanced/星港.areahints)。新域名为“青石渡”。根据星芯实际位置反算工作区坐标，右击花饰外接框的空角应打开视图，右击星芯应打开组件属性。只调整第二层组件的倍率，检查两侧金色星芯同时放大，撤销和重做后各自回到对应画面。另存“潮汐”，除工程名与倍率外所有字段应保持不变。两个用例可独立执行，接收端使用仓库里的文件。
 
 两种用例都检查三处标题笔画以及两侧星芯的像素位置。半透明边缘会混入不同的预览底色和天空色，星芯仅取每通道偏差不超过 1 的区域。标题中间色只在首尾笔画之间计数，避免误把浅色花环算作标题。报告的 `maskSha256` 来自四张按位置排列的二值掩码。

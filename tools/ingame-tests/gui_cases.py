@@ -1552,6 +1552,15 @@ def scenarios(target):
                               title_editor_rules, visual=True,
                               player_states=("title.rule-preview", "title.rule-gate", "title.rule-bridge",
                                              "title.rule-union")))
+        from title_interchange_cases import title_interchange, title_interchange_import
+        cases.append(Scenario("gui.title-interchange", "晨岬 SVG 转路径、独立透明度、视觉跨片段联合编辑与实播",
+                              title_interchange, visual=True, fresh_client=True,
+                              player_states=("interchange.opacity", "interchange.vector", "interchange.export",
+                                             "interchange.batch", "interchange.preview", "interchange.hud")))
+        cases.append(Scenario("gui.title-interchange-import", "复读 SVG 和晨岬工程、联合改时与重播",
+                              title_interchange_import, visual=True, fresh_client=True,
+                              player_states=("interchange.open", "interchange.retime",
+                                             "interchange.reimport", "interchange.playback")))
         from title_advanced_cases import title_advanced, title_advanced_import
         cases.append(Scenario("gui.title-advanced", "色标、关键帧框选、多路径和嵌套组件组合创作与实播",
                               title_advanced, visual=True, fresh_client=True,

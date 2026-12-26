@@ -545,13 +545,15 @@ public final class GuiActions {
             case "drop-title-audio":
             case "drop-title-font":
             case "drop-title-image":
+            case "drop-title-svg":
             case "drop-title-layer-font":
             case "drop-title-project":
                 // 只投递本轮隔离实例中的测试文件，走游戏屏幕实际拖放回调。
                 boolean settings = action.equals("drop-title-font");
                 if (!screen.getClass().getSimpleName().equals(settings ? "AreasHintConfigScreen" : "TitleEditorScreen"))
                     throw new IllegalStateException("不在目标页面");
-                String extension = action.equals("drop-title-project") ? "areahints" : action.equals("drop-title-image") ? "png" : "ttf";
+                String extension = action.equals("drop-title-project") ? "areahints" : action.equals("drop-title-svg") ? "svg"
+                        : action.equals("drop-title-image") ? "png" : "ttf";
                 java.nio.file.Path fixture = action.equals("drop-title-audio") ? java.nio.file.Paths.get("title-sample.wav")
                         : java.nio.file.Paths.get("ingame-test", "title-sample." + extension);
                 for (Method method : screen.getClass().getDeclaredMethods()) {

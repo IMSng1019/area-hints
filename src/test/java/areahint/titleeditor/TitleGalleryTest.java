@@ -188,6 +188,49 @@ class TitleGalleryTest implements TitleLayout.Painter {
         }
     }
 
+    @Test void dawnCapeRoundTripsItsSvgAndKeepsTheTitleAndArtworkAlignedInEveryLanguage() throws IOException {
+        Path source = root().resolve("docs/area-title-interchange");
+        media = new TitleMedia(temp.resolve("dawn"), null);
+        var doc = TitleArchive.read(source.resolve("晨岬.areahints"), media);
+        assertTrue(TitleResources.files(doc).isEmpty());
+        var style = doc.project.styles.get(0);
+        var art = style.layers.get(2).art;
+        var editable = TitleSvg.read(source.resolve("晨岬.svg"), 0, 0);
+        assertEquals(art.json(), editable.json());
+        assertTrue(TitleArtwork.same(art, editable));
+        assertTrue(TitleArtwork.same(art, TitleSvg.read(source.resolve("晨岬-导出.svg"), 0, 0)));
+        assertEquals(17, doc.project.toJson().get("version").getAsInt());
+        var original = doc.project.toJson();
+        try (var languages = Files.list(root().resolve("src/main/resources/assets/areas-hint/lang"))) {
+            for (var file : languages.filter(p -> p.toString().endsWith(".json")).sorted().toList()) {
+                var lang = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+                for (TitleSamples.Kind kind : TitleSamples.Kind.values()) {
+                    var context = TitleSamples.create(k -> lang.get(k).getAsString(), 7, kind, "simple");
+                    TitleSequence hud = new TitleSequence();
+                    hud.trigger(doc.project, context, Visit.FIRST, 0);
+                    for (int[] size : new int[][]{{320, 180}, {427, 240}, {720, 450}}) {
+                        for (long ms : new long[]{500, 1700, 3600}) {
+                            String label = file.getFileName() + " " + kind + " " + size[0] + " " + ms;
+                            draw(hud.frames(ms), size[0], size[1]);
+                            var before = List.copyOf(draws);
+                            var banner = bounds(Source.IMAGE);
+                            var title = bounds(Source.TITLE);
+                            assertEquals(5, title.top - banner.bottom, .01f, label);
+                            assertEquals(title.left + title.right, banner.left + banner.right, .01f, label);
+                            assertEquals(context.hasSubtitle(), boxes.stream().anyMatch(b -> b.layer.source == Source.SUBTITLE), label);
+                            for (var b : boxes) assertTrue(b.left >= -.01f && b.top >= -.01f && b.right <= size[0] + .01f
+                                    && b.bottom <= size[1] + .01f, () -> label + " " + b.layer.source + " " + b.left
+                                    + "," + b.top + " - " + b.right + "," + b.bottom);
+                            draw(TitleSequence.preview(style, context, ms), size[0], size[1]);
+                            assertEquals(before, draws, label);
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(original, doc.project.toJson());
+    }
+
     @Test void starHarborKeepsBothLinkedOrnamentsInsideTheScreenAndFollowsLocalNames() throws IOException {
         media = new TitleMedia(temp.resolve("star"), null);
         var doc = TitleArchive.read(root().resolve("docs/area-title-advanced/星港.areahints"), media);

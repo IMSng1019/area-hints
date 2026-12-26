@@ -38,6 +38,14 @@ class GuiContractTest(unittest.TestCase):
         def by_id(loader, mc):
             return {item.id: item for item in gui_cases.scenarios(SimpleNamespace(loader=loader, mc=mc))}
         for loader, mc in (("fabric", "1.20.4"), ("neoforge", "1.21.1"), ("forge", "1.20.4")):
+            sender = by_id(loader, mc)["gui.title-interchange"]
+            self.assertTrue(sender.visual and sender.fresh_client)
+            self.assertEqual(sender.player_states, ("interchange.opacity", "interchange.vector", "interchange.export",
+                                                   "interchange.batch", "interchange.preview", "interchange.hud"))
+            imported = by_id(loader, mc)["gui.title-interchange-import"]
+            self.assertTrue(imported.visual and imported.fresh_client)
+            self.assertEqual(imported.player_states, ("interchange.open", "interchange.retime",
+                                                     "interchange.reimport", "interchange.playback"))
             scenario = by_id(loader, mc)["gui.title-editor-rules"]
             self.assertTrue(scenario.visual)
             self.assertEqual(scenario.player_states, ("title.rule-preview", "title.rule-gate", "title.rule-bridge",
@@ -77,6 +85,8 @@ class GuiContractTest(unittest.TestCase):
         self.assertNotIn("gui.title-recolor", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-advanced", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-advanced-import", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-interchange", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-interchange-import", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-typography", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-audio", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-export", by_id("forge", "1.7.10"))

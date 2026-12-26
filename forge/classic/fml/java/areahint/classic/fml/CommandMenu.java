@@ -97,6 +97,7 @@ public final class CommandMenu extends NativeMenuScreen implements ClassicMenuFl
         return super.charTyped(c,mods);
     }
     @Override public boolean isPauseScreen() { return false; }
+    @Override public boolean inWorld() { return minecraft.player!=null && minecraft.world!=null; }
     @Override public ClassicHud hud() { return ClientPresentation.HUD; }
     @Override public int fontHeight() { return minecraft.fontRenderer.FONT_HEIGHT; }
     @Override public int framebufferWidth() { return ClientPlatform.window(minecraft).getFramebufferWidth(); }

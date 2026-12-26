@@ -115,6 +115,12 @@ public final class TitleEditorScreen extends Screen {
         ClientScreenCompat.setScreen(minecraft, parent);
     }
 
+    // 26.x 单独提交屏幕背景。实时模式保留原场景，其他页面继续使用宿主背景。
+    @Override
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        if (!panel.showsGameScene()) super.extractBackground(context, mouseX, mouseY, delta);
+    }
+
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         panel.sceneSource(minecraft.level != null, null);

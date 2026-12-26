@@ -696,6 +696,46 @@ def _title_control(ui, name):
     return matches[0]
 
 
+def _check_title_scene(ui, reference):
+    """用控件切换全屏实景、隐藏工具栏，核对游戏原帧与可用的读回路径。"""
+    from title_art_cases import _argb
+    import numpy as np
+
+    def click(name):
+        ui.click(_title_control(ui, name))
+
+    def ground(shot):
+        # 左上角避开聊天栏、标题和新手提示，按帧缓冲比例取样。
+        view = ui.snapshot()
+        fw, fh = view["framebufferWidth"], view["framebufferHeight"]
+        block = _argb(ui.ctx, fw // 32, fh // 8, min(144, fw // 8), min(100, fh // 7),
+                      frame=shot)[:, :, 1:].astype(float)
+        assert np.ptp(block) > 10, f"{shot} 未呈现地面细节"
+        return block.mean(axis=2)
+
+    baseline = ground(reference)
+    for background in ("scene_live", "scene_freeze"):
+        click("scene_menu")
+        click(background)
+        if background == "scene_freeze" and version_tuple(ui.ctx.target.mc) >= (1, 21, 6):
+            # 延迟提交的宿主没有同步取帧，选项应留在背景页，仍可改用棋盘格。
+            click("scene_grid")
+            ui.evidence["checks"].append("无法同步采集时仍可切换棋盘格")
+            break
+        click("scene_clean")
+        clean = ui.wait_view(lambda v: any(w.get("editorId") == "scene_restore" for w in _actionable(v)),
+                             "全屏隐藏控件")
+        assert not any(w.get("editorId") == "collapse" for w in _actionable(clean))
+        sample = ground(ui.capture(background, clean))
+        click("scene_restore")
+        difference = float(np.abs(sample - baseline).mean())
+        ui.evidence.setdefault("sceneDifferences", {})[background] = difference
+        assert difference < 20, f"{background} 地面亮度或朝向异常 {difference}"
+    click("scene_menu")
+    click("scene_solid")
+    ui.evidence["checks"].append("示例文字与场景背景独立切换，隐藏控件后与游戏原帧核对地面")
+
+
 def title_editor(ctx):
     import time
     from hud_cases import TITLE, SUBTITLE, _after_fade, _capture, _hold, _set_option, layout_errors as hud_errors
@@ -737,6 +777,8 @@ def title_editor(ctx):
             game.place(235.5, 16.5)
             mode = game.config().get("hintRender", "OpenGL").lower()
             _hold(game, mode, TITLE)
+            check_scene = ctx.target.loader == "fabric" and ctx.target.mc in ("1.20.4", "26.3") and mode == "opengl"
+            reference = _capture(ctx, "scene-reference") + ".png" if check_scene else None
             check_draft(open_editor(), 3000, initial)
             edit()
             ui.click(control("source"))
@@ -746,6 +788,8 @@ def title_editor(ctx):
                                     "切换全屏示例预览")
             ui.validate(expanded)
             ui.capture("sample", expanded)
+            if reference:
+                _check_title_scene(ui, reference)
             ui.click(control("collapse"))
             ui.wait_view(lambda v: any(w.get("editorId") == "source" for w in _actionable(v)), "返回原画布")
             ui.click(control("source"))

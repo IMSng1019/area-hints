@@ -63,8 +63,10 @@ final class ClassicMenuTest {
         hud.audio(sound,() -> 1);
         final ClassicMenuFlow[] screen=new ClassicMenuFlow[1];
         final boolean[] personal={false};
+        final boolean[] inWorld={false};
         screen[0]=new ClassicMenuFlow(new ClassicMenuFlow.Host() {
             public boolean personal() { return personal[0]; }
+            public boolean inWorld() { return inWorld[0]; }
             public String translate(String key) { return key; }
             public boolean request(String body) {
                 screen[0].receive(ClassicMenuServer.handle(areas,DIM,id,"admin",true,body)); return true;
@@ -80,6 +82,7 @@ final class ClassicMenuTest {
         ClassicMenuFlow ui=screen[0];
         ui.start(null,null);
         click(ui,"commandui.button.settings");
+        scenePreview(ui,inWorld);
         click(ui,"screen.areahint.config.font");
         ui.page.submit.accept(game.resolve("missing.ttf").toString());
         check(ui.status.equals("screen.areahint.config.font.invalid"));
@@ -144,6 +147,40 @@ final class ClassicMenuTest {
         check(ui.page.visible().stream().anyMatch(row->row.label.endsWith("/areahint editviz")));
         ui.start(null,java.util.Collections.singletonList("南城"));
         check(ui.page.visible().stream().noneMatch(row->"commandui.tcp.title".equals(row.label)));
+    }
+
+    // 模组列表和游戏内设置共享同一个 HUD 实例，只有加载世界后才能使用实景和冻结帧。
+    private static void scenePreview(ClassicMenuFlow ui,boolean[] inWorld) {
+        java.util.Map<String,int[]> labels=new java.util.HashMap<>();
+        ClassicMenuLayout layout=new ClassicMenuLayout(ui,new ClassicMenuLayout.Paint() {
+            public void box(int l,int t,int r,int b,int c) {}
+            public void text(String text,int x,int y,int color) { labels.put(text,new int[]{x,y}); }
+            public int width(String text) { return text.length()*2; }
+            public String trim(String text,int width) { return text; }
+        });
+        String prefix="areahint.title_editor.";
+        click(ui,prefix+"title");
+        java.util.function.Consumer<String> press=name -> {
+            labels.clear();
+            layout.draw(640,360,0,0);
+            int[] point=labels.get(prefix+name);
+            if (point==null || !layout.click(point[0],point[1])) throw new AssertionError(name);
+            layout.titleEditor().release();
+        };
+        press.accept("expand");
+        press.accept("background");
+        press.accept("scene_live");
+        if (layout.titleEditor().showsGameScene()) throw new AssertionError("主菜单误启用游戏实景");
+        press.accept("scene_freeze");
+        layout.draw(640,360,0,0);
+        check(labels.containsKey(prefix+"scene_unavailable"));
+        inWorld[0]=true;
+        press.accept("scene_live");
+        check(layout.titleEditor().showsGameScene());
+        inWorld[0]=false;
+        layout.draw(640,360,0,0);
+        check(!layout.titleEditor().showsGameScene());
+        ui.back();
     }
 
     private static void customTitleStyle(ClassicMenuFlow ui,TitleSound sound) throws java.io.IOException {

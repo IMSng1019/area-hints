@@ -31,7 +31,7 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         ClassicHud hud = ui.host.hud();
         // 只借用客户端画笔和素材库，预览帧及播放头仍取自编辑器。
         preview = hud == null ? new ClassicHud() : hud;
-        boolean live = hud != null && hud.context() != null;
+        boolean live = ui.host.inWorld() && hud != null && hud.context() != null;
         TitleFont font = ClassicClientSettings.titleFont();
         ConfigData active = ClassicClientSettings.get();
         cpu = "CPU".equals(active.getHintRender());
@@ -62,7 +62,8 @@ final class ClassicTitleEditor implements TitleEditorPanel.Canvas, ClassicHud.Pa
         this.paint = paint;
         this.width = width;
         this.height = height;
-        panel.sceneSource(ui.host.hud() != null, () -> {
+        // 主菜单也持有 HUD，逐帧检查实际世界，断线时让面板立即清除临时背景。
+        panel.sceneSource(ui.host.inWorld(), () -> {
             int w = paint.framebufferWidth(), h = paint.framebufferHeight();
             return areahint.titleeditor.TitleScene.read(w, h, data -> GL11.glReadPixels(
                     0, 0, w, h, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, data));

@@ -78,6 +78,14 @@ public final class TitleEditorScreen extends Screen {
         client.setScreen(parent);
     }
 
+    // 新版会在 render 前单独绘制背景，须在背景入口保留实时画面。
+    //? if >=1.21.6 {
+    /*@Override
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        if (!panel.showsGameScene()) super.renderBackground(context, mouseX, mouseY, delta);
+    }*/
+    //?}
+
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         // 仅在即时绘制的 OpenGL 宿主读取一帧。延迟提交和 Vulkan 使用实时透视或本地截图。
@@ -90,7 +98,7 @@ public final class TitleEditorScreen extends Screen {
                     0, 0, w, h, org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE, data));
         });
         //?}
-        super.render(context, mouseX, mouseY, delta);
+        if (!panel.showsGameScene()) super.render(context, mouseX, mouseY, delta);
         panel.draw(new TitleEditorPanel.Canvas() {
             @Override public void box(int l, int t, int r, int b, int color) {
                 context.fill(l, t, r, b, color);

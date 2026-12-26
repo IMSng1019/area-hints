@@ -54,6 +54,8 @@ $testPython = '.\.deps\ingame-test-venv\Scripts\python.exe'
 
 单独复测域名跳字编辑器时，在非经典版客户端运行下面的命令。用例会先试播、暂停、切换全屏示例，在第 70、110 和 116 刻截图，再分别检查取消和应用后的配置、重开后的草稿，以及旧字号指令对时间轴的影响。最后在真实跨域名后检查超过 4 秒的标题、两行副字幕和淡出画面。
 
+Fabric 1.20.4 和 26.3 的 OpenGL 用例还会在进入编辑器前保留游戏原帧。切换到示例文字后选择实时背景，隐藏全屏控件，核对左上方地面纹理及与原帧的平均亮度差。1.20.4 另检查冻结帧，26.3 检查无法同步采集时能否改选棋盘格。实测值见报告中的 `visual.sceneDifferences`。
+
 ```powershell
 & $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-editor
 ```

@@ -189,6 +189,8 @@ public final class TitleEditorPanel {
         scene.source(world, capture);
     }
     void expandScene() { expanded = true; }
+    // 实时全屏直接透出游戏，避免宿主菜单在原画面上再叠一层暗色背景。
+    public boolean showsGameScene() { return expanded && scene.live() && !scene.visible; }
     public void importFailed() {
         if (art != null) { art.error("asset_error"); return; }
         if (hasProjects() && projects.visible()) projects.error("asset_error");

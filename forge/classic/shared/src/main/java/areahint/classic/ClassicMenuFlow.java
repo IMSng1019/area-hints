@@ -21,6 +21,7 @@ public final class ClassicMenuFlow {
         void previewSound(String id,float pitch);
         default java.nio.file.Path pickAsset(Runnable pastePath) { pastePath.run(); return null; }
         default boolean supportsFontDrop() { return false; }
+        default boolean inWorld() { return false; }
         default ClassicHud hud() { return null; }
     }
     public static final class Entry {

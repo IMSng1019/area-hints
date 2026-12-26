@@ -2,9 +2,11 @@ package areahint.titleeditor;
 
 import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleProject.Style;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Set;
 
 /** 工程时间轴统一用毫秒，定位与剪辑均以触发瞬间为原点，与渲染帧率无关。 */
 public final class TitleTimeline {
@@ -246,19 +248,41 @@ public final class TitleTimeline {
 
     // 波纹移动所有可编辑轨的后续片段，用统一位移保护各片段间距。
     public static void ripple(Style style, Clip except, long from, long delta) {
-        List<Clip> later = new ArrayList<>();
+        Map<Clip, Long> later = new LinkedHashMap<>();
         for (Layer layer : style.layers) {
-            if (!layer.locked) for (Clip item : layer.clips) if (item != except && item.start(style) >= from) later.add(item);
+            if (!layer.locked) for (Clip item : layer.clips) {
+                long start = item.start(style);
+                if (item != except && start >= from) later.put(item, start);
+            }
         }
         for (TitleAudio.Track track : style.audio) {
-            if (!track.locked) for (TitleAudio.Clip item : track.clips)
-                if (item.time != except && item.time.start(style) >= from) later.add(item.time);
+            if (!track.locked) for (TitleAudio.Clip item : track.clips) {
+                long start = item.time.start(style);
+                if (item.time != except && start >= from) later.put(item.time, start);
+            }
         }
-        for (Clip item : later) {
-            long start = item.start(style);
-            delta = bound(delta, -start, item.latestStart(style) - start);
+        moveTogether(style, later, delta);
+    }
+
+    // 以手势开始时的绝对位置为准，先移动被引用的图层，再补偿联动片段尚未获得的位移。
+    static void moveTogether(Style style, Map<Clip, Long> origins, long delta) {
+        for (Map.Entry<Clip, Long> entry : origins.entrySet()) {
+            long start = entry.getValue();
+            delta = bound(delta, -start, entry.getKey().latestStart(style) - start);
         }
-        if (delta != 0) for (Clip item : later) item.move(style, item.start(style) + delta);
+        Set<Layer> visited = new HashSet<>();
+        Set<Clip> moved = new HashSet<>();
+        for (Clip clip : origins.keySet()) moveAfterTarget(style, clip, origins, delta, visited, moved);
+    }
+
+    private static void moveAfterTarget(Style style, Clip clip, Map<Clip, Long> origins, long delta,
+                                        Set<Layer> visited, Set<Clip> moved) {
+        if (!moved.add(clip)) return;
+        if (clip.linked && clip.target != null && visited.add(clip.target)) {
+            for (Clip earlier : clip.target.clips) moveAfterTarget(style, earlier, origins, delta, visited, moved);
+        }
+        Long before = origins.get(clip);
+        if (before != null && clip.start(style) != before + delta) clip.move(style, before + delta);
     }
 
     // 滚动只移动相邻片段的公共切点，外侧边界保持不变，不能超过任一侧原素材。

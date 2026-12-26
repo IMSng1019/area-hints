@@ -71,6 +71,23 @@ class TitleFollowTest {
         assertEquals(visible ? 4 : 2, calls.size());
     }
 
+    @Test void rippleMovesTheCaptionItsLinkedDecorationAndSoundByExactlyOneDeltaInEitherTrackOrder() {
+        caption.move(style, 1500);
+        decoration.move(style, 1700);
+        bell.time.move(style, 1800);
+        TitleTimeline.ripple(style, null, 1200, -250);
+        assertEquals(1250, caption.start(style));
+        assertEquals(1450, decoration.start(style));
+        assertEquals(1550, bell.time.start(style));
+        Collections.swap(style.layers, 1, 2);
+        TitleTimeline.ripple(style, null, 1200, 250);
+        assertEquals(1500, caption.start(style));
+        assertEquals(1700, decoration.start(style));
+        assertEquals(1800, bell.time.start(style));
+        assertEquals(200, decoration.offsetMs);
+        assertEquals(300, bell.time.offsetMs);
+    }
+
     @Test void contentAndVisibilityGateBothMediaButTheFirstTransparentFrameStillFiresOnce() {
         check(full, true);
         check(empty, false);

@@ -112,6 +112,17 @@ final class TitleAudioPanel {
         if (right != null) current = right;
     }
 
+    void splitAll(long cut) {
+        for (Track track : items()) {
+            if (track.locked) continue;
+            for (int i = track.clips.size() - 1; i >= 0; i--) {
+                Clip clip = track.clips.get(i);
+                Clip right = TitleAudio.split(style(), track, clip, cut);
+                if (right != null && current == clip) current = right;
+            }
+        }
+    }
+
     void abort() {
         dragging = false;
         library.abort();
@@ -175,7 +186,7 @@ final class TitleAudioPanel {
         String shown = full;
         if (c.width(shown) > w - 4) shown = t("volume") + " " + original + "%";
         if (c.width(shown) > w - 4) shown = original + "%";
-        work.field(c, id, shown, original, x, y, w, h, raw -> {
+        work.studio.number(c, id, shown, original, x, y, w, h, 1, 0, 100, raw -> {
             float next = new BigDecimal(raw).floatValue();
             if (!(next >= 0 && next <= 100)) throw new IllegalArgumentException();
             update.accept(original.equals(raw) ? value : next / 100);

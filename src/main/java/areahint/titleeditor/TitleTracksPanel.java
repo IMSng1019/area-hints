@@ -489,6 +489,7 @@ final class TitleTracksPanel {
     private final class Edit {
         final Style style = work.style();
         final Map<Clip, Clip> before = new LinkedHashMap<>();
+        final Map<Clip, Long> origins = new LinkedHashMap<>();
         final Clip clip;
         final long a, b;
         final int edge;
@@ -529,6 +530,7 @@ final class TitleTracksPanel {
             Clip snapshot = new Clip();
             snapshot.restore(item);
             before.put(item, snapshot);
+            if (edge == 0 || item != clip) origins.put(item, item.start(style));
         }
 
         void begin(TitleTrackAxis axis, int px) {
@@ -538,11 +540,7 @@ final class TitleTracksPanel {
                 long origin = edge > 0 ? b : a;
                 long target = axis.snap(origin + axis.delta(mx - px), clip, before.size() == 1);
                 if (edge == 0) {
-                    long offset = target - a;
-                    for (Clip item : before.keySet()) {
-                        offset = Math.max(-item.start(style), Math.min(item.latestStart(style) - item.start(style), offset));
-                    }
-                    for (Clip item : before.keySet()) item.move(style, item.start(style) + offset);
+                    TitleTimeline.moveTogether(style, origins, target - a);
                 } else if (tool == 2) {
                     if (neighbor == null) return;
                     TitleTimeline.roll(style, edge < 0 ? neighbor : clip, edge < 0 ? clip : neighbor, target);
@@ -553,7 +551,7 @@ final class TitleTracksPanel {
                     else clip.trim(style, left, right);
                     if (tool == 1) {
                         clip.move(style, a);
-                        TitleTimeline.ripple(style, clip, b, clip.end(style) - b);
+                        TitleTimeline.moveTogether(style, origins, clip.end(style) - b);
                     }
                 }
             });

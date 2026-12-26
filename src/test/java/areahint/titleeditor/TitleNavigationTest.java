@@ -10,6 +10,30 @@ class TitleNavigationTest extends TitleControls {
     private void key(int code) { assertTrue(panel.key(code, ++now), "key " + code); }
     private void ctrl(int code) { assertTrue(panel.key(code, ++now, true, false), "Ctrl+" + code); }
 
+    @Test void splitAllKeepsLockedTracksUntouchedAndUndoesAsASingleEdit() {
+        var style = panel.draft().style();
+        var sound = new TitleAudio.Track();
+        sound.clips.add(new TitleAudio.Clip("test:bell", 2100));
+        style.audio.add(sound);
+        style.audio.add(sound.copy());
+        style.audio.get(1).locked = true;
+        style.layers.add(new TitleProject.Layer(TitleProject.Source.CURRENT));
+        style.layers.get(1).locked = true;
+        click("tab_create");
+        enter("seek", "20");
+        assertTrue(panel.key(75, ++now, true, true));
+        assertEquals(2, style.layers.get(0).clips.size());
+        assertEquals(1, style.layers.get(1).clips.size());
+        assertEquals(2, style.layers.get(2).clips.size());
+        assertEquals(2, sound.clips.size());
+        assertEquals(1, style.audio.get(1).clips.size());
+        assertEquals(1000, sound.clips.get(1).time.start(style));
+        ctrl(90);
+        assertTrue(panel.draft().style().layers.stream().allMatch(l -> l.clips.size() == 1));
+        assertTrue(panel.draft().style().audio.stream().allMatch(track -> track.clips.size() == 1));
+        assertFalse(panel.canUndo());
+    }
+
     @Test void markersSnapAndLocateWithoutDuplicatingOrDiscardingAClip() {
         click("tab_create");
         enter("seek", "14");

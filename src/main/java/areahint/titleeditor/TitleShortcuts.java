@@ -87,7 +87,8 @@ final class TitleShortcuts {
         if (work.studio.legacy() && !audio()) return null;
         if (!ctrl && key == 77) return work.tracks::marker;
         if (ctrl && key == 75) return () -> {
-            if (audio()) work.audio.split();
+            if (shift) splitAll();
+            else if (audio()) work.audio.split();
             else {
                 work.tracks.split();
                 if (!work.keysVisible()) focus = Focus.CLIP;
@@ -113,6 +114,23 @@ final class TitleShortcuts {
             } else if (key == 86) work.insert(layers, false);
             else work.shortcut(key, shift);
         };
+    }
+
+    // 倒序遍历原片段，避免再次分割刚插入的右段，所有操作只占一步历史。
+    private void splitAll() {
+        Style style = work.style();
+        long cut = work.transport.position();
+        Clip selected = work.clip();
+        for (Layer layer : style.layers) {
+            if (layer.locked) continue;
+            for (int i = layer.clips.size() - 1; i >= 0; i--) {
+                Clip clip = layer.clips.get(i);
+                Clip right = TitleTimeline.split(style, layer, clip, cut);
+                if (right != null && selected == clip) work.selectClip(right);
+            }
+        }
+        work.audio.splitAll(cut);
+        if (!audio() && !work.keysVisible()) focus = Focus.CLIP;
     }
 
     private void editClip(int key) {

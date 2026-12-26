@@ -54,6 +54,9 @@ public class TitleSizeUI {
 
         client.player.sendSystemMessage(row1);
         client.player.sendSystemMessage(row2);
+        // 自定义只填入命令前缀，玩家输入倍率并发送后才执行原选择流程。
+        client.player.sendSystemMessage(Component.literal("§b[" + I18nManager.translate("commandui.common.size.custom") + "]")
+                .setStyle(Style.EMPTY.withClickEvent(TextEventCompat.suggestCommand("/areahint titlesize select custom:"))));
         client.player.sendSystemMessage(Component.nullToEmpty(""));
         client.player.sendSystemMessage(cancelButton);
         client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate("gui.prompt.general")));

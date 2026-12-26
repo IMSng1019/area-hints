@@ -48,6 +48,11 @@ public final class ClassicCommandTreeTest implements ClassicCommandTree.Handler<
         call("crosshairadd undo","crosshairadd","undo");
         call("crosshairadd altitude auto","crosshairadd","altitude","auto");
         call("replacesoundevent select minecraft:block.note_block.harp 0.8","replacesoundevent","select","minecraft:block.note_block.harp","0.8");
+        call("titlestyle select mixed","titlestyle","select","mixed");
+        call("titlesize select custom:1.25","titlesize","select","custom:1.25");
+        call("replacesubtitlesize select custom:1.25","replacesubtitlesize","select","custom:1.25");
+        call("replacesubtitlesize select auto","replacesubtitlesize","select","auto");
+        call("soundlevel 0.35","soundlevel","0.35");
         call("approval return request1 3 Please  review","approval","return","request1","3","Please  review");
         String input="areahint rename select North Ci";
         List<Suggestion> choices=dispatcher.getCompletionSuggestions(dispatcher.parse(input,true)).get().getList();

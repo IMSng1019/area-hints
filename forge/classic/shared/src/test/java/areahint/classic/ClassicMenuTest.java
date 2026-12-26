@@ -194,6 +194,15 @@ final class ClassicMenuTest {
         check(ui.page.titleEditor.panel.draft().project().legacySound);
         ui.back();
         ui.back();
+        // 保留已旁路的复杂方案，预设、自动副字号和可视化输入的倍率都能独立切回。
+        ConfigData scaled = ClassicClientSettings.change(changed,new String[]{"titlesize","select","custom:1.25"});
+        scaled = ClassicClientSettings.change(scaled,new String[]{"replacesubtitlesize","select","custom:0.75"});
+        scaled = ClassicClientSettings.change(scaled,new String[]{"soundlevel","0.35"});
+        check("custom:1.25".equals(scaled.getTitleSize()) && "custom:0.75".equals(scaled.getSubtitleSize()));
+        check(scaled.getSoundLevel()==.35f && scaled.getTitleProject().legacySound && scaled.getTitleProject().legacyLayout);
+        scaled = ClassicClientSettings.change(scaled,new String[]{"replacesubtitlesize","select","auto"});
+        check("auto".equals(scaled.getSubtitleSize()) && "custom:1.25".equals(scaled.getTitleSize()));
+        check(changed.titleProjectJson().equals(scaled.titleProjectJson()));
     }
 
     private static void titleEditor(ClassicMenuFlow ui,double frequency) {

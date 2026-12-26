@@ -244,6 +244,7 @@ final class ClassicMenuSettings {
         for (String id:ui.host.soundIds()) ids.add(id);
         ui.open(label("replacesoundevent"),p -> {
             p.searchable=true;
+            p.info(t("commandui.common.current")+"   "+value("replacesoundevent"));
             TitleProject project=draft.getTitleProject();
             if (project!=null && project.hasCustomSound()) {
                 p.action(t("screen.areahint.config.value.custom"),() -> {

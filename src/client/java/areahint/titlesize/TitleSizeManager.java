@@ -1,6 +1,7 @@
 package areahint.titlesize;
 
 import areahint.config.ClientConfig;
+import areahint.data.ConfigData;
 import areahint.i18n.I18nManager;
 import areahint.AreashintClient;
 import net.minecraft.client.MinecraftClient;
@@ -74,7 +75,7 @@ public class TitleSizeManager {
         if (client.player == null) return;
 
         // 验证大小有效性
-        if (!isValidSize(size)) {
+        if (!ConfigData.isValidSize(size)) {
             client.player.sendMessage(Text.of(I18nManager.translate("message.error.general_7") + size), false);
             return;
         }
@@ -107,15 +108,6 @@ public class TitleSizeManager {
      */
     private void resetState() {
         currentState = TitleSizeState.IDLE;
-    }
-
-    /**
-     * 验证大小是否有效
-     */
-    private boolean isValidSize(String size) {
-        return size.equals("extra_large") || size.equals("large") || size.equals("medium_large") ||
-               size.equals("medium") || size.equals("medium_small") || size.equals("small") ||
-               size.equals("extra_small");
     }
 
     /**

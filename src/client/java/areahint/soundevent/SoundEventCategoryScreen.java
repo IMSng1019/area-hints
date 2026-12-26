@@ -26,6 +26,7 @@ public final class SoundEventCategoryScreen extends CommandUiScreen {
     private static final int BUTTON_HEIGHT = 20;
     private final SoundEventVisualController.SelectionContext context;
     private CategoryListWidget list;
+    private boolean custom;
 
     SoundEventCategoryScreen(SoundEventVisualController.SelectionContext context) {
         super("commandui.replacesoundevent.title", context.returnScreen());
@@ -37,9 +38,15 @@ public final class SoundEventCategoryScreen extends CommandUiScreen {
         int bottom = Math.max(LIST_TOP + ROW_HEIGHT, this.height - FOOTER_HEIGHT);
         this.list = new CategoryListWidget(this.client, this.width, bottom - LIST_TOP, LIST_TOP);
         this.addDrawableChild(this.list);
-        if (SoundEventManager.customSound()) {
+        // 单一提示音生效后仍可恢复原音轨；从设置进入时，编辑器应用需合回同一份外层草稿。
+        var project = context.draft == null ? ClientConfig.getTitleProject() : context.draft.getTitleProject();
+        boolean hasTracks = project != null && project.hasCustomSound();
+        custom = hasTracks && !project.legacySound;
+        if (hasTracks) {
             this.list.addCategory(t("screen.areahint.config.value.custom"), t("areahint.title_editor.audio"),
-                    () -> this.client.setScreen(TitleEditorScreen.audio(this, ClientConfig.copy())));
+                    () -> this.client.setScreen(TitleEditorScreen.audio(
+                            context.draft == null ? this : context.returnScreen(),
+                            context.draft == null ? ClientConfig.copy() : context.draft)));
         }
         this.list.addCategory(t("soundevent.button.none"), t("soundevent.hover.none"),
                 () -> this.context.select(SoundEventSelection.none()));
@@ -61,7 +68,7 @@ public final class SoundEventCategoryScreen extends CommandUiScreen {
     public void render(DrawContext drawContext, int mouseX, int mouseY, float delta) {
         super.render(drawContext, mouseX, mouseY, delta);
         String currentText = t("soundevent.screen.current",
-                SoundEventManager.customSound() ? t("screen.areahint.config.value.custom")
+                custom ? t("screen.areahint.config.value.custom")
                         : SoundEventManager.getDisplayText(this.context.currentSelection()));
         drawContext.drawCenteredTextWithShadow(this.textRenderer,
                 Text.literal(this.textRenderer.trimToWidth(currentText, Math.max(40, this.width - 40))),

@@ -1,8 +1,11 @@
 package areahint.titlesize;
 
 import areahint.commandui.CommandUiActions;
+import areahint.commandui.CommandUiData;
 import areahint.commandui.WizardOptionScreen;
+import areahint.commandui.WizardTextInputScreen;
 import areahint.config.ClientConfig;
+import areahint.data.ConfigData;
 import areahint.i18n.I18nManager;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -20,25 +23,21 @@ public final class TitleSizeVisualController {
             "commandui.titlesize.title",
             "commandui.titlesize.prompt",
             currentSizeDetail(),
-            sizeOptions(),
+            CommandUiData.sizeOptions(TitleSizeVisualController::runSize, false, () -> customSize(parent, null)),
             () -> CommandUiActions.runCommand("areahint titlesize cancel")));
     }
 
-    private static List<WizardOptionScreen.OptionSpec> sizeOptions() {
-        // TitleSizeManager 只接受这七个预设值，自定义缩放由配置界面负责。
-        return List.of(
-            option("commandui.common.size.extra_large", "extra_large"),
-            option("commandui.common.size.large", "large"),
-            option("commandui.common.size.medium_large", "medium_large"),
-            option("commandui.common.size.medium", "medium"),
-            option("commandui.common.size.medium_small", "medium_small"),
-            option("commandui.common.size.small", "small"),
-            option("commandui.common.size.extra_small", "extra_small")
-        );
-    }
-
-    private static WizardOptionScreen.OptionSpec option(String labelKey, String size) {
-        return new WizardOptionScreen.OptionSpec(labelKey, "", -1, () -> runSize(size));
+    private static void customSize(Screen parent, String error) {
+        String value = ConfigData.formatCustomSize(ConfigData.getSizeScale(ClientConfig.getTitleSize()));
+        setScreen(new WizardTextInputScreen(parent, "commandui.titlesize.title",
+                List.of(new WizardTextInputScreen.FieldSpec("commandui.replacesubtitlesize.custom.label",
+                        "commandui.replacesubtitlesize.custom.placeholder", value.substring("custom:".length()), 16)),
+                "commandui.common.size.custom.detail", I18nManager.translate("commandui.replacesubtitlesize.custom.detail",
+                        ConfigData.CUSTOM_SIZE_MIN, ConfigData.CUSTOM_SIZE_MAX), error, values -> {
+                    Float scale = ConfigData.getCustomSizeScale("custom:" + values.get(0).trim());
+                    if (scale == null) customSize(parent, "areahint.title_editor.invalid");
+                    else runSize(ConfigData.formatCustomSize(scale));
+                }, null));
     }
 
     private static void runSize(String size) {
@@ -53,6 +52,7 @@ public final class TitleSizeVisualController {
     }
 
     private static String sizeDisplayName(String size) {
+        if (ConfigData.isCustomSize(size)) return size.substring("custom:".length()) + "×";
         String key = "commandui.common.size." + size;
         return I18nManager.hasKey(key) ? I18nManager.translate(key) : size;
     }

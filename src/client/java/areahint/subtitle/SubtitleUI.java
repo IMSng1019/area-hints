@@ -218,6 +218,10 @@ public class SubtitleUI {
 
         client.player.sendMessage(row0, false);
         client.player.sendMessage(row1, false);
+        if ("replacesubtitlesize".equals(commandPrefix)) {
+            client.player.sendMessage(Text.literal("§b[" + tr("commandui.common.size.custom") + "]")
+                    .setStyle(Style.EMPTY.withClickEvent(TextEventCompat.suggestCommand("/areahint replacesubtitlesize select custom:"))), false);
+        }
         client.player.sendMessage(Text.of(""), false);
         client.player.sendMessage(createCancelButton(commandPrefix), false);
     }

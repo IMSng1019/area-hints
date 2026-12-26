@@ -681,9 +681,11 @@ LuckPerms 节点为 `areahint.command.applyurbanarea`，不会替代当前域名
 - `/areahint titlestyle cancel`
 - `/areahint titlesize`
 - `/areahint titlesize select <size>`
+  - 主字号可选预设或自定义倍率，例如 `/areahint titlesize select custom:1.25`。可视化指令中的“自定义”只需输入数字。
 - `/areahint titlesize cancel`
 - `/areahint replacesubtitlesize`
 - `/areahint replacesubtitlesize select <size>`
+  - 副字号也支持 `custom:1.25`。用 `auto` 恢复跟随主字号。两项都只修改本机当前方案。
 - `/areahint replacesubtitlesize cancel`
 - `/areahint replacebutton`
 - `/areahint replacebutton confirm`

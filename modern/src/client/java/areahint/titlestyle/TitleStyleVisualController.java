@@ -26,7 +26,8 @@ public final class TitleStyleVisualController {
 
     private static List<WizardOptionScreen.OptionSpec> styleOptions(Screen parent) {
         List<WizardOptionScreen.OptionSpec> options = new java.util.ArrayList<>();
-        if (ClientConfig.isCustomTitleStyle()) {
+        // 旧格式生效时仍允许从这里回到保留的自定义排版。
+        if (ClientConfig.getTitleProject() != null && ClientConfig.getTitleProject().hasCustomLayout()) {
             options.add(new WizardOptionScreen.OptionSpec("screen.areahint.config.value.custom", "", -1,
                     () -> setScreen(areahint.gui.TitleEditorScreen.layers(parent, ClientConfig.copy()))));
         }

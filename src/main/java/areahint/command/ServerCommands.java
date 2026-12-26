@@ -49,6 +49,9 @@ import static net.minecraft.server.command.CommandManager.literal;
  * 实现服务端和客户端共享的命令功能
  */
 public class ServerCommands {
+    // 主副字号都允许 custom:倍率。保留完整末参，由原客户端状态机按各自规则校验。
+    static final StringArgumentType TITLE_SIZE_ARGUMENT = StringArgumentType.greedyString();
+
     /**
      * 注册命令
      */
@@ -370,7 +373,7 @@ public class ServerCommands {
                 .requires(source -> PermissionService.hasCommandPermission(source, PermissionNodes.TITLE_SIZE, 0))
                 .executes(ServerCommands::executeTitleSizeStart)
                 .then(literal("select")
-                    .then(argument("size", StringArgumentType.word())
+                    .then(argument("size", TITLE_SIZE_ARGUMENT)
                         .executes(context -> executeTitleSizeSelect(context, StringArgumentType.getString(context, "size")))))
                 .then(literal("cancel")
                     .executes(ServerCommands::executeTitleSizeCancel)))
@@ -402,7 +405,7 @@ public class ServerCommands {
                 .requires(source -> PermissionService.hasCommandPermission(source, PermissionNodes.REPLACE_SUBTITLE_SIZE, 0))
                 .executes(context -> executeSubtitleClientCommand(context, "replacesubtitlesize_start"))
                 .then(literal("select")
-                    .then(argument("size", StringArgumentType.word())
+                    .then(argument("size", TITLE_SIZE_ARGUMENT)
                         .executes(context -> executeSubtitleClientCommand(context,
                             "replacesubtitlesize_select:" + StringArgumentType.getString(context, "size")))))
                 .then(literal("cancel")

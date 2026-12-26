@@ -21,6 +21,7 @@ final class TitleHelp {
             }, {
                     {"Ctrl+K", "split", "clip"}, {"Ctrl+Shift+K", "help_split_all"}, {"M", "marker"},
                     {"Ctrl+← / →", "help_markers"}, {"J / K", "help_keys"}, {"↑ / ↓", "help_edges"},
+                    {"Shift / Ctrl + @drag", "key_marquee"}, {"Alt + @drag", "key_stretch"},
                     {"U", "help_animated"}, {"F9", "ease"}, {"Shift+Del", "help_ripple_delete"},
                     {"S", "snap"}, {"Alt + @drag", "help_free"}, {"Ctrl + @wheel", "zoom"},
                     {"Shift + @wheel", "help_pan"}, {"@middle", "help_pan"}, {"+ / − / \\", "zoom", "fit_auto"},

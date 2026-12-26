@@ -1020,6 +1020,8 @@ public final class TitleEditorPanel {
         final int layer = studio.layerIndex();
         final int[] selection = workspace.selection();
         final int[] audioSelection = workspace.audio.selection();
+        final int[] visualKeys = workspace.tracks.keys.snapshot();
+        final int[] audioKeys = workspace.audio.keys.snapshot();
         final long position = transport.position();
     }
 
@@ -1038,6 +1040,8 @@ public final class TitleEditorPanel {
         studio.restored(saved.layer);
         workspace.restore(saved.selection);
         workspace.audio.restore(saved.audioSelection);
+        workspace.tracks.keys.restore(saved.visualKeys);
+        workspace.audio.keys.restore(saved.audioKeys);
         transport.seek(saved.position, draft.style());
         hits.clear();
     }

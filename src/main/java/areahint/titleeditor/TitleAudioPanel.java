@@ -521,7 +521,7 @@ final class TitleAudioPanel {
             long ms = time.keyTime(s, key);
             if (ms < 0 || !axis.visible(ms)) continue;
             int px = axis.pixel(ms), py = pointY(y, h, envelope ? key.value : resolved.gain(s, Math.min(ms, end - 1)));
-            c.box(px - 2, py - 2, px + 3, py + 3, key == active ? WHITE : 0xffffc574);
+            c.box(px - 2, py - 2, px + 3, py + 3, key == active || focus && keys.chosen(key) ? WHITE : 0xffffc574);
         }
     }
 
@@ -589,7 +589,9 @@ final class TitleAudioPanel {
                 nearest = key;
             }
         }
+        if (nearest != null && keys.pressPoint(nearest, Property.OPACITY, axis, h - 8)) return;
         if (nearest == null) {
+            if (work.ctrl || work.shift) { keys.audioBox(axis, y, h); return; }
             if (time.animation.channel(Property.OPACITY).size() >= TitleAnimation.MAX_KEYS) return;
             tracks.seek(axis.snap(axis.time(work.mouseX), null, true));
             keys.insert();

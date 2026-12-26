@@ -282,6 +282,8 @@ final class TitleWorkspace {
     void abort() {
         audio.abort();
         gesture = null;
+        tracks.keys.release();
+        audio.keys.release();
         canvas.release();
     }
 
@@ -309,6 +311,8 @@ final class TitleWorkspace {
         audio.library.release();
         audio.release();
         gesture = null;
+        tracks.keys.release();
+        audio.keys.release();
         canvas.release();
     }
     void hint(String text) { panel.hint(text); }

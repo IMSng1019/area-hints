@@ -21,7 +21,9 @@ final class TitleShortcuts {
     void pressed(String id) {
         if (id.equals("canvas") || id.startsWith("track_") && !id.equals("track_height")
                 || id.equals("select_all") || id.equals("add_layer") || id.equals("insert_component")
-                || id.equals("duplicate") || id.equals("group") || id.equals("ungroup")) focus = Focus.CANVAS;
+                || id.equals("duplicate") || id.equals("group") || id.equals("ungroup")
+                || id.equals("show_component") || id.equals("jump_component") || id.equals("save_component")
+                || id.equals("save_motion") || id.equals("show_arrange") || id.equals("jump_arrange")) focus = Focus.CANVAS;
         else if (id.startsWith("lane_") || id.startsWith("clip_") || id.equals("new_clip") || id.equals("copy_clip")
                 || id.equals("delete_clip") || id.equals("split")) focus = Focus.CLIP;
         else if (id.startsWith("key_") || id.startsWith("channel_") || id.startsWith("point_")
@@ -63,7 +65,10 @@ final class TitleShortcuts {
 
     // 定位、切换工具和缩放都不需要深拷贝整个工程。
     boolean navigate(int key, boolean ctrl, boolean shift) {
-        if (ctrl && (key == 263 || key == 262)) {
+        if (key == 256 && keys()) return (audio() ? work.audio.keys : work.tracks.keys).dropSelection();
+        if (ctrl && key == 65 && keys()) {
+            (audio() ? work.audio.keys : work.tracks.keys).selectAll();
+        } else if (ctrl && (key == 263 || key == 262)) {
             jump(key == 263 ? -1 : 1, true);
         } else if (ctrl) return false;
         else if (key == 85 && !audio() && !work.studio.legacy()) {

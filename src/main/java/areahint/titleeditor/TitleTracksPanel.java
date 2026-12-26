@@ -109,6 +109,7 @@ final class TitleTracksPanel {
         TitleAudioPanel audio = work.audio;
         boolean sound = work.studio.audio();
         dropAxis = null;
+        (sound ? audio.keys : keys).beginLanes();
         if (sound) {
             audio.timeline(c, x, y, w, h, header, axis);
             if (audio.page == 2) return;
@@ -122,6 +123,7 @@ final class TitleTracksPanel {
         }
         if (!sound) lanes(c, x, y, h, header, axis, style);
         int top = y + 46;
+        (sound ? audio.keys : keys).overlay(c, top, y + h);
         // 标记和播放头最后覆盖，拖动时能直接看出多轨是否对齐。
         for (long mark : style.markers) {
             if (!axis.visible(mark)) continue;

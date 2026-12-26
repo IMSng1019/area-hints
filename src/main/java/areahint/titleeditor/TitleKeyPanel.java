@@ -11,6 +11,8 @@ import areahint.titleeditor.TitleTimeline.Clip;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static areahint.titleeditor.TitleEditorPanel.*;
 
@@ -24,6 +26,25 @@ final class TitleKeyPanel {
     private final TitleAudioPanel audio;
     private Key selected, clipboard;
     private Property copiedProperty;
+    private Clip owner;
+    private final Map<Key, Property> chosen = new LinkedHashMap<>();
+    private final List<Mark> marks = new ArrayList<>();
+    private TitleKeyGroup.Clipboard groupClipboard;
+    private int[] marquee;
+    private boolean deselected;
+    private boolean rejected;
+
+    private static final class Mark {
+        final Key key;
+        final Property property;
+        final int x, y;
+        Mark(Key key, Property property, int x, int y) {
+            this.key = key;
+            this.property = property;
+            this.x = x;
+            this.y = y;
+        }
+    }
 
     TitleKeyPanel(TitleWorkspace work, TitleTracksPanel tracks) {
         this(work, tracks, null);
@@ -41,6 +62,11 @@ final class TitleKeyPanel {
     boolean animated;
     private static final Property[] IMAGE = {Property.X, Property.Y, Property.SCALE, Property.ROTATION,
             Property.OPACITY, Property.REVEAL, Property.APERTURE};
+    static boolean imageChannel(Property property) {
+        for (Property item : IMAGE) if (item == property) return true;
+        return false;
+    }
+
     private Property[] channels() {
         Property[] base = work.layer() != null && work.layer().source == TitleProject.Source.IMAGE ? IMAGE : ALL;
         Clip clip = clip();
@@ -150,9 +176,111 @@ final class TitleKeyPanel {
         return null;
     }
 
+    private void sync() {
+        Clip active = clip();
+        if (owner != active) {
+            chosen.clear();
+            owner = active;
+            selected = null;
+            deselected = false;
+        }
+        if (active == null || chosen.isEmpty()) return;
+        chosen.entrySet().removeIf(e -> !active.animation.channel(e.getValue()).contains(e.getKey())
+                || !available(e.getKey()) || audio == null && work.layer().source == TitleProject.Source.IMAGE
+                && !imageChannel(e.getValue()));
+        if (!chosen.containsKey(selected)) selected = chosen.isEmpty() ? null : chosen.keySet().iterator().next();
+    }
+
+    void beginLanes() {
+        sync();
+        marks.clear();
+    }
+
+    boolean chosen(Key key) { return chosen.containsKey(key); }
+
+    int[] snapshot() {
+        sync();
+        int[] state = new int[chosen.size() * 2 + 1];
+        state[0] = deselected ? -1 : 0;
+        int i = 1;
+        for (Map.Entry<Key, Property> item : chosen.entrySet()) {
+            if (item.getKey() == selected) state[0] = i;
+            state[i++] = item.getValue().ordinal();
+            state[i++] = owner.animation.channel(item.getValue()).indexOf(item.getKey());
+        }
+        return state;
+    }
+
+    void restore(int[] state) {
+        chosen.clear();
+        owner = clip();
+        selected = null;
+        deselected = state[0] < 0;
+        if (owner == null) return;
+        for (int i = 1; i < state.length; i += 2) {
+            Property property = ALL[state[i]];
+            List<Key> list = owner.animation.channel(property);
+            int index = state[i + 1];
+            if (index < 0 || index >= list.size()) continue;
+            Key key = list.get(index);
+            chosen.put(key, property);
+            if (i == state[0]) selected = key;
+        }
+        if (audio == null && selected != null) work.property = chosen.get(selected);
+    }
+
+    private void clear(boolean explicit) {
+        owner = clip();
+        selected = null;
+        chosen.clear();
+        deselected = explicit;
+        rejected = false;
+    }
+
+    void selectAll() {
+        if (!editable()) return;
+        clear(true);
+        Property[] all = audio == null ? channels() : new Property[]{Property.OPACITY};
+        for (Property property : all) {
+            for (Key key : clip().animation.channel(property)) if (available(key)) chosen.put(key, property);
+        }
+        focusFirst();
+    }
+
+    private void focusFirst() {
+        deselected = chosen.isEmpty();
+        selected = deselected ? null : chosen.keySet().iterator().next();
+        if (audio == null && selected != null) work.property = chosen.get(selected);
+    }
+
+    private void toggle(Key key, Property property) {
+        if (!editable()) return;
+        sync();
+        if (chosen.remove(key) == null) chosen.put(key, property);
+        focusFirst();
+        tracks.seek(time(key));
+    }
+
+    private boolean multiple() {
+        sync();
+        return chosen.size() > 1;
+    }
+
+    boolean dropSelection() {
+        if (!multiple()) return false;
+        clear(true);
+        return true;
+    }
+
+    private TitleKeyGroup group() {
+        return new TitleKeyGroup(work.style(), clip(), chosen);
+    }
+
     void select(Key key) {
         if (!available(key)) return;
+        clear(false);
         selected = key;
+        chosen.put(key, property());
         tracks.seek(time(key));
     }
 
@@ -167,8 +295,11 @@ final class TitleKeyPanel {
 
     void ease() {
         if (!editable()) return;
-        Key key = current();
-        if (key != null) key.curve = Curve.EASE;
+        if (multiple()) chosen.keySet().forEach(key -> key.curve = Curve.EASE);
+        else {
+            Key key = current();
+            if (key != null) key.curve = Curve.EASE;
+        }
     }
 
     // “+” 取当前插值建立控制点；重复点击已存在的点只进行选择。
@@ -190,7 +321,8 @@ final class TitleKeyPanel {
     }
 
     Key current() {
-        if (clip() == null || list().isEmpty()) return null;
+        sync();
+        if (clip() == null || deselected || list().isEmpty()) return null;
         if (list().contains(selected) && available(selected)) return selected;
         Key nearest = null;
         for (Key key : list()) {
@@ -218,15 +350,38 @@ final class TitleKeyPanel {
 
     void shortcut(int key) {
         if (!editable()) return;
+        if (key == 65) { selectAll(); return; }
+        if (key == 86 && groupClipboard != null) {
+            pasteGroup(groupClipboard, work.transport.position());
+            return;
+        }
         if (key == 67 || key == 88) {
+            if (multiple()) {
+                groupClipboard = new TitleKeyGroup.Clipboard(group());
+                clipboard = null;
+                if (key == 88) delete();
+                return;
+            }
             Key point = current();
             if (point == null) return;
+            groupClipboard = null;
             clipboard = point.copy();
             copiedProperty = property();
         }
         if (key == 261 || key == 88) delete();
         else if (key == 68) duplicate();
         else if (key == 86 && clipboard != null && copiedProperty == property()) paste(clipboard);
+    }
+
+    private boolean pasteGroup(TitleKeyGroup.Clipboard data, long position) {
+        boolean image = audio == null && work.layer().source == TitleProject.Source.IMAGE;
+        Map<Key, Property> result = data.paste(work.style(), clip(), position, image);
+        if (result == null) { rejected = true; return false; }
+        clear(false);
+        chosen.putAll(result);
+        focusFirst();
+        tracks.seek(position);
+        return true;
     }
 
     void skip(int delta) {
@@ -249,12 +404,21 @@ final class TitleKeyPanel {
 
     void delete() {
         if (editable()) {
-            list().remove(current());
-            selected = null;
+            if (multiple()) chosen.forEach((key, p) -> clip().animation.keys(p).remove(key));
+            else list().remove(current());
+            clear(false);
         }
     }
 
     void duplicate() {
+        if (editable() && multiple()) {
+            TitleKeyGroup group = group();
+            TitleKeyGroup.Clipboard data = new TitleKeyGroup.Clipboard(group);
+            long step = tracks.snap ? TitleTiming.TICK_MS : 1;
+            if (!pasteGroup(data, work.transport.position()) && !pasteGroup(data, group.last + step))
+                pasteGroup(data, group.first - step - (group.last - group.first));
+            return;
+        }
         paste(current());
     }
 
@@ -308,13 +472,61 @@ final class TitleKeyPanel {
         }
     }
 
+    // 批量操作面板同时展示点数、第一点时刻和整组跨度，避免把属性值输入框误当批量改值。
+    private void groupTools(Canvas c, int x, int y, int w, int cell, String prefix) {
+        Key focus = selected;
+        String count = chosen.size() + " ◆";
+        work.button(c, prefix + "key_selection", count, x, y, cell - 1, 15, true, () -> {
+            if (audio == null) work.property = chosen.get(focus);
+            select(focus);
+        });
+        work.button(c, prefix + "key_all", work.t("select_all"), x + cell, y, cell - 1, 15, false, this::selectAll);
+        work.button(c, prefix + "key_duplicate", work.t("duplicate"), x + cell * 2, y, cell - 1, 15, false, this::duplicate);
+        work.button(c, prefix + "key_delete", work.t("remove"), x + cell * 3, y, cell - 1, 15, false, this::delete);
+        work.button(c, prefix + "key_curve", work.t(CURVES[focus.curve.ordinal()]), x + cell * 4, y, cell - 1, 15, false, () -> {
+            Curve next = Curve.values()[(focus.curve.ordinal() + 1) % Curve.values().length];
+            chosen.keySet().forEach(k -> k.curve = next);
+        });
+        work.button(c, prefix + "key_anchor", work.t(TitleTracksPanel.BINDINGS[focus.anchor.ordinal()]),
+                x + cell * 5, y, cell - 1, 15, false,
+                () -> rejected = !group().bind(Anchor.values()[(focus.anchor.ordinal() + 1) % Anchor.values().length]));
+        long low = Long.MAX_VALUE, high = 0;
+        for (Key key : chosen.keySet()) {
+            long ms = time(key);
+            low = Math.min(low, ms);
+            high = Math.max(high, ms);
+        }
+        groupField(c, prefix + "key_time", low, x + cell * 6, y, cell - 1, false);
+        if (high > low) groupField(c, prefix + "key_span", high - low, x + cell * 7, y, w - 7 * cell, true);
+        if (work.mouseX >= x && work.mouseX < x + cell && work.mouseY >= y && work.mouseY < y + 15)
+            work.hint(work.t("key_batch"));
+    }
+
+    private void groupField(Canvas c, String id, long ms, int x, int y, int w, boolean span) {
+        String raw = tracks.format(ms);
+        // 仅在开始输入时创建时间快照。输入中每次重绘保留最初那份快照。
+        TitleKeyGroup[] start = new TitleKeyGroup[1];
+        work.field(c, id, (span ? "↔ " : "→ ") + raw, raw, x, y, w, 15, value -> {
+            if (start[0] == null) start[0] = group();
+            if (!start[0].setTime(tracks.parse(value), span)) throw new IllegalArgumentException();
+            tracks.seek(time(selected));
+        });
+        if (work.mouseX >= x && work.mouseX < x + w && work.mouseY >= y && work.mouseY < y + 15)
+            work.hint(work.t(span ? "key_span" : "start") + " · " + raw + " " + tracks.unit());
+    }
+
     void tools(Canvas c, int x, int y, int w) {
         int cell = w / 8;
         Property property = property();
         String prefix = audio == null ? "" : "audio_";
+        if (rejected) work.hint(work.t("key_conflict"));
+        if (multiple() && editable()) {
+            groupTools(c, x, y, w, cell, prefix);
+            return;
+        }
         if (audio == null)
             work.button(c, "key_property", name(property), x, y, cell - 1, 15, true,
-                    () -> work.property = channel(1));
+                    () -> { clear(false); work.property = channel(1); });
         else work.panel.label(c, work.t("volume") + " %", x + 2, y + 3, cell - 4, ACCENT);
         if (!editable()) return;
         work.button(c, prefix + "key_add", "+ " + work.t("keys"), x + cell, y, cell - 1, 15, false, this::insert);
@@ -383,7 +595,7 @@ final class TitleKeyPanel {
         String value = display(property, value(property, local(work.transport.position())));
         int width = header - 23;
         work.button(c, "channel_" + property, name(property) + " · " + value, x, y, width - 1, h,
-                row == 0, () -> work.property = property);
+                row == 0, () -> { clear(false); work.property = property; });
         if (editable()) work.button(c, "point_" + property, "+", x + width, y, 22, h, false, () -> {
             work.property = property;
             insert();
@@ -398,7 +610,8 @@ final class TitleKeyPanel {
             long ms = time(key);
             if (ms < 0 || !axis.visible(ms)) continue;
             int px = axis.pixel(ms);
-            int color = key == active ? 0xffffcd76 : ACCENT;
+            marks.add(new Mark(key, property, px, mid));
+            int color = chosen.containsKey(key) ? 0xffffcd76 : key == active ? WHITE : ACCENT;
             for (int i = -3; i <= 3; i++) {
                 c.box(px - 3 + Math.abs(i), mid + i, px + 4 - Math.abs(i), mid + i + 1, color);
             }
@@ -408,10 +621,9 @@ final class TitleKeyPanel {
             }
         }
         work.region("key_lane_" + property, axis.x - 3, y, axis.right - axis.x + 7, h, () -> {
-            work.property = property;
             Key nearest = null;
             int best = 6;
-            for (Key key : list()) {
+            for (Key key : clip.animation.channel(property)) {
                 long ms = time(key);
                 if (ms < 0 || !axis.visible(ms)) continue;
                 int distance = Math.abs(axis.pixel(ms) - work.mouseX);
@@ -421,14 +633,87 @@ final class TitleKeyPanel {
                 }
             }
             if (nearest == null) {
-                tracks.seek(axis.snap(axis.time(work.mouseX), null, true));
-                work.drag((mx, my) -> tracks.seek(axis.snap(axis.time(mx), null, true)));
-            } else {
+                if (!work.ctrl && !work.shift) tracks.seek(axis.snap(axis.time(work.mouseX), null, true));
+                if (editable()) boxSelect(axis, new ArrayList<>(marks));
+            } else if (!pressPoint(nearest, property, axis, 0)) {
+                work.property = property;
                 Key target = nearest;
                 select(target);
                 if (editable()) work.drag((mx, my) -> move(target, axis.snap(axis.time(mx), null, true)));
             }
         });
+    }
+
+    boolean pressPoint(Key key, Property property, TitleTrackAxis axis, int gainHeight) {
+        rejected = false;
+        if (work.ctrl || work.shift) {
+            toggle(key, property);
+            return true;
+        }
+        if (!multiple() || !chosen.containsKey(key) || !editable()) return false;
+        selected = key;
+        TitleKeyGroup group = group();
+        long start = group.absolute(key);
+        boolean stretch = work.alt;
+        int x0 = work.mouseX, y0 = work.mouseY;
+        tracks.seek(start);
+        work.drag((mx, my) -> {
+            long target = mx == x0 ? start : axis.snap(start + axis.delta(mx - x0), null, true);
+            rejected = !group.drag(key, target, stretch);
+            if (rejected) group.drag(key, start, false);
+            if (gainHeight > 0) group.gain(rejected ? 0 : (y0 - my) / (float) gainHeight);
+            tracks.seek(time(key));
+        });
+        return true;
+    }
+
+    void audioBox(TitleTrackAxis axis, int row, int h) {
+        List<Mark> visible = new ArrayList<>();
+        for (Key key : list()) {
+            long at = time(key);
+            if (at >= 0 && axis.visible(at)) visible.add(new Mark(key, Property.OPACITY,
+                    axis.pixel(at), row + h - 4 - Math.round((h - 8) * key.value)));
+        }
+        boxSelect(axis, visible);
+    }
+
+    private void boxSelect(TitleTrackAxis axis, List<Mark> visible) {
+        int left = work.mouseX, top = work.mouseY;
+        boolean add = work.ctrl || work.shift;
+        sync();
+        if (!add) clear(true);
+        Map<Key, Property> previous = new LinkedHashMap<>(chosen);
+        work.drag((mx, my) -> {
+            if (marquee == null && Math.abs(mx - left) < 2 && Math.abs(my - top) < 2) return;
+            int l = Math.max(axis.x - 3, Math.min(mx, left)), r = Math.min(axis.right + 3, Math.max(mx, left));
+            int t = Math.min(top, my), b = Math.max(top, my);
+            marquee = new int[]{l, t, r, b};
+            chosen.clear();
+            chosen.putAll(previous);
+            for (Mark mark : visible) {
+                if (mark.x < l || mark.x > r || mark.y < t - 3 || mark.y > b + 3) continue;
+                if (add && previous.containsKey(mark.key)) chosen.remove(mark.key);
+                else chosen.put(mark.key, mark.property);
+            }
+            selected = chosen.isEmpty() ? null : chosen.keySet().iterator().next();
+            deselected = chosen.isEmpty();
+        });
+    }
+
+    void overlay(Canvas c, int top, int bottom) {
+        if (marquee == null) return;
+        int l = marquee[0], t = Math.max(top, marquee[1]), r = marquee[2] + 1, b = Math.min(bottom, marquee[3]+1);
+        if (l >= r || t >= b) return;
+        c.box(l, t, r, b, 0x4040bbdd);
+        c.box(l, t, r, t + 1, ACCENT);
+        c.box(l, b - 1, r, b, ACCENT);
+        c.box(l, t, l + 1, b, ACCENT);
+        c.box(r - 1, t, r, b, ACCENT);
+    }
+
+    void release() {
+        if (marquee != null) focusFirst();
+        marquee = null;
     }
 
     // 选中点决定到下一点的插值。曲线图和实播调用同一个进度函数。

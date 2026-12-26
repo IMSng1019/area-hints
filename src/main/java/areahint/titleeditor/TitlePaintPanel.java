@@ -27,6 +27,7 @@ final class TitlePaintPanel {
     private final TitlePathEditor pathEditor;
     private final List<String> png = new ArrayList<>();
     private int page, zoom = 1, panX, panY;
+    private boolean pathList;
     private boolean grid = true, pan, onion, original, playing, moving;
     private int viewportX, viewportY, viewportW, viewportH;
     private double baseScale;
@@ -99,7 +100,8 @@ final class TitlePaintPanel {
                 case 67: case 88: p.copySelection(key == 88); break;
                 case 86: p.paste(); break;
                 case 74:
-                    if (p.selection == null) duplicate();
+                    if (page == VECTOR) pathEditor.duplicate();
+                    else if (p.selection == null) duplicate();
                     else if (!p.selection.isEmpty()) { p.copySelection(false); p.paste(); }
                     break;
                 case 68:
@@ -122,7 +124,8 @@ final class TitlePaintPanel {
         }
         switch (key) {
             case 261:
-                if (page == VECTOR) pathEditor.remove();
+                if (page == VECTOR && pathList) pathEditor.deletePath();
+                else if (page == VECTOR) pathEditor.remove();
                 else if (p.selection != null) p.eraseSelection();
                 else remove();
                 break;
@@ -130,7 +133,7 @@ final class TitlePaintPanel {
             case 262: case 263: case 266: case 267: step(key == 262 || key == 267 ? 1 : -1); break;
             case 257: case 335:
                 p.clearSelection();
-                if (page == VECTOR) pathEditor.tool = TitlePathEditor.Tool.NODE;
+                if (page == VECTOR) { pathEditor.moving = false; pathEditor.tool = TitlePathEditor.Tool.NODE; }
                 break;
             case 66: choose(shift ? Tool.PENCIL : Tool.BRUSH); break;
             case 69: choose(Tool.ERASE); break;
@@ -142,10 +145,15 @@ final class TitlePaintPanel {
             case 74: choose(Tool.HEAL); break;
             case 85: choose(shift ? Tool.ELLIPSE : Tool.RECT); break;
             case 80:
-                if (page == VECTOR) pathEditor.tool = TitlePathEditor.Tool.PEN;
+                if (page == VECTOR) { pathEditor.moving = pathList = false; pathEditor.tool = TitlePathEditor.Tool.PEN; }
                 else choose(Tool.PEN);
                 break;
-            case 86: moveTool(); break;
+            case 86:
+                if (page == VECTOR && pathEditor.path() != null) {
+                    pathEditor.moving = !pathEditor.moving;
+                    pathList = pan = false;
+                } else moveTool();
+                break;
             case 72: pan = !pan; moving = false; break;
             case 88: swap(); break;
             case 68: p.color = 0xff000000; p.secondary = 0xffffffff; break;
@@ -163,6 +171,8 @@ final class TitlePaintPanel {
         if (work.mouseX < x || work.mouseY < y || work.mouseX >= x + w || work.mouseY >= y + h) return;
         switch (id) {
             case "mask": work.hint(name("mask_hint")); break;
+            case "paths": work.hint(t("paths") + " · " + t("path_manage")); break;
+            case "rasterize": work.hint(t("path_bake")); break;
             case "pen": work.hint(name("pen_hint")); break;
             case "group": if (p.plane().group == 0) work.hint(name("group_hint")); break;
             case "split": case "crop":
@@ -193,7 +203,7 @@ final class TitlePaintPanel {
         String[] ids = { "undo", "redo", "mask", "symmetry_x", "symmetry_y", "grid", "pan", "move", "zoom_less", "zoom_more", "zoom_reset" };
         String[] labels = { t("undo"), t("redo"), name("mask"), name("symmetry") + " X", name("symmetry") + " Y",
                 name("grid"), work.panel.panLabel(), t("paint_move"), "−", "+", zoom + "×" };
-        TitlePath path = page == VECTOR ? p.plane().path : null;
+        TitlePath path = page == VECTOR ? pathEditor.path() : null;
         boolean[] on = { false, false, path == null ? p.mask : path.mode == TitlePath.Mode.MASK,
                 path == null ? p.symmetryX : path.mirrorX, path == null ? p.symmetryY : path.mirrorY, grid, pan, moving, false, false, false };
         Runnable[] actions = { () -> p.restore(false), () -> p.restore(true),
@@ -222,28 +232,35 @@ final class TitlePaintPanel {
             String label = tool == TitlePathEditor.Tool.IN ? name("handle") + " 1"
                     : tool == TitlePathEditor.Tool.OUT ? name("handle") + " 2" : name(id);
             button("path_" + id, label, 3, sy + sh * tool.ordinal() / 8, rail - 1, row - 1,
-                    !pan && pathEditor.tool == tool, () -> {
+                    !pan && !pathEditor.moving && pathEditor.tool == tool, () -> {
+                        pathList = pathEditor.moving = false;
                         pan = moving = original = playing = false;
                         revision = -1;
                         pathEditor.tool = tool;
                     });
         }
-        TitlePath path = p.plane().path;
-        if (path != null && path.mode != TitlePath.Mode.MOTION)
+        TitlePath path = pathEditor.path();
+        if (path != null && !path.hidden && path.mode != TitlePath.Mode.MOTION)
             button("rasterize", name("rasterize"), 3, sy + sh * 7 / 8, rail - 1, row - 1, false, p::rasterize);
     }
 
     private void pathProperties(Plane plane) {
-        TitlePath path = plane.path;
-        cell(1, 0, 2, "path_add", "+ " + t("layer"), false, () -> {
+        TitlePath path = pathEditor.path();
+        if (pathList) { paths(plane, path); return; }
+        cell(1, 0, 3, "path_add", "+ " + t("layer"), false, () -> {
             p.add("");
-            pathEditor.tool = TitlePathEditor.Tool.PEN;
+            pathEditor.newPath();
+        });
+        String status = path == null ? "+" : (p.activePath + 1) + "/" + plane.count();
+        cell(1, 1, 3, "paths", status + " " + t("paths"), pathEditor.moving, () -> {
+            pathList = true;
+            pathEditor.select(p.activePath);
         });
         if (path == null) {
             work.panel.label(c, name("pen_hint"), sx, sy + sh / 4, sw, MUTED);
             return;
         }
-        cell(1, 1, 2, "path_delete", t("remove") + " · " + name("node"), false, pathEditor::remove);
+        cell(1, 2, 3, "path_delete", t("remove") + " · " + name("node"), false, pathEditor::remove);
         TitlePath.Node node = pathEditor.node();
         spinner("path_index", name("node") + " " + (pathEditor.index + 1) + "/" + path.nodes.size(),
                 sx, sy + sh * 2 / 8, sw, row - 1, d -> pathEditor.index = Math.floorMod(pathEditor.index + d, path.nodes.size()));
@@ -271,6 +288,43 @@ final class TitlePaintPanel {
                 path.size = path.size == p.size && path.stroke == p.color ? 0 : p.size;
                 path.stroke = p.color;
             }));
+    }
+
+    // 路径列表与节点编辑共用同一块属性栏，小窗口无需再开一列。
+    private void paths(Plane plane, TitlePath path) {
+        String status = path == null ? "—" : (p.activePath + 1) + "/" + plane.count();
+        spinner("path_active", t("paths") + " " + status, sx, sy + sh / 8, sw, row - 1,
+                d -> pathEditor.select(p.activePath + d));
+        if (plane.count() < TitleArtwork.MAX_PATHS) {
+            cell(2, 0, 2, "path_new", "+ " + t("paths"), false, () -> {
+                pathEditor.newPath();
+                pathList = pan = original = playing = false;
+                revision = -1;
+            });
+            if (path != null) cell(2, 1, 2, "path_duplicate", t("duplicate"), false, pathEditor::duplicate);
+        } else work.panel.label(c, t("limit") + " " + TitleArtwork.MAX_PATHS, sx, sy + 2 * sh / 8 + 2, sw, MUTED);
+        if (path != null) {
+            if (p.activePath + 1 < plane.count()) cell(3, 0, 3, "path_up", "↑", false, () -> pathEditor.reorder(1));
+            if (p.activePath > 0) cell(3, 1, 3, "path_down", "↓", false, () -> pathEditor.reorder(-1));
+            cell(3, 2, 3, "path_remove", t("remove"), false, pathEditor::deletePath);
+            if (path.mode != TitlePath.Mode.MOTION) {
+                String[] operations = {"path_union", "path_subtract", "path_intersect", "path_exclude"};
+                cell(4, 0, 1, "path_operation", t(operations[path.operation.ordinal()]), path.operation != TitlePath.Operation.ADD,
+                        () -> p.change(() -> path.operation = TitlePath.Operation.values()[(path.operation.ordinal() + 1)
+                                % TitlePath.Operation.values().length]));
+            }
+            cell(5, 0, 2, "path_hide", t("hide"), path.hidden, () -> p.change(() -> path.hidden = !path.hidden));
+            cell(5, 1, 2, "path_reverse", t("path_reverse"), false, () -> p.change(path::reverse));
+            cell(6, 0, 2, "path_move", t("path_move"), pathEditor.moving, () -> {
+                pathList = pan = original = playing = false;
+                pathEditor.moving = true;
+                revision = -1;
+            });
+            String[] modes = {"paint", "paint_mask", "paint_motion_path"};
+            cell(6, 1, 2, "path_mode", t(modes[path.mode.ordinal()]), false,
+                    () -> p.change(() -> path.mode = TitlePath.Mode.values()[(path.mode.ordinal() + 1) % TitlePath.Mode.values().length]));
+        }
+        cell(7, 0, 1, "path_back", t("project_back"), false, () -> pathList = false);
     }
 
     private void tools(int rail) {
@@ -571,6 +625,7 @@ final class TitlePaintPanel {
         }
         int a = u(px), b = v(py);
         if (vector) {
+            if (pathList) return;
             if (!pathEditor.begin(a, b)) return;
         } else p.begin(a, b, work.shift, work.alt);
         boolean shape = vector ? pathEditor.tool == TitlePathEditor.Tool.RECT || pathEditor.tool == TitlePathEditor.Tool.ELLIPSE

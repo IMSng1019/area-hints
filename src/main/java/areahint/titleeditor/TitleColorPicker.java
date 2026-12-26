@@ -94,12 +94,14 @@ final class TitleColorPicker {
                 }
             }
             if (layer.art != null) for (TitleArtwork.Plane plane : layer.art.layers) {
-                TitlePath path = plane.path;
-                if (path == null || path.mode != TitlePath.Mode.DRAW) continue;
-                if (path.fill) addProject(path.color);
-                if (path.gradient) addProject(path.end);
-                for (TitleGradient.Stop stop : path.ramp.stops) addProject(stop.argb);
-                if (path.size > 0) addProject(path.stroke);
+                for (int i = 0; i < plane.count(); i++) {
+                    TitlePath path = plane.path(i);
+                    if (path.mode != TitlePath.Mode.DRAW) continue;
+                    if (path.fill) addProject(path.color);
+                    if (path.gradient) addProject(path.end);
+                    for (TitleGradient.Stop stop : path.ramp.stops) addProject(stop.argb);
+                    if (path.size > 0) addProject(path.stroke);
+                }
             }
         });
     }

@@ -13,6 +13,7 @@ import static areahint.titleeditor.TitleProjectCodec.*;
 /** 时间轴只引用已提交的原稿。画笔、蒙版和历史都用同一个素材库保存，无需在工程里展开像素。 */
 public final class TitleArtwork {
     public static final int MAX_SIZE = 512, MAX_LAYERS = 48, MAX_FRAMES = 24, MAX_HISTORY = 5;
+    static final int MAX_PATHS = 16;
     public int width, height, frames = 1, frameMs = 100;
     public final List<Plane> layers = new ArrayList<>();
     public final List<TitleArtwork> history = new ArrayList<>();
@@ -28,12 +29,54 @@ public final class TitleArtwork {
         public int frame = -1, opacity = 100, group, x, y, scaleX = 100, scaleY = 100;
         public int rotation, perspective, brightness, contrast, blur, outline, shadow, blend;
         public boolean hidden, adjustment, clip, flipX, flipY;
+        // 首条路径保留旧工程的 path 语义，选中哪条路径只由绘画工作区维护。
         TitlePath path;
+        private List<TitlePath> others = new ArrayList<>();
+
+        int count() { return path == null ? 0 : others.size() + 1; }
+
+        TitlePath path(int index) {
+            return index == 0 ? path : others.get(index - 1);
+        }
+
+        void add(TitlePath item) {
+            if (count() >= MAX_PATHS) throw new IllegalArgumentException("paths");
+            if (path == null) path = item;
+            else others.add(item);
+        }
+
+        void removePath(int index) {
+            if (index == 0) path = others.isEmpty() ? null : others.remove(0);
+            else others.remove(index - 1);
+        }
+
+        void swap(int first, int second) {
+            TitlePath a = path(first), b = path(second);
+            if (first == 0) path = b;
+            else others.set(first - 1, b);
+            if (second == 0) path = a;
+            else others.set(second - 1, a);
+        }
+
+        boolean has(TitlePath.Mode mode) {
+            for (int i = 0; i < count(); i++) if (path(i).mode == mode && !path(i).hidden) return true;
+            return false;
+        }
+
+        boolean advanced() { return !others.isEmpty() || path != null && path.advanced(); }
+
+        boolean samePaths(Plane other) {
+            if (count() != other.count()) return false;
+            for (int i = 0; i < count(); i++) if (!TitlePath.same(path(i), other.path(i))) return false;
+            return true;
+        }
 
         public Plane copy() {
             try {
                 Plane copy = (Plane) super.clone();
                 if (path != null) copy.path = path.copy();
+                copy.others = new ArrayList<>(others.size());
+                for (TitlePath shape : others) copy.others.add(shape.copy());
                 return copy;
             }
             catch (CloneNotSupportedException impossible) { throw new AssertionError(impossible); }
@@ -41,8 +84,14 @@ public final class TitleArtwork {
     }
 
     // 已栅格化的当前帧也可能从历史撤销回路径，版本判断必须包含这些历史快照。
+    boolean hasPathGroups() {
+        for (Plane plane : layers) if (plane.advanced()) return true;
+        for (TitleArtwork old : history) if (old.hasPathGroups()) return true;
+        return false;
+    }
+
     boolean hasGradients() {
-        for (Plane plane : layers) if (plane.path != null && plane.path.ramp.used()) return true;
+        for (Plane plane : layers) for (int i = 0; i < plane.count(); i++) if (plane.path(i).ramp.used()) return true;
         for (TitleArtwork old : history) if (old.hasGradients()) return true;
         return false;
     }
@@ -58,14 +107,16 @@ public final class TitleArtwork {
         double offset = 0;
         int frame = (int) (Math.max(0, ms) / frameMs % frames);
         for (Plane plane : layers) {
-            TitlePath path = plane.path;
-            if (path == null || path.mode != TitlePath.Mode.MOTION || plane.hidden
-                    || plane.frame >= 0 && plane.frame != frame) continue;
-            double progress = ms / (double) Math.max(1, duration);
-            TitlePath.Node first = path.nodes.get(0);
-            offset += TitlePaintComposite.target(plane, width, height, path.point(progress, false),
-                    path.point(progress, true), vertical)
-                    - TitlePaintComposite.target(plane, width, height, first.x, first.y, vertical);
+            if (plane.hidden || plane.frame >= 0 && plane.frame != frame) continue;
+            for (int i = 0; i < plane.count(); i++) {
+                TitlePath path = plane.path(i);
+                if (path.hidden || path.mode != TitlePath.Mode.MOTION) continue;
+                double progress = ms / (double) Math.max(1, duration);
+                TitlePath.Node first = path.nodes.get(0);
+                offset += TitlePaintComposite.target(plane, width, height, path.point(progress, false),
+                        path.point(progress, true), vertical)
+                        - TitlePaintComposite.target(plane, width, height, first.x, first.y, vertical);
+            }
         }
         return (float) offset;
     }
@@ -91,11 +142,17 @@ public final class TitleArtwork {
 
     public boolean missing(long elapsedMs, TitleMedia media) {
         // 只有运动轨迹、没有纹理时沿用文字本身的颜色和字形。
-        if (layers.size() == 1) {
-            Plane plane = layers.get(0);
-            if (plane.path != null && plane.path.mode == TitlePath.Mode.MOTION
-                    && plane.source.isEmpty() && plane.ink.isEmpty()) return true;
+        boolean motion = false;
+        int frame = (int) (Math.max(0, elapsedMs) / frameMs % frames);
+        for (Plane plane : layers) {
+            if (plane.hidden || plane.frame >= 0 && plane.frame != frame) continue;
+            if (plane.has(TitlePath.Mode.DRAW) || !plane.source.isEmpty() || !plane.ink.isEmpty()) {
+                motion = false;
+                break;
+            }
+            if (plane.has(TitlePath.Mode.MOTION)) motion = true;
         }
+        if (motion) return true;
         return media == null || media.missing(this, (int) (Math.max(0, elapsedMs) / frameMs % frames));
     }
 
@@ -105,7 +162,7 @@ public final class TitleArtwork {
                 || a.frameMs != b.frameMs || a.layers.size() != b.layers.size() || a.history.size() != b.history.size()) return false;
         for (int i = 0; i < a.layers.size(); i++) {
             Plane p = a.layers.get(i), q = b.layers.get(i);
-            if (!TitlePath.same(p.path, q.path) || !p.source.equals(q.source) || !p.ink.equals(q.ink) || !p.mask.equals(q.mask) ||
+            if (!p.samePaths(q) || !p.source.equals(q.source) || !p.ink.equals(q.ink) || !p.mask.equals(q.mask) ||
                     p.frame != q.frame || p.opacity != q.opacity || p.group != q.group ||
                     p.x != q.x || p.y != q.y || p.scaleX != q.scaleX ||
                     p.scaleY != q.scaleY || p.rotation != q.rotation || p.perspective != q.perspective ||
@@ -130,7 +187,11 @@ public final class TitleArtwork {
             row.addProperty("source", p.source);
             row.addProperty("ink", p.ink);
             row.addProperty("mask", p.mask);
-            if (p.path != null) row.add("path", p.path.json());
+            if (p.advanced()) {
+                JsonArray paths = new JsonArray();
+                for (int i = 0; i < p.count(); i++) paths.add(p.path(i).json());
+                row.add("paths", paths);
+            } else if (p.path != null) row.add("path", p.path.json());
             row.addProperty("frame", p.frame);
             row.addProperty("opacity", p.opacity);
             row.addProperty("group", p.group);
@@ -178,7 +239,15 @@ public final class TitleArtwork {
             p.source = png(row, "source");
             p.ink = png(row, "ink");
             p.mask = png(row, "mask");
-            if (row.has("path")) p.path = TitlePath.read(row.getAsJsonObject("path"), art.width, art.height);
+            if (row.has("paths")) {
+                if (row.has("path")) throw new IllegalArgumentException("path");
+                for (JsonElement value : array(row, "paths", MAX_PATHS))
+                    p.add(TitlePath.read(value.getAsJsonObject(), art.width, art.height));
+                if (!p.advanced()) throw new IllegalArgumentException("paths");
+            } else if (row.has("path")) {
+                p.path = TitlePath.read(row.getAsJsonObject("path"), art.width, art.height);
+                if (p.path.advanced()) throw new IllegalArgumentException("path");
+            }
             p.frame = integer(row, "frame", -1, art.frames - 1);
             p.opacity = integer(row, "opacity", 0, 100);
             p.group = integer(row, "group", 0, 48);

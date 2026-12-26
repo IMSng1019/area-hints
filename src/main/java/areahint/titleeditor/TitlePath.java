@@ -19,6 +19,7 @@ import static areahint.titleeditor.TitleProjectCodec.*;
 /** 原稿坐标中的可编辑三次曲线。节点存绝对位置，两个控制柄存相对位移。 */
 final class TitlePath {
     enum Mode { DRAW, MASK, MOTION }
+    enum Operation { ADD, SUBTRACT, INTERSECT, EXCLUDE }
     static final int LIMIT = 128;
     static final class Node {
         int x, y, inX, inY, outX, outY;
@@ -42,12 +43,16 @@ final class TitlePath {
     final List<Node> nodes = new ArrayList<>();
     TitleGradient ramp = new TitleGradient();
     Mode mode = Mode.DRAW;
+    Operation operation = Operation.ADD;
+    boolean hidden;
     boolean closed, fill, gradient, mirrorX, mirrorY;
     int stroke = -1, size = 1, color = -1, end = -1;
 
     TitlePath copy() {
         TitlePath result = new TitlePath();
         result.mode = mode;
+        result.operation = operation;
+        result.hidden = hidden;
         result.ramp = ramp.copy();
         result.closed = closed;
         result.fill = fill;
@@ -64,13 +69,22 @@ final class TitlePath {
 
     static boolean same(TitlePath a, TitlePath b) {
         if (a == b) return true;
-        if (a == null || b == null || a.mode != b.mode || a.closed != b.closed || a.fill != b.fill
+        if (a == null || b == null || a.mode != b.mode || a.operation != b.operation || a.hidden != b.hidden
+                || a.closed != b.closed || a.fill != b.fill
                 || a.gradient != b.gradient || !a.ramp.sameAs(b.ramp) || a.mirrorX != b.mirrorX || a.mirrorY != b.mirrorY
                 || a.stroke != b.stroke || a.size != b.size || a.color != b.color || a.end != b.end
                 || a.nodes.size() != b.nodes.size()) return false;
         for (int i = 0; i < a.nodes.size(); i++) if (!a.nodes.get(i).same(b.nodes.get(i))) return false;
         return true;
     }
+
+    // 反向遍历时每个节点上的入、出控制柄也要交换，保持曲线几何不变。
+    void reverse() {
+        java.util.Collections.reverse(nodes);
+        for (Node node : nodes) node.handles(node.outX, node.outY, node.inX, node.inY);
+    }
+
+    boolean advanced() { return hidden || operation != Operation.ADD; }
 
     // 基本图形在松开时仍是节点，可随时改成自由曲线。
     void shape(int x, int y, int u, int v, boolean line, boolean ellipse) {
@@ -173,6 +187,8 @@ final class TitlePath {
     JsonObject json() {
         JsonObject data = new JsonObject();
         data.addProperty("mode", mode.name());
+        if (hidden) data.addProperty("hidden", true);
+        if (operation != Operation.ADD) data.addProperty("operation", operation.name());
         data.addProperty("closed", closed);
         data.addProperty("fill", fill);
         data.addProperty("gradient", gradient);
@@ -201,6 +217,8 @@ final class TitlePath {
     static TitlePath read(JsonObject data, int width, int height) {
         TitlePath path = new TitlePath();
         path.mode = Mode.valueOf(string(data, "mode"));
+        if (data.has("hidden")) path.hidden = flag(data, "hidden");
+        if (data.has("operation")) path.operation = Operation.valueOf(string(data, "operation"));
         path.closed = flag(data, "closed");
         path.fill = flag(data, "fill");
         path.gradient = flag(data, "gradient");

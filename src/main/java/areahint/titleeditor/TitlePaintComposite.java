@@ -164,9 +164,41 @@ final class TitlePaintComposite {
         return marks(plane, read(plane.source, 0));
     }
 
+    // 只在同种路径之间做布尔运算，底图与像素笔迹始终独立，抗锯齿边缘按实际覆盖率合成。
+    private int[] paths(Plane plane, TitlePath.Mode mode) {
+        int[] result = null;
+        for (int n = 0; n < plane.count(); n++) {
+            TitlePath current = plane.path(n);
+            if (current.hidden || current.mode != mode) continue;
+            int[] source = current.raster(width, height);
+            if (result == null) { result = source; continue; }
+            for (int i = 0; i < result.length; i++) {
+                int a = result[i], b = source[i];
+                switch (current.operation) {
+                    case ADD: result[i] = over(a, b, 0); break;
+                    case SUBTRACT: result[i] = alpha(a, 255 - (b >>> 24)); break;
+                    case INTERSECT: result[i] = alpha(a, b >>> 24); break;
+                    case EXCLUDE: result[i] = exclude(a, b); break;
+                }
+            }
+        }
+        return result;
+    }
+
+    private static int exclude(int a, int b) {
+        int left = (a >>> 24) * (255 - (b >>> 24)), right = (b >>> 24) * (255 - (a >>> 24));
+        int sum = left + right;
+        if (sum == 0) return 0;
+        int result = (sum + 127) / 255 << 24;
+        for (int i = 0; i <= 16; i += 8) {
+            result |= (((a >>> i & 255) * left + (b >>> i & 255) * right + sum / 2) / sum) << i;
+        }
+        return result;
+    }
+
     int[] marks(Plane plane, int[] pixels) {
-        if (plane.path != null && plane.path.mode == TitlePath.Mode.DRAW) {
-            int[] path = plane.path.raster(width, height);
+        int[] path = paths(plane, TitlePath.Mode.DRAW);
+        if (path != null) {
             for (int i = 0; i < pixels.length; i++) pixels[i] = over(pixels[i], path[i], 0);
         }
         if (!plane.ink.isEmpty()) {
@@ -178,8 +210,8 @@ final class TitlePaintComposite {
 
     int[] mask(Plane plane) {
         int[] pixels = plane.mask.isEmpty() ? null : read(plane.mask, -1);
-        if (plane.path == null || plane.path.mode != TitlePath.Mode.MASK) return pixels;
-        int[] shape = plane.path.raster(width, height);
+        int[] shape = paths(plane, TitlePath.Mode.MASK);
+        if (shape == null) return pixels;
         if (pixels != null) {
             for (int i = 0; i < shape.length; i++) shape[i] = alpha(shape[i], coverage(pixels[i]));
         }

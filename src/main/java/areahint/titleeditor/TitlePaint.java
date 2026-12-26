@@ -29,7 +29,7 @@ final class TitlePaint {
     private int serial;
     TitleArtwork art;
     TitlePaintComposite raster;
-    int selected, frame, revision;
+    int selected, frame, revision, activePath;
     TitleGradient ramp = new TitleGradient();
     int color = 0xffffce57, secondary = 0xff8b4819, size = 1, tolerance = 16;
     boolean symmetryX, symmetryY, mask;
@@ -41,8 +41,9 @@ final class TitlePaint {
 
     private static final class State {
         final TitleArtwork art;
-        final int selected, frame;
-        State(TitleArtwork art, int selected, int frame) {
+        final int selected, frame, path;
+        State(TitleArtwork art, int selected, int frame, int path) {
+            this.path = path;
             this.art = art;
             this.selected = selected;
             this.frame = frame;
@@ -54,7 +55,7 @@ final class TitlePaint {
         art = original.copy();
         for (TitleArtwork old : art.history) {
             int index = old.layers.size() - 1;
-            undo.add(new State(old, index, Math.max(0, old.layers.get(index).frame)));
+            undo.add(new State(old, index, Math.max(0, old.layers.get(index).frame), 0));
         }
         art.history.clear();
         initial = art.copy();
@@ -65,6 +66,10 @@ final class TitlePaint {
     boolean dirty() { return !TitleArtwork.same(initial, art); }
 
     Plane plane() { return art.layers.get(selected); }
+    TitlePath path() {
+        activePath = Math.max(0, Math.min(activePath, plane().count() - 1));
+        return plane().path(activePath);
+    }
     BufferedImage preview(int frame) { return raster.image(raster.composite(art, frame)); }
 
     private BufferedImage lookup(String key) {
@@ -125,7 +130,7 @@ final class TitlePaint {
         edits.keySet().retainAll(live);
     }
 
-    private State snapshot() { return new State(art.copy(), selected, frame); }
+    private State snapshot() { return new State(art.copy(), selected, frame, activePath); }
     private void commit(State before) {
         if (TitleArtwork.same(before.art, art)) return;
         undo.add(before);
@@ -158,6 +163,7 @@ final class TitlePaint {
         art = prior.art;
         raster = new TitlePaintComposite(art, this::lookup);
         select(prior.selected);
+        activePath = prior.path;
         if (keepMask) mask = true;
         if (plane().frame < 0) frame = prior.frame;
         revision++;
@@ -229,6 +235,7 @@ final class TitlePaint {
 
     void select(int index) {
         selected = index;
+        activePath = 0;
         clearSelection();
         if (plane().frame >= 0) frame = plane().frame;
         mask = plane().adjustment;
@@ -306,14 +313,19 @@ final class TitlePaint {
         return true;
     }
 
-    // 保留可替换的源图、滤镜、变换和旧历史，只把作者选定的路径并入笔迹或蒙版。
+    // 同类轮廓共同决定填充结果，一次栅格化只烘焙这一类的可见路径；隐藏项和运动路径保留可编辑性。
     void rasterize() {
         Plane plane = plane();
-        if (plane.path == null || plane.path.mode == TitlePath.Mode.MOTION) return;
+        TitlePath active = path();
+        if (active == null || active.hidden || active.mode == TitlePath.Mode.MOTION) return;
         change(() -> {
-            if (plane.path.mode == TitlePath.Mode.MASK) plane.mask = edit(raster.mask(plane));
+            if (active.mode == TitlePath.Mode.MASK) plane.mask = edit(raster.mask(plane));
             else plane.ink = edit(raster.marks(plane, new int[art.width * art.height]));
-            plane.path = null;
+            for (int i = plane.count() - 1; i >= 0; i--) {
+                TitlePath item = plane.path(i);
+                if (item.mode == active.mode && !item.hidden) plane.removePath(i);
+            }
+            activePath = 0;
         });
     }
 
@@ -373,6 +385,7 @@ final class TitlePaint {
         if (stroke != null) selection = stroke.previousSelection;
         art = previous.art;
         selected = previous.selected;
+        activePath = previous.path;
         frame = previous.frame;
         raster = new TitlePaintComposite(art, this::lookup);
         stroke = null;
@@ -624,7 +637,7 @@ final class TitlePaint {
             edits.put(id, raster.image(pixels));
             // 普通橡皮擦到导入的底图时，另存蒙版，不改写原始文件。
             if (!masking && tool == ERASE && (!layer.source.isEmpty()
-                    || layer.path != null && layer.path.mode == TitlePath.Mode.DRAW)) {
+                    || layer.has(TitlePath.Mode.DRAW))) {
                 int[] opacity = raster.read(layer.mask, -1);
                 for (int i = erased.nextSetBit(0); i >= 0; i = erased.nextSetBit(i + 1)) opacity[i] = 0xff000000;
                 layer.mask = id + ":mask";

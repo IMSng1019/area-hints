@@ -11,14 +11,64 @@ final class TitlePathEditor {
     Tool tool = Tool.PEN;
     int index;
     private int startX, startY;
+    private Plane pending;
+    private TitlePath dragStart;
+    boolean moving;
 
     TitlePathEditor(TitlePaint paint) {
         p = paint;
-        if (p.plane().path != null) tool = Tool.NODE;
+        if (p.path() != null) tool = Tool.NODE;
+    }
+
+    TitlePath path() { return pending == p.plane() ? null : p.path(); }
+
+    void select(int next) {
+        pending = null;
+        moving = false;
+        p.activePath = Math.floorMod(next, Math.max(1, p.plane().count()));
+        index = 0;
+        tool = Tool.NODE;
+    }
+
+    void newPath() {
+        if (p.plane().count() >= TitleArtwork.MAX_PATHS) return;
+        // 等第一笔落下再添加，返回或取消都不会留下空节点路径。
+        pending = p.plane();
+        moving = false;
+        index = 0;
+        tool = Tool.PEN;
+    }
+
+    void duplicate() {
+        Plane plane = p.plane();
+        TitlePath path = path();
+        if (path == null || plane.count() >= TitleArtwork.MAX_PATHS) return;
+        p.change(() -> {
+            plane.add(path.copy());
+            select(plane.count() - 1);
+        });
+    }
+
+    void reorder(int delta) {
+        int next = p.activePath + delta;
+        if (next < 0 || next >= p.plane().count()) return;
+        p.change(() -> {
+            p.plane().swap(p.activePath, next);
+            select(next);
+        });
+    }
+
+    void deletePath() {
+        if (path() == null) return;
+        p.change(() -> {
+            p.plane().removePath(p.activePath);
+            select(Math.max(0, p.activePath - 1));
+            if (path() == null) tool = Tool.PEN;
+        });
     }
 
     Node node() {
-        TitlePath path = p.plane().path;
+        TitlePath path = path();
         if (path == null) return null;
         index = Math.floorMod(index, path.nodes.size());
         return path.nodes.get(index);
@@ -27,6 +77,11 @@ final class TitlePathEditor {
     void nudge(int dx, int dy) {
         Node n = node();
         if (n == null) return;
+        if (moving) {
+            TitlePath start = path().copy();
+            p.change(() -> translate(start, dx, dy));
+            return;
+        }
         p.change(() -> {
             n.x = Math.max(0, Math.min(p.art.width - 1, n.x + dx));
             n.y = Math.max(0, Math.min(p.art.height - 1, n.y + dy));
@@ -34,12 +89,16 @@ final class TitlePathEditor {
     }
 
     void remove() {
-        TitlePath path = p.plane().path;
+        TitlePath path = path();
         if (path == null) return;
         Node selected = node();
         p.change(() -> {
             path.nodes.remove(selected);
-            if (path.nodes.isEmpty()) p.plane().path = null;
+            if (path.nodes.isEmpty()) {
+                p.plane().removePath(p.activePath);
+                select(Math.max(0, p.activePath - 1));
+                if (path() == null) tool = Tool.PEN;
+            }
             else index = Math.min(index, path.nodes.size() - 1);
         });
     }
@@ -62,7 +121,12 @@ final class TitlePathEditor {
         if (at < 0) return false;
         startX = at % p.art.width;
         startY = at / p.art.width;
-        TitlePath path = plane.path;
+        TitlePath path = path();
+        dragStart = null;
+        if (moving && path != null) {
+            dragStart = path.copy();
+            return true;
+        }
         if (tool == Tool.NODE || tool == Tool.IN || tool == Tool.OUT) {
             if (path == null) return false;
             if (tool == Tool.NODE) {
@@ -78,16 +142,35 @@ final class TitlePathEditor {
         }
         if (tool == Tool.PEN && path != null && path.nodes.size() == TitlePath.LIMIT) return false;
         p.editValue(() -> {
-            if (path == null) plane.path = create();
+            if (path == null) {
+                plane.add(create());
+                p.activePath = plane.count() - 1;
+                pending = null;
+            }
+            TitlePath active = p.path();
             if (tool == Tool.PEN) {
-                index = plane.path.nodes.size();
-                plane.path.nodes.add(new Node(startX, startY));
+                index = active.nodes.size();
+                active.nodes.add(new Node(startX, startY));
             } else {
                 index = 0;
-                plane.path.shape(startX, startY, startX, startY, tool == Tool.LINE, tool == Tool.ELLIPSE);
+                active.shape(startX, startY, startX, startY, tool == Tool.LINE, tool == Tool.ELLIPSE);
             }
         });
         return true;
+    }
+
+    // 所有节点使用同一夹紧位移，触及边缘时不会把形状挤扁，控制柄保持相对位置。
+    private void translate(TitlePath start, int dx, int dy) {
+        for (Node n : start.nodes) {
+            dx = Math.max(-n.x, Math.min(p.art.width - 1 - n.x, dx));
+            dy = Math.max(-n.y, Math.min(p.art.height - 1 - n.y, dy));
+        }
+        TitlePath current = path();
+        for (int i = 0; i < current.nodes.size(); i++) {
+            Node from = start.nodes.get(i), to = current.nodes.get(i);
+            to.x = from.x + dx;
+            to.y = from.y + dy;
+        }
     }
 
     void move(int x, int y) {
@@ -96,20 +179,34 @@ final class TitlePathEditor {
         if (at < 0 || n == null) return;
         int u = at % p.art.width, v = at / p.art.width;
         p.editValue(() -> {
+            if (dragStart != null) {
+                translate(dragStart, u - startX, v - startY);
+                return;
+            }
             switch (tool) {
                 case PEN: n.handles(n.x - u, n.y - v, u - n.x, v - n.y); break;
                 case NODE: n.x = u; n.y = v; break;
                 case IN: n.inX = u - n.x; n.inY = v - n.y; break;
                 case OUT: n.outX = u - n.x; n.outY = v - n.y; break;
-                default: p.plane().path.shape(startX, startY, u, v, tool == Tool.LINE, tool == Tool.ELLIPSE);
+                default: path().shape(startX, startY, u, v, tool == Tool.LINE, tool == Tool.ELLIPSE);
             }
         });
     }
 
     // 原稿上的选点与虚线只在编辑页叠加，导出和实播不带辅助标记。
     void guides(Canvas c, int x, int y, int w, int h, int l, int t, int r, int b) {
-        TitlePath path = p.plane().path;
-        if (path == null || p.plane().hidden) return;
+        TitlePath path = path();
+        if (p.plane().hidden) return;
+        for (int n = 0; n < p.plane().count(); n++) {
+            TitlePath other = p.plane().path(n);
+            if (other == path || other.hidden) continue;
+            int dots = Math.min(192, other.nodes.size() * 10);
+            for (int j = 0; j <= dots; j++) {
+                double f = j / (double) dots;
+                mark(c, x, y, w, h, l, t, r, b, other.point(f, false), other.point(f, true), 0, 0x997588a0);
+            }
+        }
+        if (path == null || path.hidden) return;
         Node current = node();
         int steps = Math.min(512, path.nodes.size() * 18);
         for (int i = 0; i <= steps; i++) {

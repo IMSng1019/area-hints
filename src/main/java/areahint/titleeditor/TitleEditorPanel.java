@@ -37,6 +37,7 @@ public final class TitleEditorPanel {
     private TitleQuickPanel quickOptions;
     private final TitleHelp help = new TitleHelp(this);
     TitleGradientPanel gradient;
+    TitleGradientLibrary gradients = new TitleGradientLibrary(null);
     final TitleColorPicker colors = new TitleColorPicker(this);
     final TitleScene scene = new TitleScene(this);
     TitleWorkspace workspace;
@@ -103,6 +104,7 @@ public final class TitleEditorPanel {
         projectMedia = audio == null ? new TitleMedia(config, null) : audio.media();
         projects = new TitleProjectPanel(this, config, projectMedia, refresh);
         colors.favorites = new TitleSwatches(config);
+        gradients = new TitleGradientLibrary(config);
     }
 
     void load(TitleDraft next) {
@@ -447,6 +449,7 @@ public final class TitleEditorPanel {
             colors.draw(c, width, height);
             drawTooltip(c, width);
         } else if (gradient != null) {
+            workspace.pointer(mouseX, mouseY, false, nowMs);
             gradient.draw(c, width, height);
             drawTooltip(c, width);
         } else drawPage(c, width, height, mouseX, mouseY, nowMs);
@@ -475,7 +478,9 @@ public final class TitleEditorPanel {
 
     void endPicker() {
         hits.clear();
+        wheelTargets.clear();
         workspace.release();
+        if (gradient != null) gradient.finish();
         finishStep();
     }
 
@@ -884,6 +889,7 @@ public final class TitleEditorPanel {
             if (gradient != null) {
                 if (gradient.press(id) && hit.action != null) hit.action.run();
                 hits.clear();
+                wheelTargets.clear();
                 return Action.NONE;
             }
             if (hasProjects() && projects.visible()) {
@@ -995,6 +1001,7 @@ public final class TitleEditorPanel {
         if (art != null) art.release();
         studio.endDrag();
         workspace.release();
+        if (gradient != null && !colors.active()) gradient.finish();
         finishStep();
     }
 
@@ -1027,7 +1034,11 @@ public final class TitleEditorPanel {
             return true;
         }
         if (colors.active()) return colors.key(key, ctrl, shift);
-        if (gradient != null) return gradient.key(key, ctrl, shift);
+        if (gradient != null) {
+            hits.clear();
+            wheelTargets.clear();
+            return gradient.key(key, ctrl, shift);
+        }
         if (scene.visible) {
             if (key == 256) scene.visible = false;
             return true;

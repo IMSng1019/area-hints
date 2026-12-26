@@ -193,6 +193,153 @@ class TitleGradientTest extends TitleControls {
         assertEquals("",main().format.gradient);
     }
 
+    @Test void gradientLibraryKeepsFavoritesLocallyWithoutMakingThemPartOfTheProject(@TempDir Path dir) throws Exception {
+        panel.projects(dir, () -> {});
+        openText();
+        var before = json();
+        click("gradient_editor");
+        enter("ramp_hex", "2166AA");
+        click("ramp_prev");
+        enter("ramp_hex", "EEE17D");
+        click("ramp_add");
+        enter("ramp_hex", "228855");
+        click("ramp_curve", "ramp_reverse", "ramp_gallery", "ramp_star", "ramp_back", "ramp_cancel");
+        assertEquals(before, json());
+        assertFalse(panel.canUndo());
+        Path path = dir.resolve("title-gradients.json");
+        assertTrue(java.nio.file.Files.isRegularFile(path));
+        assertFalse(java.nio.file.Files.readString(path).contains("sample"));
+        open(new areahint.data.ConfigData(), k -> k.substring(k.lastIndexOf('.') + 1));
+        panel.projects(dir, () -> {});
+        openText();
+        click("gradient_editor", "ramp_gallery", "ramp_favorites", "ramp_choice_0", "ramp_ok");
+        assertEquals(List.of("#EEE17D", "#228855", "#2166AA"), colors(panel.draft().project(), "新码头", 500, true));
+        assertEquals(TitleGradient.Curve.SMOOTH, main().format.ramp.curve);
+        assertTrue(main().format.ramp.reverse);
+        click("undo");
+        assertEquals(before, json());
+        assertTrue(java.nio.file.Files.isRegularFile(path));
+        click("redo","gradient_editor","ramp_gallery","ramp_star","ramp_favorites","ramp_back","ramp_cancel");
+        var saved = TitleArchive.parse(java.nio.file.Files.readAllBytes(path));
+        assertEquals(0, saved.getAsJsonArray("gradients").size());
+    }
+
+    @Test void textGalleryConvertsTransparentStopsAndPreservesAnimatedColors(@TempDir Path dir) {
+        panel.projects(dir, () -> {});
+        click("tab_paint","art_new","paint_gradient","paint_ramp","ramp_add");
+        enter("ramp_hex","6011AA33");
+        click("ramp_geometry","ramp_gallery","ramp_star","ramp_back","ramp_cancel","art_cancel");
+        openText();
+        var motion = main().clips.get(0).animation;
+        motion.put(Property.COLOR, new Key(0, 0x1100AA));
+        motion.put(Property.GRADIENT, new Key(0, 0xAA1177));
+        click("gradient_editor","ramp_gallery","ramp_favorites","ramp_choice_0","ramp_ok");
+        assertEquals(List.of("#1100AA", "#11AA33", "#AA1177"), colors(panel.draft().project(), "小村庄", 500, true));
+        assertEquals(TitleGradient.Geometry.LINEAR, main().format.ramp.geometry);
+        assertNull(main().color);
+        assertEquals("", main().format.gradient);
+        assertEquals(0xff11aa33, main().format.ramp.stops.get(0).argb);
+        assertTrue(panel.draft().project().sameAs(TitleProject.read(json())));
+    }
+
+    @Test void gradientEditsHavePrivateUndoUntilConfirmedAndEscOnlyCancelsTheActiveStroke() {
+        openText();
+        var original = json();
+        click("gradient_editor", "ramp_add");
+        enter("ramp_hex", "99AACC");
+        var one = json();
+        click("swatch_ramp", "picker_preset_1", "picker_cancel");
+        assertEquals(one, json());
+        panel.key(68, ++now, true, false);
+        assertEquals(2, main().format.ramp.stops.size());
+        assertEquals(0xff99aacc, main().format.ramp.stops.get(1).argb);
+        var two = json();
+        panel.key(90, ++now, true, false);
+        assertEquals(one, json());
+        int[] p = point("ramp_bar");
+        panel.press(p[0], p[1], 0, ++now);
+        panel.drag(p[0] + 70, p[1]);
+        assertNotEquals(one, json());
+        panel.key(256, ++now);
+        panel.release();
+        assertEquals(one, json());
+        panel.key(89, ++now, true, false);
+        assertEquals(two, json());
+        click("ramp_ok", "undo");
+        assertEquals(original, json());
+        assertFalse(panel.canUndo());
+        click("redo");
+        assertEquals(two, json());
+    }
+
+    @Test void altDragCopiesOneStopAndShiftSnapsItsPositionWithAReversibleGesture() {
+        openText();
+        click("gradient_editor", "ramp_add");
+        enter("ramp_hex", "225599");
+        int[] p = point("ramp_bar");
+        panel.press(p[0], p[1], 0, ++now, false, true, true);
+        for (int dx : new int[]{-12, 66, 72, 148}) panel.drag(p[0] + dx, p[1]);
+        panel.release();
+        assertEquals(2, main().format.ramp.stops.size());
+        assertEquals(5000, main().format.ramp.stops.get(0).at);
+        assertEquals(7500, main().format.ramp.stops.get(1).at);
+        assertEquals(0xff225599, main().format.ramp.stops.get(1).argb);
+        panel.key(90, ++now, true, false);
+        assertEquals(1, main().format.ramp.stops.size());
+        click("ramp_cancel");
+        assertFalse(panel.canUndo());
+    }
+
+    @Test void galleryPagesAndLocalUndoButtonsKeepEditsSeparateFromTheParentHistory(@TempDir Path dir) {
+        panel.projects(dir, () -> {});
+        width = 320; height = 180;
+        click("tab_create", "properties", "prop_page", "jump_appearance", "gradient_editor");
+        var original = json();
+        click("ramp_gallery");
+        int[] first = point("ramp_choice_0");
+        assertTrue(panel.scroll(first[0], first[1], -1, false, false));
+        click("ramp_choice_6");
+        var applied = json();
+        assertNotEquals(original, applied);
+        click("ramp_undo");
+        assertEquals(original, json());
+        click("ramp_redo");
+        assertEquals(applied, json());
+        click("ramp_gallery");
+        panel.key(267, ++now);
+        panel.key(257, ++now);
+        assertEquals(applied, json());
+        click("ramp_undo", "ramp_cancel");
+        assertFalse(panel.canUndo());
+    }
+
+    @Test void gradientFavoritesKeepBothAlphaEndpointsDefaultRampsAndFullSizeEntries(@TempDir Path dir) throws Exception {
+        var saved = new TitleGradientLibrary(dir);
+        for (int i = 0; i < TitleGradientLibrary.LIMIT; i++) {
+            var ramp = new TitleGradient();
+            if (i > 0) for (int j = 1; j <= TitleGradient.LIMIT; j++) ramp.add(j * 520, 0x888fcc42 + i + j);
+            saved.toggle(new TitleGradientLibrary.Entry(0x10010203 + i, 0xa0987654, ramp));
+        }
+        var reopened = new TitleGradientLibrary(dir);
+        assertEquals(TitleGradientLibrary.LIMIT, reopened.saved().size());
+        for (int i = 0; i < reopened.saved().size(); i++) assertTrue(saved.saved().get(i).same(reopened.saved().get(i)));
+        assertThrows(java.io.IOException.class, () -> reopened.toggle(TitleGradientLibrary.BUILTINS.get(0)));
+        reopened.toggle(saved.saved().get(3));
+        assertEquals(TitleGradientLibrary.LIMIT - 1, new TitleGradientLibrary(dir).saved().size());
+    }
+
+    @Test void malformedLocalGradientFavoritesAreReadOnlyAndBuiltinsRemainUsable(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("title-gradients.json");
+        java.nio.file.Files.writeString(file, "{\"version\":82,\"gradients\":[]}");
+        panel.projects(dir, () -> {});
+        width = 320; height = 180;
+        click("tab_create","properties","prop_page","jump_appearance","gradient_editor",
+                "ramp_gallery","ramp_choice_0","ramp_gallery","ramp_star","ramp_back","ramp_ok");
+        assertEquals("{\"version\":82,\"gradients\":[]}", java.nio.file.Files.readString(file));
+        assertFalse(main().format.ramp.stops.isEmpty());
+        assertNotNull(TitleProject.read(json()));
+    }
+
     @Test void malformedOrDowngradedGradientsCannotSilentlyReplaceProjects() {
         openText();
         click("gradient_editor","ramp_add","ramp_ok");

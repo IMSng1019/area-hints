@@ -42,7 +42,9 @@ final class TitleHelp {
                     {"H / S / V", "picker_h", "picker_s", "picker_v"}, {"R / G / B", "picker_r", "picker_g", "picker_b"},
                     {"A", "picker_a"}, {"#AARRGGBB", "picker_primary", "picker_secondary"},
                     {"Ctrl+C / Ctrl+V", "help_hex"}, {"I", "picker_sample"}, {"Tab / Shift+Tab", "help_fields"},
-                    {"@wheel", "help_step"}, {"Enter / Esc", "project_confirm", "cancel"}, {"◆", "keys"}
+                    {"@wheel", "help_step"}, {"Enter / Esc", "project_confirm", "cancel"}, {"◆", "keys"},
+                    {"Ctrl+D / Alt + @drag", "ramp_copy_stop"}, {"Shift + @drag", "ramp_snap"},
+                    {"Ctrl+Z / Ctrl+Y", "undo", "redo"}, {"Tab / @wheel", "ramp_stop"}, {"☆", "ramp_save_hint"}
             }
     };
 

@@ -57,13 +57,18 @@ final class TitleSwatches {
             // 经典 Forge 的 Gson 只接收 JsonElement，统一显式包装色号。
             for (int value : next) entries.add(new JsonPrimitive(TitleColor.hex(value, true)));
             doc.add("colors", entries);
-            Files.createDirectories(file.getParent());
-            Path temp = Files.createTempFile(file.getParent(), "swatches-", ".tmp");
-            try {
-                Files.write(temp, doc.toString().getBytes(StandardCharsets.UTF_8));
-                Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } finally { Files.deleteIfExists(temp); }
+            write(file, doc);
         }
         values = next;
+    }
+
+    // 单色和渐变分别存档，只有新文件成功落盘后才改变收藏列表。
+    static void write(Path file, JsonObject data) throws IOException {
+        Files.createDirectories(file.getParent());
+        Path temp = Files.createTempFile(file.getParent(), "swatches-", ".tmp");
+        try {
+            Files.write(temp, data.toString().getBytes(StandardCharsets.UTF_8));
+            Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(temp); }
     }
 }

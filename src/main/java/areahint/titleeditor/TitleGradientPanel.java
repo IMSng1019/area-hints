@@ -4,6 +4,8 @@ import areahint.titleeditor.TitleAnimation.Property;
 import areahint.titleeditor.TitleEditorPanel.Canvas;
 import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleTimeline.Clip;
+import areahint.titleeditor.TitleGradientLibrary.Entry;
+import areahint.vizedit.geometry.DraftHistory;
 import java.math.BigDecimal;
 import java.util.function.Consumer;
 
@@ -24,6 +26,64 @@ final class TitleGradientPanel {
     private int start, end, index;
     private boolean inheritStart, inheritEnd;
     private TitleInput field;
+    private TitleGradientGallery gallery;
+    private final DraftHistory<State> history = new DraftHistory<>(48, item -> item);
+    private State before;
+
+    // 内部历史只保存色标、继承开关及焦点，整页确认仍只占工程或原稿历史的一步。
+    private final class State {
+        final int first = start, last = end, focus = index;
+        final boolean linkedStart = inheritStart, linkedEnd = inheritEnd;
+        final TitleGradient data = ramp.copy();
+
+        boolean changed() {
+            return first != start || last != end || linkedStart != inheritStart || linkedEnd != inheritEnd
+                    || !data.sameAs(ramp);
+        }
+
+        void restore() {
+            start = first;
+            end = last;
+            index = focus;
+            inheritStart = linkedStart;
+            inheritEnd = linkedEnd;
+            ramp = data.copy();
+            preview();
+        }
+    }
+
+    void finish() {
+        if (field != null || before == null) return;
+        if (before.changed()) history.push(before);
+        before = null;
+    }
+
+    private void restore(boolean redo) {
+        before = null;
+        if (redo ? history.canRedo() : history.canUndo())
+            (redo ? history.redo(new State()) : history.undo(new State())).restore();
+    }
+
+    private void preset(Entry entry) {
+        gallery = null;
+        if (entry == null) return;
+        // 文字透明度由图层控制，正在打点的端色保留原通道及静态备用色。
+        ramp = entry.ramp.copy();
+        if (layer != null) {
+            ramp.geometry = Geometry.LINEAR;
+            for (Stop stop : ramp.stops) stop.argb |= 0xff000000;
+        }
+        if (!startKeyed) {
+            inheritStart = false;
+            start = layer == null ? entry.start : entry.start | 0xff000000;
+        }
+        if (!endKeyed) {
+            inheritEnd = false;
+            end = layer == null ? entry.end : entry.end | 0xff000000;
+        }
+        index = 0;
+        preview();
+    }
 
     TitleGradientPanel(TitleEditorPanel panel, Layer layer, TitlePaint paint, TitlePath path) {
         this.panel = panel;
@@ -145,6 +205,19 @@ final class TitleGradientPanel {
         add(best);
     }
 
+    private void duplicate() {
+        if (ramp.stops.size() >= LIMIT) return;
+        // 优先放到视觉右侧的相邻间隙，贴边时改用另一侧。
+        int direction = ramp.reverse ? -1 : 1;
+        for (int i = 0; i < 2; i++, direction = -direction) {
+            int other = index + direction;
+            if (other < 0 || other > last() || Math.abs(ramp.at(other) - at()) < 2) continue;
+            index = ramp.add((at() + ramp.at(other)) / 2, color());
+            preview();
+            break;
+        }
+    }
+
     private void remove() {
         if (!interior()) return;
         ramp.stops.remove(index - 1);
@@ -165,7 +238,8 @@ final class TitleGradientPanel {
     }
 
     private int position(int px, int x, int w) {
-        return screen((int) Math.round((px - x) * (double) SCALE / (w - 1)));
+        int step = panel.workspace.shift ? 500 : 1;
+        return screen((int) Math.round((px - x) * (double) SCALE / ((w - 1) * step)) * step);
     }
 
     private void pressBar(int x, int w) {
@@ -176,28 +250,65 @@ final class TitleGradientPanel {
             if (distance < best) { nearest = i; best = distance; }
         }
         if (nearest >= 0) index = nearest;
-        else if (ramp.stops.size() < LIMIT) add(position(px, x, w));
-        else return;
-        if (interior()) panel.workspace.drag((mx, my) -> move(position(mx, x, w), true));
+        else if (ramp.stops.size() < LIMIT) {
+            add(position(px, x, w));
+            if (!before.changed()) return;
+        } else return;
+        if (nearest >= 0 && panel.workspace.alt && ramp.stops.size() < LIMIT) {
+            int source = index, rgb = color();
+            TitleGradient base = ramp.copy();
+            panel.workspace.drag((mx, my) -> {
+                ramp = base.copy();
+                int at = position(mx, x, w);
+                int added = Math.abs(mx - px) < 2 ? -1 : ramp.add(at, rgb);
+                index = added < 0 ? source : added;
+                preview();
+            });
+        } else if (interior()) panel.workspace.drag((mx, my) -> move(position(mx, x, w), true));
     }
 
     boolean press(String id) {
         if (field != null && field.invalid && id.equals("ramp_ok")) return false;
         field = null;
+        finish();
+        before = new State();
         return true;
     }
 
     boolean key(int key, boolean ctrl, boolean shift) {
+        if (panel.workspace.dragging()) {
+            if (key == 256) {
+                panel.workspace.release();
+                if (field == null && before != null) {
+                    before.restore();
+                    before = null;
+                }
+            }
+            return true;
+        }
         if (field != null) {
             if (key == 256) { field.cancel(); field = null; }
             else if (key == 257 || key == 335) {
                 if (!field.invalid) field = null;
             } else field.key(panel, key, ctrl, shift);
+            finish();
             return true;
         }
+        if (gallery != null) {
+            before = new State();
+            gallery.key(key);
+            finish();
+            return true;
+        }
+        if (ctrl && (key == 90 || key == 89)) {
+            restore(key == 89 || shift);
+            return true;
+        }
+        before = new State();
         if (key == 256) close(false);
         else if (key == 257 || key == 335) close(true);
         else if (key == 258) cycle(shift ? -1 : 1);
+        else if (ctrl && key == 68) duplicate();
         else if (key == 261 || key == 259) remove();
         else if (key == 260 || key == 334 || key == 61) midpoint();
         else if (key == 262 || key == 263) {
@@ -211,6 +322,7 @@ final class TitleGradientPanel {
                 catch (IllegalArgumentException invalid) { panel.hint(t("invalid")); }
             }
         }
+        finish();
         return true;
     }
 
@@ -244,6 +356,9 @@ final class TitleGradientPanel {
             c.box(l - 3, y + h + 3, l + 4, y + h + 10, rgb | 0xff000000);
         }
         panel.region("ramp_bar", x - 4, y, w + 8, h + 11, () -> pressBar(x, w));
+        panel.wheel("ramp_bar", x - 4, y, w + 8, h + 11, delta -> {
+            if (field == null) cycle(-delta);
+        });
     }
 
     void draw(Canvas c, int width, int height) {
@@ -251,8 +366,15 @@ final class TitleGradientPanel {
         int x = (width - w) / 2, y = (height - h) / 2, bottom = y + h;
         c.box(0, 0, width, height, 0xf90b121d);
         c.box(x - 7, y - 5, x + w + 7, bottom + 5, 0xff152335);
-        panel.label(c, t("ramp") + " · " + (index + 1) + " / " + (last() + 1), x, y + 4, w / 2 - 2, ACCENT);
-        int action = w / 4;
+        if (gallery != null) {
+            gallery.draw(c, x, y, w, h, layer != null);
+            return;
+        }
+        int action = w / 4, step = Math.min(57, w / 9);
+        int tools = x + w - 2 * (action + step);
+        panel.label(c, t("ramp") + " · " + (index + 1) + " / " + (last() + 1), x, y + 4, tools - x - 2, ACCENT);
+        if (history.canUndo()) button(c, "undo", t("undo"), tools, y, step - 2, 17, () -> restore(false));
+        if (history.canRedo()) button(c, "redo", t("redo"), tools + step, y, step - 2, 17, () -> restore(true));
         button(c, "cancel", t("cancel"), x + w - 2 * action, y, action - 2, 17, () -> close(false));
         button(c, "ok", t("project_confirm"), x + w - action, y, action, 17, () -> close(true));
         int bh2 = Math.min(32, h / 8);
@@ -311,12 +433,14 @@ final class TitleGradientPanel {
         if (room >= 4 * row + 16) panel.label(c, paint == null ? "Tab  ·  ← →  ·  Ctrl+C/V" : t("ramp_hint"),
                 rx, top + 4 * row + 4, col, MUTED);
         bar(c, x, bottom - 33 - bh2, w, bh2);
-        int part = w / 4;
+        int part = w / 5;
         button(c, "add", "+ " + t("ramp_stop"), x, bottom - 18, part - 1, 18, this::midpoint);
         button(c, "remove", "− " + t("ramp_stop"), x + part, bottom - 18, part - 1, 18, this::remove);
         button(c, "reverse", t("ramp_reverse"), x + part * 2, bottom - 18, part - 1, 18,
                 () -> { ramp.reverse = !ramp.reverse; preview(); });
-        button(c, "reset", t("clear"), x + part * 3, bottom - 18, w - part * 3, 18,
+        button(c, "gallery", t("ramp_gallery"), x + part * 3, bottom - 18, part - 1, 18,
+                () -> gallery = new TitleGradientGallery(panel, new Entry(start, end, ramp), this::preset));
+        button(c, "reset", t("clear"), x + part * 4, bottom - 18, w - part * 4, 18,
                 () -> { index = 0; ramp = new TitleGradient(); preview(); });
         if (field != null && field.invalid) panel.hint(t("invalid"));
         else if (ramp.stops.size() >= LIMIT) panel.hint(t("ramp_stop") + " · " + t("limit") + " 16");

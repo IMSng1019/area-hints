@@ -38,6 +38,58 @@ class TitleAuthoringTest extends TitleControls {
                 .map(r -> r.parts.get(0).text).toList();
     }
 
+    @Test void maskedNineSliceAndExitSoundStayLinkedToTheReceivingClientsSubtitle() throws Exception {
+        width = 720;
+        height = 450;
+        local(dir, new ConfigData());
+        click("projects", "project_new");
+        "潮汐".codePoints().forEach(cp -> assertTrue(panel.type(cp)));
+        click("project_confirm", "tab_create", "tab_paint", "art_gold", "paint_page-", "paint_path_rect");
+        int[] center = point("paint_canvas");
+        panel.press(center[0] - 32, center[1] - 14, 0, now);
+        panel.drag(center[0] + 32, center[1] + 14);
+        panel.release();
+        click("paint_mask", "art_insert", "show_typography", "nine_slice", "slice_toggle", "frame_back",
+                "frame_union", "union_target", "union_select", "frame_back", "show_clip", "clip_follow", "clip_follow");
+        assertSame(panel.draft().style().layers.get(1), panel.workspace.clip().target);
+        panel.importFiles(List.of(Files.write(dir.resolve("wind.wav"), TitleArchiveTest.silence(8000))));
+        click("audio_insert", "tab_audio", "audio_follow", "audio_follow", "audio_anchor", "audio_anchor");
+        enter("audio_start", "71");
+        click("projects", "project_export", "project_confirm");
+        panel.closeAudio();
+
+        // 第二台客户端只接收分享包。重新指定外观并延长停留后，原素材与片段绑定应保持不变。
+        Path receiver = dir.resolve("receiver");
+        local(receiver, new ConfigData());
+        panel.importFiles(List.of(dir.resolve("title-exports/潮汐.areahints")));
+        enter("hold", "100");
+        click("tab_create", "track_2", "show_typography", "nine_slice");
+        enter("slice_left", "3");
+        click("tab_simulate", "sample_no_sub");
+        assertFalse(panel.frames(1000).get(0).rows.stream().anyMatch(r -> r.layer.source == Source.IMAGE));
+        assertFalse(panel.draft().style().audio.get(0).clips.get(0).time.available(panel.draft().style()));
+        click("sample_multiline");
+        assertTrue(panel.frames(1000).get(0).rows.stream().anyMatch(r -> r.layer.source == Source.IMAGE));
+        click("projects", "project_export", "project_confirm");
+        var media = new TitleMedia(dir.resolve("third"), null);
+        var saved = TitleArchive.read(receiver.resolve("title-exports/潮汐.areahints"), media);
+        assertEquals(11, saved.project.toJson().get("version").getAsInt());
+        var style = saved.project.styles.get(0);
+        var sub = style.layers.get(1);
+        var image = style.layers.get(2);
+        assertSame(sub, image.clips.get(0).target);
+        assertEquals(List.of(sub), image.format.backdrop.targets);
+        assertTrue(image.format.backdrop.nineSlice);
+        assertEquals(3, image.format.backdrop.slice[0]);
+        assertEquals(TitlePath.Mode.MASK, image.art.layers.get(0).path.mode);
+        assertEquals(0, image.art.frame(0, media).getRGB(0, 0) >>> 24);
+        var cue = style.audio.get(0).clips.get(0);
+        assertSame(sub, cue.time.target);
+        assertEquals(5550, cue.time.start(style));
+        assertEquals(1000, media.duration(cue.id));
+        panel.closeAudio();
+    }
+
     @Test void authorWithControlsThenReopenAndRebindOnCleanClient() throws Exception {
         width = 720;
         height = 450;

@@ -43,12 +43,12 @@ public final class TitleLayout {
 
     private TitleLayout() {}
 
-    /** 游戏逻辑坐标中的单行包围框。选框取外接矩形，点选只命中旋转后的实际矩形。 */
+    /** 游戏逻辑坐标中的单行包围框。选框取外接矩形，点选使用逐层变换后的实际四边形。 */
     public static final class Bounds {
         public final Layer layer;
         public final float left, top, right, bottom;
         final int flowY;
-        private final float cx, cy, halfWidth, halfHeight, cos, sin;
+        private final float cx, cy, ux, uy, vx, vy;
 
         public Bounds(Layer layer, float left, float top, float right, float bottom) {
             this(layer, (left + right) / 2, (top + bottom) / 2, 0,
@@ -57,32 +57,41 @@ public final class TitleLayout {
 
         private Bounds(Layer layer, float pivotX, float pivotY, float dy, float halfWidth, float halfHeight,
                        float cos, float sin, int flowY) {
+            this(layer, pivotX - dy * sin, pivotY + dy * cos, halfWidth * cos, halfWidth * sin,
+                    -halfHeight * sin, halfHeight * cos, flowY);
+        }
+
+        // 保存中心与两条半边向量，纵向拉伸已旋转的子层后，两轴不再垂直。
+        private Bounds(Layer layer, float cx, float cy, float ux, float uy, float vx, float vy, int flowY) {
             this.layer = layer;
             this.flowY = flowY;
-            this.halfWidth = halfWidth;
-            this.halfHeight = halfHeight;
-            this.cos = cos;
-            this.sin = sin;
-            cx = pivotX - dy * sin;
-            cy = pivotY + dy * cos;
-            float w = Math.abs(cos) * halfWidth + Math.abs(sin) * halfHeight;
-            float h = Math.abs(sin) * halfWidth + Math.abs(cos) * halfHeight;
+            this.cx = cx;
+            this.cy = cy;
+            this.ux = ux;
+            this.uy = uy;
+            this.vx = vx;
+            this.vy = vy;
+            float w = Math.abs(ux) + Math.abs(vx);
+            float h = Math.abs(uy) + Math.abs(vy);
             left = cx - w;
             right = cx + w;
             top = cy - h;
             bottom = cy + h;
         }
 
-        // 子层给出变换前的实际字形框，外层旋转与纵向拉伸后统一命中实例，避免选到模板对象。
+        // 与绘制矩阵使用同一个支点，先纵向拉伸再旋转，子层的空角不会挡住下方图层。
         Bounds instance(Layer owner, float x, float pivot, float c, float s, int flow) {
-            float dx = (left + right) / 2 - x, dy = ((top + bottom) / 2 - pivot) * owner.stretch;
-            return new Bounds(owner, x + dx * c, pivot + dx * s, dy, (right - left) / 2,
-                    (bottom - top) / 2 * owner.stretch, c, s, flow);
+            float dx = cx - x, dy = (cy - pivot) * owner.stretch;
+            float u = uy * owner.stretch, v = vy * owner.stretch;
+            return new Bounds(owner, x + dx * c - dy * s, pivot + dx * s + dy * c,
+                    ux * c - u * s, ux * s + u * c, vx * c - v * s, vx * s + v * c, flow);
         }
 
         public boolean contains(float x, float y) {
-            float dx = x - cx, dy = y - cy;
-            return Math.abs(dx * cos + dy * sin) <= halfWidth && Math.abs(dy * cos - dx * sin) <= halfHeight;
+            if (x < left || x > right || y < top || y > bottom) return false;
+            double dx = x - cx, dy = y - cy;
+            double area = Math.abs((double) ux * vy - (double) uy * vx);
+            return Math.abs(dx * vy - dy * vx) <= area && Math.abs(ux * dy - uy * dx) <= area;
         }
     }
 

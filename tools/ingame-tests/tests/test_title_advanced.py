@@ -20,6 +20,7 @@ class TitleAdvancedTest(unittest.TestCase):
         self.rgb[5, 2:5] = (252, 206, 92)
         self.assertEqual(before, _measure_rgb(self.rgb, 1))
         self.assertEqual((before["left"], before["middle"], before["right"]), (9, 9, 9))
+        self.assertEqual(before["leftCenter"], [3.5, 3.5])
         # 26.3 以两倍界面缩放显示放大后的花饰时，抗锯齿边缘离实色仅相差两个色阶。
         self.rgb[5, 2:5] = (253, 206, 89)
         self.assertEqual(before, _measure_rgb(self.rgb, 1))

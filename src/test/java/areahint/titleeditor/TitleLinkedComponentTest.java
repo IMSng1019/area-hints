@@ -201,6 +201,26 @@ class TitleLinkedComponentTest extends TitleControls {
         assertEquals(visible,preview(750));
     }
 
+    @Test void oppositeRotationsCancelForTheHitRegionEvenAcrossIndependentInstanceStretches() {
+        Layer leaf = new Layer(Source.TEXT), inner = new Layer(Source.COMPONENT), outer = new Layer(Source.COMPONENT);
+        float v = (float) Math.sqrt(.5);
+        var raw = new TitleLayout.Bounds(leaf, 90, 37, 110, 43);
+        var rotated = raw.instance(inner, 100, 40, v, v, 0);
+        assertFalse(rotated.contains(rotated.left + 1, rotated.bottom - 1));
+        var restored = rotated.instance(outer, 100, 40, v, -v, 12);
+        assertEquals(90, restored.left, .0001);
+        assertEquals(43, restored.bottom, .0001);
+        assertTrue(restored.contains(109, 42));
+        assertFalse(restored.contains(100, 44));
+        assertSame(outer, restored.layer);
+        assertEquals(12, restored.flowY);
+        outer.stretch = 2;
+        var skewed = rotated.instance(outer, 100, 40, 1, 0, 0);
+        assertTrue(skewed.contains(100 + 9 * v, 40 + 18 * v));
+        assertFalse(skewed.contains(100 + 9 * v, 40 - 18 * v));
+        assertFalse(skewed.contains(skewed.left + 1, skewed.bottom - 1));
+    }
+
     @Test void editingAnInstanceUsesItsTrimmedLocalTimeAndRestoresTheOuterViewExactly() {
         nest();
         var instance=panel.workspace.clip();

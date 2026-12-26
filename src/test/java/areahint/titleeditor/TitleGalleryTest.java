@@ -222,8 +222,11 @@ class TitleGalleryTest implements TitleLayout.Painter {
                             for (var b : boxes) {
                                 assertTrue(b.left >= -.01f && b.right <= w + .01f && b.top >= -.01f && b.bottom <= h + .01f,
                                         () -> label + " " + b.layer.source + " " + b.left + "," + b.top + " - " + b.right + "," + b.bottom);
-                                if (b.layer.source == Source.COMPONENT)
+                                if (b.layer.source == Source.COMPONENT) {
                                     assertTrue(b.right < title.left || b.left > title.right, label);
+                                    assertTrue(b.contains((b.left + b.right) / 2, (b.top + b.bottom) / 2), label);
+                                    assertFalse(b.contains(b.left + 1, b.top + 1), label + " 花饰外接框的空角应允许点穿");
+                                }
                             }
                             draw(TitleSequence.preview(project.styles.get(0), context, ms), w, h);
                             assertEquals(expected, draws, label);

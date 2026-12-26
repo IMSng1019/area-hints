@@ -10,19 +10,22 @@ from hud_cases import _capture
 from targets import ROOT
 from title_art_cases import _argb, _drag
 from title_share_cases import _click, _enter, _library
-from title_tool_cases import _export
+from title_tool_cases import _export, _press
+
+
+_HALF_WIDTH, _TOP = 104, 12
 
 
 def _page(ui, name):
     _click(ui, "prop_page", "jump_" + name)
 
 
-def _picture(ui, label, wait):
+def _picture(ui, label, wait, group="advanced"):
     _title_control(ui, wait)
     view = ui.snapshot()
     ui.validate(view)
     file = ui.capture(label, view)
-    ui.ctx.record_player_state("advanced." + label, file)
+    ui.ctx.record_player_state(group + "." + label, file)
     return file
 
 
@@ -148,8 +151,8 @@ def _check_document(data):
 def _measure(ctx, filename):
     view = ctx.viewport
     scale = round(view["guiScale"])
-    x, y = (view["width"] // 2 - 104) * scale, (view["height"] // 4 - 12) * scale
-    data = _argb(ctx, x, y, 208 * scale, 48 * scale, frame=filename.removesuffix(".png"))
+    x, y = (view["width"] // 2 - _HALF_WIDTH) * scale, (view["height"] // 4 - _TOP) * scale
+    data = _argb(ctx, x, y, 2 * _HALF_WIDTH * scale, 48 * scale, frame=filename.removesuffix(".png"))
     return _measure_rgb(data[:, :, 1:].astype(int), scale)
 
 
@@ -170,9 +173,26 @@ def _measure_rgb(rgb, scale):
     assert middle.sum() > scale * scale * 5, "标题中央缺少浅金色笔画"
     a, b = int(hot[:, :l].sum()), int(hot[:, r + 1:].sum())
     assert l < r and min(a, b) >= 4 * scale ** 2, f"缺少主行两侧的金色星芯 {l=} {r=} {a=} {b=}"
+    cy, cx = np.nonzero(hot[:, :l])
+    center = [float(v.min() + v.max() + 1) / (2 * scale) for v in (cx, cy)]
     pixels = sha256(np.packbits([first, middle, last, hot]).tobytes()).hexdigest()
     return dict(start=int(first.sum()), middle=int(middle.sum()), end=int(last.sum()),
-                left=a, right=b, titleWidth=r - l + 1, maskSha256=pixels)
+                left=a, right=b, leftCenter=center, titleWidth=r - l + 1, maskSha256=pixels)
+
+
+def _inspect_ornament(ui, original):
+    # 从左侧星芯反算工作区坐标。32×32 的画稿缩到 0.68 倍并旋转 45° 后，空角仍在外接矩形内。
+    view = ui.ctx.viewport
+    cx, cy = original["leftCenter"]
+    cx += view["width"] // 2 - _HALF_WIDTH
+    cy += view["height"] // 4 - _TOP
+    for offset, wanted in ((-11, "guides"), (0, "component_open")):
+        canvas = _title_control(ui, "canvas")
+        x = canvas["x"] + round((cx + offset) * canvas["width"] / view["width"])
+        y = canvas["y"] + round((cy + offset) * canvas["height"] / view["height"])
+        _press(ui, x, y, 1)
+        _title_control(ui, wanted)
+    _picture(ui, "selected", "component_library", "linked")
 
 
 def _chinese(ctx):
@@ -261,8 +281,8 @@ def title_advanced_import(ctx):
             return pixels
 
         before = sample("original")
-        _page(ui, "component")
-        _click(ui, "component", "edit_component")
+        _inspect_ornament(ui, before)
+        _click(ui, "component_library", "edit_component")
         _enter(ui, "prop_scale", "0.90")
         _click(ui, "component_done")
         after = sample("edited")
@@ -280,5 +300,6 @@ def title_advanced_import(ctx):
         _playback(ui, game, "linked", "QaStarReceiver", 486.5, 493.5)
         assert game.config()["titleProject"] == expected["project"]
         assert ui.evidence["hud"] == after, "标题或星芯像素与重编后的预览不同"
-        ui.evidence["checks"].extend(["全新实例导入星港并显示本机域名", "源组件联动，父时间轴撤销、重做",
+        ui.evidence["checks"].extend(["全新实例导入星港并显示本机域名", "空角打开视图，星芯打开组件属性",
+                                      "源组件联动，父时间轴撤销、重做",
                                       "重导出仅改名称及一处缩放，实播与编辑后预览的笔画和星芯位置一致"])

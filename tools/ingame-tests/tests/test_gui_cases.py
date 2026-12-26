@@ -48,7 +48,7 @@ class GuiContractTest(unittest.TestCase):
                                                       "advanced.component", "advanced.preview", "advanced.hud"))
             linked = by_id(loader, mc)["gui.title-advanced-import"]
             self.assertTrue(linked.visual and linked.fresh_client)
-            self.assertEqual(linked.player_states, ("linked.original", "linked.edited", "linked.hud"))
+            self.assertEqual(linked.player_states, ("linked.original", "linked.selected", "linked.edited", "linked.hud"))
             recolor = by_id(loader, mc)["gui.title-recolor"]
             self.assertTrue(recolor.visual and recolor.fresh_client)
             self.assertEqual(recolor.player_states, ("recolor.from-package", "recolor.edited", "recolor.playback"))

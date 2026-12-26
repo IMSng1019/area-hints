@@ -170,11 +170,28 @@ final class TitleStudioPanel {
 
     void tabs(Canvas c, int x, int y, int w) {
         panel.helpButton(c, x + w - 16, y);
-        Cell bar = new Cell(c, x, y, w - 17, 16);
         int count = panel.canPaint() ? TABS.length : TABS.length - 1;
+        int space = w - 17, desired = 0, left = x;
+        int[] sizes = new int[count];
+        for (int i = 0; i < count; i++) {
+            sizes[i] = c.width(t(TABS[i])) + 6;
+            desired += sizes[i];
+        }
+        // 先给短标签让出完整文字，剩余空间由较长的标签共享，避免每个标签都变成省略号。
+        int cap = space / count;
+        if (space < desired) {
+            int available = space, large = count;
+            for (int i = 0; i < count; i++) if (sizes[i] < cap) { available -= sizes[i]; large--; }
+            cap = available / Math.max(1, large);
+        }
         for (int i = 0; i < count; i++) {
             final int page = i;
-            bar.part(i, i + 1, count).button("tab_" + TABS[i], t(TABS[i]), tab == i, () -> {
+            int slot = space >= desired ? sizes[i] + (space - desired) * (i + 1) / count
+                    - (space - desired) * i / count : Math.min(cap, sizes[i]);
+            if (i == count - 1) slot = x + space - left;
+            Cell cell = new Cell(c, left, y, slot - 1, 16);
+            left += slot;
+            cell.button("tab_" + TABS[i], t(TABS[i]), tab == i, () -> {
                 if ("paint".equals(TABS[page])) {
                     panel.workspace.sync(tab == LAYERS);
                     panel.paint(null, false);
@@ -471,11 +488,13 @@ final class TitleStudioPanel {
         }
         int rgb = displayColor(target);
         int chip = Math.max(10, Math.min(20, colorField.w / 6));
-        panel.colors.swatch(colorField.canvas, "color", t("color"), colorField.x, colorField.y, chip,
+        boolean animated = creating() && panel.workspace.tracks.keys.swatch(colorField.canvas, TitleAnimation.Property.COLOR,
+                "color", colorField.x, colorField.y, chip, colorField.h);
+        if (!animated) panel.colors.swatch(colorField.canvas, "color", t("color"), colorField.x, colorField.y, chip,
                 colorField.h, rgb, false, value -> target.color = TitleColor.hex(value, false),
                 () -> target.color = color.isEmpty() ? null : color);
         colorField.part(chip + 2, colorField.w, colorField.w).field("color",
-                t("color") + " " + (color.isEmpty() ? t("inherit") : color), color, value ->
+                t(animated ? "default" : "color") + " " + (color.isEmpty() ? t("inherit") : color), color, value ->
                         target.color = value.isEmpty() ? null : TitleColor.hex(TitleColor.parse(value, false), false));
     }
 

@@ -39,6 +39,35 @@ class TitleColorAnimationTest extends TitleControls {
         assertEquals(12, panel.draft().project().toJson().get("version").getAsInt());
     }
 
+    @Test void clickingAnAnimatedSwatchPreviewsThePlayheadAndCancelRemovesOnlyTheProvisionalKey() {
+        width = 720; height = 450;
+        click("tab_create", "show_content", "key_color");
+        enter("key_value", "FF0000");
+        enter("seek", "30");
+        click("key_add");
+        enter("key_value", "0000FF");
+        enter("seek", "20");
+        var property = channel("COLOR");
+        var motion = panel.workspace.clip().animation;
+        click("swatch_color");
+        String[] copy = {""};
+        panel.clipboard(() -> copy[0], value -> copy[0] = value);
+        panel.key(67, ++now, true, false);
+        assertEquals("#800080", copy[0]);
+        enter("picker_hex", "456789");
+        assertEquals(0x456789, motion.value(property, 1000));
+        click("picker_cancel");
+        assertEquals(2, motion.keys(property).size());
+        assertNull(panel.workspace.layer().color);
+        click("swatch_color");
+        enter("picker_hex", "000000");
+        click("picker_ok");
+        assertEquals(3, motion.keys(property).size());
+        assertEquals(0, motion.value(property, 1000));
+        click("undo");
+        assertEquals(2, panel.workspace.clip().animation.keys(property).size());
+    }
+
     @Test void colorChannelsUseExactIntegersAndRejectMalformedVersionsAndInvalidColors() {
         var project = panel.draft().project();
         TitleAnimation animation = new TitleAnimation();

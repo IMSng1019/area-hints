@@ -32,6 +32,7 @@ final class TitleCanvas {
 
     private static final class Box {
         float l = Float.POSITIVE_INFINITY, t = l, r = -l, b = -l;
+        int flowY;
         void include(float left, float top, float right, float bottom) {
             l = Math.min(l, left);
             t = Math.min(t, top);
@@ -46,7 +47,9 @@ final class TitleCanvas {
 
     void bounds(Bounds box) {
         lines.add(box);
-        objects.computeIfAbsent(box.layer, key -> new Box()).include(box.left, box.top, box.right, box.bottom);
+        Box object = objects.computeIfAbsent(box.layer, key -> new Box());
+        object.include(box.left, box.top, box.right, box.bottom);
+        object.flowY = box.flowY;
     }
 
     private int px(float value) { return x + Math.round((value - viewX) * zoom * width / screenW); }
@@ -291,7 +294,14 @@ final class TitleCanvas {
                 if (rows.size() == offset) return;
                 for (int i = 0; i < ordered.size(); i++) {
                     Box box = objects.get(ordered.get(i));
-                    if (box != null) objects.put(rows.get(offset + i), box);
+                    if (box == null) continue;
+                    Layer copy = rows.get(offset + i);
+                    // 追加到末尾的流式层会自动换行，拖出副本时保留原行高度，原层仍使用动态排版。
+                    if (!copy.floating && copy.format.anchor == TitleFormat.Anchor.FLOW && !copy.format.backdrop.union) {
+                        copy.floating = true;
+                        copy.y = limit(copy.y + box.flowY);
+                    }
+                    objects.put(copy, box);
                 }
                 work.focus(rows.get(offset + ordered.indexOf(hit)));
             }

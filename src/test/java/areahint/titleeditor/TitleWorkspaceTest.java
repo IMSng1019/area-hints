@@ -152,6 +152,10 @@ class TitleWorkspaceTest implements TitleEditorPanel.Canvas {
         assertEquals(0, layer(2).y);
         assertEquals(32f * width / w, layer(2).x, 1);
         assertSame(layer(2), panel.workspace.layer());
+        draw();
+        var visible = bounds.get(layer(2));
+        assertEquals(box.top, visible.top, 1, "复制自动排版层后应保持指针与图层的相对位置");
+        assertEquals(box.left + 32f * width / w, visible.left, 1);
         click("undo");
         assertEquals(2, panel.draft().style().layers.size());
         assertFalse(panel.canUndo());
@@ -174,6 +178,21 @@ class TitleWorkspaceTest implements TitleEditorPanel.Canvas {
         assertTrue(panel.viewX() > before);
         assertEquals(0, layer(0).x);
         assertFalse(panel.canUndo());
+    }
+
+    @Test void duplicationOfFlowSubtitleUsesItsOwnMeasuredRowOffsetWithoutChangingOriginals() {
+        click("create");
+        draw();
+        var sub = bounds.get(layer(1));
+        int mx = x((sub.left + sub.right) / 2), my = y((sub.top + sub.bottom) / 2);
+        panel.press(mx, my, 0, ++time, true, false, true);
+        panel.drag(mx + 20, my + 14);
+        panel.release();
+        draw();
+        assertEquals(sub.top, bounds.get(layer(1)).top);
+        assertEquals(sub.top + 14f * height / h, bounds.get(layer(2)).top, 1);
+        assertTrue(layer(2).floating);
+        assertFalse(layer(1).floating);
     }
 
     @Test void canvasAppliesInverseScaleAndCoalescesTwoDimensionalDragsAcrossTabs() {

@@ -323,9 +323,11 @@ final class TitleWorkspace {
         sync(false);
         pointer(mx, my, false, time);
         compact = height < 236;
-        int w = width - 6, actions = Math.min(224, w * 2 / 5);
+        int w = width - 6;
+        boolean tight = panel.hasProjects() && width < 600 && !studio.legacy();
+        int actions = tight ? Math.min(112, w / 3) : Math.min(224, w * 2 / 5);
         c.box(0, 0, width, height, 0xfa0d1521);
-        int file = panel.hasProjects() ? Math.min(w / 10, c.width(t("projects")) + 12) : 0;
+        int file = panel.hasProjects() && (!tight || studio.audio()) ? Math.min(w / 10, c.width(t("projects")) + 12) : 0;
         if (file > 0) panel.projectButton(c, 3, 2, file - 1, 16);
         studio.tabs(c, 3 + file, 2, w - actions - 3 - file);
         int left = width - actions - 3;
@@ -334,6 +336,17 @@ final class TitleWorkspace {
             String id = commands[i];
             int x = left + actions * i / 4, next = left + actions * (i + 1) / 4;
             boolean available = i == 0 ? panel.canUndo() : i != 1 || panel.canRedo();
+            if (tight) {
+                int size = (actions - 36) / 2;
+                x = left + (i < 2 ? 18 * i : 36 + (i - 2) * size);
+                next = x + (i < 2 ? 18 : size);
+                if (i < 2) {
+                    if (available) button(c, id, "", x, 2, 17, 16, false, null);
+                    icon(c, id, x + 4, 5, available ? WHITE : 0xff71849b);
+                    if (mx >= x && mx < next && my >= 2 && my < 18) hint(t(id) + (i == 0 ? "  Ctrl+Z" : "  Ctrl+Y"));
+                    continue;
+                }
+            }
             if (available) button(c, id, t(id), x, 2, next - x - 1, 16, false, null);
             else panel.label(c, t(id), x + 2, 6, next - x - 5, 0xff71849b);
         }
@@ -351,14 +364,14 @@ final class TitleWorkspace {
         narrow = width < 680;
         if (!libraryChosen) library = tools && !narrow && height >= 320;
         int top = tools ? folded ? 38 : 74 : 56;
-        int h = hideTracks ? 0 : Math.max(compact ? 64 : 78, Math.min(height - top - (compact ? 40 : 116),
+        int h = hideTracks ? 0 : Math.max(compact ? 64 : 76, Math.min(height - top - (compact ? 40 : 116),
                 (int) Math.round(height * trackFraction)));
         int divider = height - h - 3;
         boolean side = !collapsed && (!compact || hideTracks) && !(library && narrow);
         int preferred = inspectorWidth > 0 ? inspectorWidth : Math.min(242, w * 28 / 100);
         int sidebar = side ? Math.min(w / 2, Math.max(132, preferred)) : 0;
         int bottom = divider - 4;
-        if (tools) projectBar(c, w, top - 18, failed);
+        if (tools) projectBar(c, w, top - 18, failed, tight);
         if (!tools || !folded) {
             ribbon(c, width, hasLive, side);
             timing(c, w, failed);
@@ -389,11 +402,12 @@ final class TitleWorkspace {
     }
 
     // 工程名、保存和素材抽屉始终留在创作页，收起功能区时给小窗画布让出两行。
-    private void projectBar(Canvas c, int w, int y, boolean failed) {
+    private void projectBar(Canvas c, int w, int y, boolean failed, boolean tight) {
         int part = Math.max(45, Math.min(86, w / 6)), fold = 25;
         int at = 3 + w - fold - part * 2;
         int name = Math.min(at - 5, Math.max(82, w / 4));
-        panel.label(c, panel.projectHeading(), 5, y + 4, name - 4, ACCENT);
+        if (tight) button(c, "projects", t("projects") + " · " + panel.projectHeading(), 3, y, name - 2, 16, false, null);
+        else panel.label(c, panel.projectHeading(), 5, y + 4, name - 4, ACCENT);
         String label = layer() == null ? "" : (index() + 1) + " · "
                 + t(TitleStudioPanel.SOURCES[layer().source.ordinal()]).replace("%s", String.valueOf(layer().n));
         String message = library ? audio.library.status() : null;
@@ -454,6 +468,8 @@ final class TitleWorkspace {
     private static void icon(Canvas c, String tool, int x, int y, int color) {
         int[] rows;
         switch (tool) {
+            case "undo": rows = new int[]{0,4,2,253,258,260,256,248,0}; break;
+            case "redo": rows = new int[]{0,64,128,382,129,65,1,62,0}; break;
             case "add_layer": rows = new int[]{511,257,273,273,381,273,273,257,511}; break;
             case "multi": rows = new int[]{63,33,33,505,297,63,264,264,504}; break;
             case "group": rows = new int[]{455,325,455,16,124,16,455,325,455}; break;

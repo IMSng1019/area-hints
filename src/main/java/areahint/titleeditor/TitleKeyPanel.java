@@ -102,6 +102,32 @@ final class TitleKeyPanel {
         return clip.source(style, Math.max(clip.start(style), Math.min(absolute, clip.end(style))));
     }
 
+    // 创作属性的色块随播放头取样。试色临时建立当前时刻的点，取消只回收这一个点。
+    boolean swatch(Canvas canvas, Property property, String id, int x, int y, int w, int h) {
+        Clip clip = clip();
+        if (clip == null || !tracks.keyed(property)) return false;
+        long ms = local(work.transport.position());
+        int rgb = (int) value(property, ms);
+        List<Key> channel = clip.animation.keys(property);
+        Key found = null;
+        for (Key key : channel) if (key.source(timing()) == ms) found = key;
+        if (found == null && channel.size() == TitleAnimation.MAX_KEYS) {
+            work.panel.label(canvas, work.t("limit"), x, y + (h - 8) / 2, w, MUTED);
+            return true;
+        }
+        boolean adding = found == null;
+        Key point = adding ? new Key(ms, rgb) : found;
+        String label = name(property) + " · " + tracks.format(clip.absolute(work.style(), ms)) + " " + tracks.unit();
+        work.panel.colors.swatch(canvas, id, label, x, y, w, h, 0xff000000 | rgb, false, value -> {
+            if (adding && !channel.contains(point)) clip.animation.put(property, point);
+            point.value = value & 0xffffff;
+        }, () -> {
+            if (adding) channel.remove(point);
+            else point.value = rgb;
+        });
+        return true;
+    }
+
     private Key at(long ms) {
         TitleTiming timing = timing();
         for (Key key : list()) if (key.source(timing) == ms) return key;

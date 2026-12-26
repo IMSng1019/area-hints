@@ -47,16 +47,18 @@ public final class TitleLayout {
     public static final class Bounds {
         public final Layer layer;
         public final float left, top, right, bottom;
+        final int flowY;
         private final float cx, cy, halfWidth, halfHeight, cos, sin;
 
         public Bounds(Layer layer, float left, float top, float right, float bottom) {
             this(layer, (left + right) / 2, (top + bottom) / 2, 0,
-                    (right - left) / 2, (bottom - top) / 2, 1, 0);
+                    (right - left) / 2, (bottom - top) / 2, 1, 0, 0);
         }
 
         private Bounds(Layer layer, float pivotX, float pivotY, float dy, float halfWidth, float halfHeight,
-                       float cos, float sin) {
+                       float cos, float sin, int flowY) {
             this.layer = layer;
+            this.flowY = flowY;
             this.halfWidth = halfWidth;
             this.halfHeight = halfHeight;
             this.cos = cos;
@@ -111,11 +113,12 @@ public final class TitleLayout {
         TextLayer parent;
         List<TextLayer> targets;
         int screenW, screenH;
-        final int advance;
+        final int advance, flowY;
 
         TextLayer(Row row, int flowY, int screenW, int screenH, float titleScale, float subtitleScale,
                   int fontHeight, Painter painter, boolean measure, Frame frame) {
             this.row = row;
+            this.flowY = flowY;
             Layer layer = row.layer;
             font = frame.legacyFont ? "" : layer.format.font;
             painter.font(font);
@@ -407,7 +410,7 @@ public final class TitleLayout {
             try {
                 if (layer.source == Source.IMAGE) {
                     float w = item.width * factor / 2;
-                    if (bounds != null) bounds.accept(new Bounds(layer, x, pivot, 0, w, half * layer.stretch, cos, sin));
+                    if (bounds != null) bounds.accept(new Bounds(layer, x, pivot, 0, w, half * layer.stretch, cos, sin, item.flowY));
                     TitleFont.Glyph sprite = item.pictures == null ? item.picture : item.pictures[index];
                     if (sprite != null) {
                         if (layer.format.backdrop.nineSlice) {
@@ -425,7 +428,7 @@ public final class TitleLayout {
                         float pad = item.text.inset * factor;
                         float w = item.width * factor / 2 + (layer.decoration || layer.format.background > 0 ? pad : 0);
                         float h = half + (layer.format.background > 0 ? pad / 2 : layer.decoration ? factor : 0);
-                        bounds.accept(new Bounds(layer, x, pivot, 0, w, h * layer.stretch, cos, sin));
+                        bounds.accept(new Bounds(layer, x, pivot, 0, w, h * layer.stretch, cos, sin, item.flowY));
                     }
                     item.text.draw(painter, pose, x, pivot - half, factor, frame.elapsed,
                             item.clipped == null ? null : item.clipped[index]);
@@ -438,7 +441,7 @@ public final class TitleLayout {
                         float hw = (layer.decoration ? length : line.width * factor) / 2;
                         float h = fontHeight * scale + (layer.decoration ? factor + 1 : 0);
                         bounds.accept(new Bounds(layer, x, pivot, (dy + h / 2) * layer.stretch,
-                                hw, h / 2 * layer.stretch, cos, sin));
+                                hw, h / 2 * layer.stretch, cos, sin, item.flowY));
                     }
                     float y = pivot + dy;
                     painter.line(line.parts, x, y, scale, pose.alpha, frame.elapsed);

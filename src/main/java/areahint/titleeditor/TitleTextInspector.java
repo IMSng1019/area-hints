@@ -315,7 +315,9 @@ final class TitleTextInspector {
                     () -> work.keyframe(channel));
         }
         int chip = Math.min(row, 20);
-        work.panel.colors.swatch(canvas, id, t(id), x, y(i), chip, row - 1, TitleColor.display(value),
+        if (work.tracks.keys.swatch(canvas, optional ? Property.GRADIENT : Property.INK, id, x, y(i), chip, row - 1))
+            label = t("default") + " · " + label;
+        else work.panel.colors.swatch(canvas, id, t(id), x, y(i), chip, row - 1, TitleColor.display(value),
                 false, rgb -> update.accept(TitleColor.hex(rgb, false)), () -> update.accept(value));
         work.field(canvas, id, label, value, x + chip + 2, y(i), space - clear - chip - 2, row - 1, raw -> {
             if (optional && raw.isEmpty()) update.accept("");

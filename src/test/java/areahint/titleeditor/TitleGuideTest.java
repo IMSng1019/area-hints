@@ -45,6 +45,17 @@ class TitleGuideTest extends TitleControls {
         }
     }
 
+    @Test void compactWorkspaceKeepsCommonTabNamesReadableWithoutAnEllipsis(@TempDir Path dir) {
+        panel.projects(dir, () -> {});
+        width = 427; height = 240;
+        click("tab_create");
+        labels.clear();
+        point("tab_paint");
+        for (String id : List.of("quick", "rules", "layers", "create", "audio", "paint"))
+            assertTrue(labels.contains(id), id + " " + labels);
+        click("projects", "project_back", "tab_create");
+    }
+
     @Test void drawerHasDirectNavigationAndEscapeClosesOnlyTheMenu() {
         width = 320; height = 180;
         click("tab_create", "properties", "prop_page", "jump_appearance");

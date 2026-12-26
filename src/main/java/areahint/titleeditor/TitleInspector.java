@@ -67,7 +67,7 @@ final class TitleInspector {
         c.box(left, top, left + w, top + h, 0xff182638);
         x = left + 2;
         width = w - 4;
-        int title = Math.min(20, h / 7);
+        int title = Math.min(20, h / 8);
         if (!available(page)) page = CONTENT;
         work.panel.wheel("inspector", x, top, width, title, delta -> step(-Integer.signum(delta)));
         work.button(c, "prop_prev", "<", x, top, 16, title, false,

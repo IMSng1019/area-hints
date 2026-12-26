@@ -22,7 +22,7 @@
 | [Premiere 时间轴](https://helpx.adobe.com/premiere/desktop/get-started/keyboard-shortcuts/default-keyboard-shortcuts.html) | 视觉和音频片段、修剪、滚动、波纹、拉伸、波形、音量包络 | 以鼠标指向的时刻缩放、横移、滚动轨道、前后剪辑点、单轨与跨轨分割、波纹删除、标记跳转 | Ctrl+Shift+K 只分割穿过播放头且有片段余量的未锁定轨道。原生提示音仍只支持从起点触发，精确裁切和定位使用 WAV。 |
 | [After Effects 关键帧](https://helpx.adobe.com/after-effects/desktop/get-started/keyboard-shortcuts/keyboard-shortcuts-reference.html) | 数字通道、曲线、相对时间、逐字动画 | 文字色、渐变末色、描边与底色三个通道，U 筛选，J/K 跳转，F9 缓入缓出，拖调数值 | 复制和删除以当前编辑对象为单位。J/K 只访问当前通道裁切范围内的点。渐变仍以文字起色和末色两端为主。 |
 
-**后续值得做的能力**。制作复杂长标题时，多个属性的关键帧框选和成组拉伸能省去逐点改时。更复杂的美术工程还可引入多色标渐变、独立的多条矢量路径，以及引用式嵌套组件。当前组件插入后独立编辑。这几项仍需设计相应的可视化编辑与旧工程回退。
+**后续进展**　表格记录本轮完成时的状态。后续版本已支持多属性关键帧框选与成组拉伸、多色标渐变和收藏、同层多条路径、链接式嵌套组件。请看[《星港》操作与验证](2026-12-26-area-title-editor-advanced.md)，或直接下载[可编辑工程](../area-title-advanced/星港.areahints)。
 
 ## 操作重点
 

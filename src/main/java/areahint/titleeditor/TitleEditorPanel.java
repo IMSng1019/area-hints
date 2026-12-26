@@ -49,7 +49,8 @@ public final class TitleEditorPanel {
     private State pending;
     private ComponentEdit component;
     private boolean discardComponent;
-    private String componentError;
+    private String workspaceError;
+    private long warningUntil;
     private final Function<String, String> translate;
     private final boolean hasLive;
     private final String initialFont, initialStyle;
@@ -107,7 +108,7 @@ public final class TitleEditorPanel {
     void load(TitleDraft next) {
         scene.clear();
         component = null;
-        componentError = null;
+        workspaceError = null;
         discardComponent = false;
         art = null;
         gradient = null;
@@ -170,7 +171,7 @@ public final class TitleEditorPanel {
     }
     boolean hasProjects() { return component == null && projects != null && draft.canEditTiming(); }
     boolean editingComponent() { return component != null; }
-    String componentError() { return componentError; }
+    String workspaceError() { return workspaceError; }
 
     private final class ComponentEdit {
         final ComponentEdit parent = component;
@@ -187,9 +188,9 @@ public final class TitleEditorPanel {
     void openComponent(int index) {
         if (index < 0 || index >= draft.project().components.size()) return;
         for (ComponentEdit old = component; old != null; old = old.parent) {
-            if (old.before.data.component() == index) { componentFailure("component_cycle"); return; }
+            if (old.before.data.component() == index) { warn("component_cycle"); return; }
         }
-        if (draft.component() == index) { componentFailure("component_cycle"); return; }
+        if (draft.component() == index) { warn("component_cycle"); return; }
         pauseProject();
         // 从实例进入时反算裁切与拉伸前的源时间，直接从组件库进入则沿用当前样式的时钟。
         TitleTiming timing = draft.timing();
@@ -215,15 +216,18 @@ public final class TitleEditorPanel {
         studio.timeline();
         workspace.sync(false);
         transport.seek(local, draft.style());
-        componentError = null;
+        workspaceError = null;
         hits.clear();
     }
 
-    void componentFailure(String reason) { componentError = t(reason); }
+    void warn(String reason) {
+        workspaceError = t(reason);
+        warningUntil = workspace.now + 3500;
+    }
 
     private void leaveComponent(boolean save) {
         if (save && draft.style().layers.isEmpty()) {
-            componentFailure("component_empty");
+            warn("component_empty");
             return;
         }
         if (!save && !discardComponent && !draft.sameContent(component.before.data)) {
@@ -247,7 +251,7 @@ public final class TitleEditorPanel {
         history = old.undo;
         live = old.wasLive;
         discardComponent = false;
-        componentError = null;
+        workspaceError = null;
         updateInfo();
         studio.restored(before.layer);
         workspace.restore(before.selection);
@@ -368,7 +372,7 @@ public final class TitleEditorPanel {
             for (Path path : paths) {
                 String name = path.getFileName().toString();
                 if (!TitleMedia.validImage(name) && !name.toLowerCase(Locale.ROOT).endsWith(".ttf")) {
-                    componentFailure("asset_error");
+                    warn("asset_error");
                     return;
                 }
             }
@@ -508,6 +512,7 @@ public final class TitleEditorPanel {
         }
         if (studio.creating() && !expanded) {
             workspace.draw(c, width, height, mouseX, mouseY, nowMs, hasLive, failed);
+            if (workspaceError != null && nowMs < warningUntil) hint(workspaceError);
             showTooltip(c, width);
             return;
         }
@@ -890,7 +895,7 @@ public final class TitleEditorPanel {
                 return projects.press(id);
             }
             workspace.audio.stopAudition();
-            componentError = null;
+            workspaceError = null;
             if (editingComponent() && (id.equals("component_done") || id.equals("component_cancel"))) {
                 if (id.equals("component_done") && studio.invalid()) return Action.NONE;
                 endEdit();
@@ -1168,7 +1173,7 @@ public final class TitleEditorPanel {
                 State previous = pending;
                 pending = null;
                 restoreState(previous, false);
-                componentFailure("component_cycle");
+                warn("component_cycle");
                 return;
             }
             if (TitleComponents.used(draft.project())) TitleComponents.wire(draft.project());

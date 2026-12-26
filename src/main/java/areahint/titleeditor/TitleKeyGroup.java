@@ -171,7 +171,12 @@ final class TitleKeyGroup {
             }
         }
 
-        Map<Key, Property> paste(Style style, Clip target, long head, boolean image) {
+        boolean supports(TitleProject.Source source) {
+            for (Property property : copies.values()) if (!TitleKeyPanel.supports(source, property)) return false;
+            return true;
+        }
+
+        Map<Key, Property> paste(Style style, Clip target, long head) {
             if (head < target.start(style) || head > target.end(style) - duration) return null;
             TitleTiming timing = target.playTiming(style);
             Map<Key, Property> result = new LinkedHashMap<>();
@@ -179,7 +184,6 @@ final class TitleKeyGroup {
             Map<Property, Integer> count = new EnumMap<>(Property.class);
             for (Map.Entry<Key, Property> entry : copies.entrySet()) {
                 Property property = entry.getValue();
-                if (image && !TitleKeyPanel.imageChannel(property)) return null;
                 List<Key> existing = target.animation.channel(property);
                 if (existing.size() + count.merge(property, 1, Integer::sum) > TitleAnimation.MAX_KEYS) return null;
                 Set<Long> used = times.computeIfAbsent(property, p -> {

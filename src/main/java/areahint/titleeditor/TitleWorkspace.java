@@ -64,6 +64,17 @@ final class TitleWorkspace {
         return current;
     }
 
+    // 不把逐字效果或不可见的属性写入图片、组件片段，也不丢弃预设中不支持的部分。
+    boolean applyMotion(TitleAnimation animation) {
+        if (clip() == null || primary.locked) return false;
+        if (!TitleKeyPanel.supports(primary.source, animation)) {
+            panel.warn("motion_unsupported");
+            return false;
+        }
+        current.animation = animation.copy();
+        return true;
+    }
+
     void sync(boolean fromLayers) {
         if (owner != style() || fromLayers && studio.layerIndex() != index()
                 || primary != null && !style().layers.contains(primary)) {
@@ -368,7 +379,6 @@ final class TitleWorkspace {
             if (available) button(c, id, t(id), x, 2, next - x - 1, 16, false, null);
             else panel.label(c, t(id), x + 2, 6, next - x - 5, 0xff71849b);
         }
-        if (panel.componentError() != null) hint(panel.componentError());
         if (studio.audio()) {
             audio.draw(c, width, height, failed);
             return;

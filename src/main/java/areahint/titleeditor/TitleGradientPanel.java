@@ -22,6 +22,7 @@ final class TitleGradientPanel {
     private final int a, b;
     private TitleGradient ramp;
     private int start, end, index;
+    private boolean inheritStart, inheritEnd;
     private TitleInput field;
 
     TitleGradientPanel(TitleEditorPanel panel, Layer layer, TitlePaint paint, TitlePath path) {
@@ -39,6 +40,8 @@ final class TitleGradientPanel {
         startKeyed = layer != null && panel.workspace.tracks.keyed(Property.COLOR);
         endKeyed = layer != null && panel.workspace.tracks.keyed(Property.GRADIENT);
         if (layer != null) {
+            inheritStart = !startKeyed && originalStart == null;
+            inheritEnd = !endKeyed && originalEnd.isEmpty();
             long time = clip == null ? 0 : clip.source(panel.draft().style(), panel.workspace.transport.position());
             TitleTiming timing = clip == null ? null : clip.playTiming(panel.draft().style());
             start = startKeyed ? 0xff000000 | (int) clip.animation.value(Property.COLOR, time, timing)
@@ -64,8 +67,13 @@ final class TitleGradientPanel {
 
     private void preview() {
         if (layer != null) {
-            layer.color = startKeyed || start == a ? originalStart : TitleColor.hex(start, false);
-            layer.format.gradient = endKeyed || end == b ? originalEnd : TitleColor.hex(end, false);
+            // 未固定的起色取自当前域名，末色跟随起色。添加色标时也要用这对实时端点插值。
+            layer.color = inheritStart ? null : startKeyed || start == a && originalStart != null
+                    ? originalStart : TitleColor.hex(start, false);
+            if (inheritStart) start = panel.workspace.studio.displayColor(layer);
+            layer.format.gradient = inheritEnd ? "" : endKeyed || end == b && !originalEnd.isEmpty()
+                    ? originalEnd : TitleColor.hex(end, false);
+            if (inheritEnd) end = start;
             layer.format.ramp = ramp;
         } else if (path != null) {
             path.fill = path.gradient = true;
@@ -91,6 +99,10 @@ final class TitleGradientPanel {
             path.ramp = original;
             paint.revision++;
             if (accept) paint.change(this::preview);
+        } else if (!accept && layer != null) {
+            layer.color = originalStart;
+            layer.format.gradient = originalEnd;
+            layer.format.ramp = original;
         } else if (!accept) {
             start = a;
             end = b;
@@ -101,11 +113,17 @@ final class TitleGradientPanel {
         panel.endPicker();
     }
 
-    private void ink(int value) {
+    private void ink(int value) { ink(value, false); }
+
+    private void ink(int value, boolean inherited) {
         if (locked()) return;
-        if (index == 0) start = value;
-        else if (index == last()) end = value;
-        else ramp.stops.get(index - 1).argb = value;
+        if (index == 0) {
+            start = value;
+            inheritStart = inherited;
+        } else if (index == last()) {
+            end = value;
+            inheritEnd = inherited;
+        } else ramp.stops.get(index - 1).argb = value;
         preview();
     }
 
@@ -264,11 +282,15 @@ final class TitleGradientPanel {
                 });
         else panel.label(c, position + "%", rx + arrow + 10, top + (bh - 8) / 2, col - 2 * arrow - 12, WHITE);
         int value = color(), line = top + row;
+        boolean inherited = index == 0 ? inheritStart : index == last() && inheritEnd;
         if (locked()) panel.label(c, "◆ " + t("keys") + " · " + TitleColor.hex(value, false), rx, line + 3, col, MUTED);
         else {
-            panel.colors.swatch(c, "ramp", t("ramp"), rx, line, bh, bh, value, paint != null, this::ink, () -> ink(value));
+            panel.colors.swatch(c, "ramp", t("ramp"), rx, line, bh, bh, value, paint != null, this::ink, () -> ink(value, inherited));
             String hex = TitleColor.hex(value, paint != null);
-            input(c, "hex", hex, hex, rx + bh + 2, line, col - bh - 2, bh, raw -> ink(TitleColor.parse(raw, paint != null)));
+            input(c, "hex", hex, hex, rx + bh + 2, line, col - bh - 2, bh, raw -> {
+                if (raw.equals(hex)) ink(value, inherited);
+                else ink(TitleColor.parse(raw, paint != null));
+            });
         }
         String[] curves = {"linear", "ease", "step"};
         button(c, "curve", t(curves[ramp.curve.ordinal()]), rx, top + 2 * row, col, bh, () -> {
@@ -281,6 +303,10 @@ final class TitleGradientPanel {
                 ramp.geometry = Geometry.values()[(ramp.geometry.ordinal() + 1) % Geometry.values().length];
                 preview();
             });
+        } else if (!interior() && !locked()) {
+            String source = t("inherit") + " · " + t(index == 0 ? "color" : "gradient");
+            panel.option(c, "ramp_inherit", source, rx, top + 3 * row, col, bh, inherited,
+                    () -> ink(value, !inherited));
         } else panel.label(c, t("ramp_hint"), rx, top + 3 * row + 3, col, MUTED);
         if (room >= 4 * row + 16) panel.label(c, paint == null ? "Tab  ·  ← →  ·  Ctrl+C/V" : t("ramp_hint"),
                 rx, top + 4 * row + 4, col, MUTED);

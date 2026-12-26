@@ -247,10 +247,12 @@ final class TitlePaintPanel {
     private void pathProperties(Plane plane) {
         TitlePath path = pathEditor.path();
         if (pathList) { paths(plane, path); return; }
-        cell(1, 0, 3, "path_add", "+ " + t("layer"), false, () -> {
-            p.add("");
-            pathEditor.newPath();
-        });
+        if (p.art.layers.size() < TitleArtwork.MAX_LAYERS) {
+            cell(1, 0, 3, "path_add", "+ " + t("layer"), false, () -> {
+                p.add("");
+                pathEditor.newPath();
+            });
+        } else work.panel.label(c, t("limit") + " " + TitleArtwork.MAX_LAYERS, sx, sy + sh / 8 + 2, sw / 3, MUTED);
         String status = path == null ? "+" : (p.activePath + 1) + "/" + plane.count();
         cell(1, 1, 3, "paths", status + " " + t("paths"), pathEditor.moving, () -> {
             pathList = true;

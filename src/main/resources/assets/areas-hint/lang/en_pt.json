@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "SHOWN NAEM",
   "areahint.title_editor.scale": "SCALE",
   "areahint.title_editor.color": "COLUR",
+  "areahint.title_editor.motion_unsupported": "THIS LAYER CAN’T USE ALL THEM MOVES. NO CHANGES, MATEY!",
   "areahint.title_editor.component_number": "PART #%s",
   "areahint.title_editor.component_instance": "LINKD PART",
   "areahint.title_editor.link_component": "ADD LINK",

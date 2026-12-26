@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "표시 이름",
   "areahint.title_editor.scale": "배율",
   "areahint.title_editor.color": "색상",
+  "areahint.title_editor.motion_unsupported": "이 레이어가 지원하지 않는 애니메이션 속성이 있어 적용하지 않았습니다",
   "areahint.title_editor.component_number": "구성 요소 #%s",
   "areahint.title_editor.component_instance": "인스턴스",
   "areahint.title_editor.link_component": "연결 삽입",

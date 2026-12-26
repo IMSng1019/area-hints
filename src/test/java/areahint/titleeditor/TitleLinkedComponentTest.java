@@ -63,6 +63,36 @@ class TitleLinkedComponentTest extends TitleControls {
         click("save_component","link_component","save_component","link_component");
     }
 
+    @Test void incompatibleGroupsAndMotionTemplatesNeverPutInvisibleTextChannelsOnAnInstance() {
+        nest();
+        Layer title = rows().get(0);
+        Layer instance = rows().get(3);
+        panel.workspace.select(title, false);
+        var animation = title.clips.get(0).animation;
+        animation.put(TitleAnimation.Property.X, new TitleAnimation.Key(100, 16));
+        animation.put(TitleAnimation.Property.COLOR, new TitleAnimation.Key(200, 0xAA7711));
+        click("save_motion", "view_keys");
+        key(65, true);
+        key(67, true);
+        panel.workspace.select(instance, false);
+        enter("seek", "12");
+        var before = json();
+        key(86, true);
+        assertEquals(before, json());
+        assertEquals("motion_unsupported", panel.workspaceError());
+        click("show_component", "use_motion");
+        assertEquals(before, json());
+        assertEquals("motion_unsupported", panel.workspaceError());
+        animation.keys(TitleAnimation.Property.COLOR).clear();
+        animation.put(TitleAnimation.Property.ROTATION, new TitleAnimation.Key(320, 90));
+        panel.workspace.select(title, false);
+        click("save_motion");
+        panel.workspace.select(instance, false);
+        click("use_motion");
+        assertTrue(animation.sameAs(instance.clips.get(0).animation));
+        assertNotSame(animation, instance.clips.get(0).animation);
+    }
+
     @Test void sameSourceUpdatesEveryLevelButIndependentInsertAndRunningHudKeepThePriorDefinition() {
         nest();
         assertEquals(4,rows().size());
@@ -223,7 +253,7 @@ class TitleLinkedComponentTest extends TitleControls {
         assertEquals(1,boxes.size());
         click("show_content","component_open","remove","component_done");
         assertTrue(panel.editingComponent());
-        assertNotNull(panel.componentError());
+        assertNotNull(panel.workspaceError());
         click("component_cancel","component_discard");
         assertEquals(4,rows().size());
     }

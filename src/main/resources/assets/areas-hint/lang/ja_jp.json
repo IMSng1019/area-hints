@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "表示名",
   "areahint.title_editor.scale": "倍率",
   "areahint.title_editor.color": "色",
+  "areahint.title_editor.motion_unsupported": "このレイヤーが対応していないアニメーション属性があるため、適用しませんでした",
   "areahint.title_editor.component_number": "コンポーネント #%s",
   "areahint.title_editor.component_instance": "インスタンス",
   "areahint.title_editor.link_component": "リンク挿入",

@@ -217,9 +217,8 @@ final class TitleAssetPanel {
                 work.studio.openProperties(TitleInspector.CONTENT);
                 break;
             case "motion":
-                if (work.clip() == null || work.layer().locked) return;
-                work.clip().animation = work.project().animations.get(selected).copy();
-                work.studio.openProperties(TitleInspector.CONTENT);
+                if (work.applyMotion(work.project().animations.get(selected)))
+                    work.studio.openProperties(TitleInspector.CONTENT);
                 break;
             case "font":
                 if (work.layer() == null || work.layer().locked || work.layer().source == Source.IMAGE || work.layer().source == Source.COMPONENT) return;

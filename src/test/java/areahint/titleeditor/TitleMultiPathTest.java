@@ -98,6 +98,26 @@ class TitleMultiPathTest extends TitleControls {
         assertEquals(3,plane(project()).getAsJsonArray("paths").size());
     }
 
+    @Test void hiddenMotionPathsNeverTurnTheTextIntoAnEmptyTexture() {
+        click("paint_path_motion","paint_paths","paint_path_hide");
+        assertEquals(0, paint.art.motion(500, 1000, false));
+        assertTrue(paint.art.missing(500, media));
+        paint.plane().hidden = true;
+        assertTrue(paint.art.missing(500, media));
+        paint.plane().hidden = false;
+        paint.plane().path.hidden = false;
+        paint.plane().frame = 1;
+        paint.art.frames = 2;
+        assertTrue(paint.art.missing(0, media));
+    }
+
+    @Test void vectorLayerLimitNeverChangesTheActivePathIntoAPendingStroke() {
+        while (paint.art.layers.size() < TitleArtwork.MAX_LAYERS) paint.art.layers.add(new TitleArtwork.Plane());
+        point("paint_path_fill");
+        assertThrows(AssertionError.class, () -> point("paint_path_add"));
+        point("paint_path_fill");
+    }
+
     @Test void motionPathAddsToDrawingCanBeReversedAndNeverAltersPrivateRaster() {
         click("paint_paths", "paint_path_new", "paint_path_line");
         drag(2,2,22,14);

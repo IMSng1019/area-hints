@@ -145,15 +145,13 @@ public final class TitleArtwork {
         boolean motion = false;
         int frame = (int) (Math.max(0, elapsedMs) / frameMs % frames);
         for (Plane plane : layers) {
+            // 隐藏轨迹或切到没有轨迹的帧只停止位移，不用一张全透明图覆盖文字。
+            for (int i = 0; !motion && i < plane.count(); i++) motion = plane.path(i).mode == TitlePath.Mode.MOTION;
             if (plane.hidden || plane.frame >= 0 && plane.frame != frame) continue;
-            if (plane.has(TitlePath.Mode.DRAW) || !plane.source.isEmpty() || !plane.ink.isEmpty()) {
-                motion = false;
-                break;
-            }
-            if (plane.has(TitlePath.Mode.MOTION)) motion = true;
+            if (plane.has(TitlePath.Mode.DRAW) || !plane.source.isEmpty() || !plane.ink.isEmpty())
+                return media == null || media.missing(this, frame);
         }
-        if (motion) return true;
-        return media == null || media.missing(this, (int) (Math.max(0, elapsedMs) / frameMs % frames));
+        return motion || media == null || media.missing(this, frame);
     }
 
     static boolean same(TitleArtwork a, TitleArtwork b) {

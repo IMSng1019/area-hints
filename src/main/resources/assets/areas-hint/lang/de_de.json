@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "Anzeigename",
   "areahint.title_editor.scale": "Faktor",
   "areahint.title_editor.color": "Farbe",
+  "areahint.title_editor.motion_unsupported": "Diese Ebene unterstützt einige Animationseigenschaften nicht. Nichts geändert.",
   "areahint.title_editor.component_number": "Komponente #%s",
   "areahint.title_editor.component_instance": "Instanz",
   "areahint.title_editor.link_component": "Verknüpfen",

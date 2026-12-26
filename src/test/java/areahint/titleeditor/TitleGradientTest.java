@@ -94,6 +94,28 @@ class TitleGradientTest extends TitleControls {
         assertFalse(panel.canUndo());
     }
 
+    @Test void anUnspecifiedEndTracksTheStartUntilPinnedAndCanReturnToInheritance() {
+        openText();
+        click("gradient_editor");
+        enter("ramp_hex", "#235689");
+        click("ramp_add", "ramp_ok");
+        assertEquals("", main().format.gradient);
+        assertEquals(List.of("#235689", "#235689", "#235689"), colors(panel.draft().project(), "新码头", 500, true));
+        click("gradient_editor", "ramp_prev");
+        enter("ramp_hex", "#347AC8");
+        click("ramp_next");
+        enter("ramp_hex", "#347CDD");
+        click("ramp_ok");
+        assertEquals("#347AC8", main().format.gradient);
+        click("gradient_editor", "ramp_inherit", "ramp_prev", "ramp_inherit", "ramp_ok");
+        assertNull(main().color);
+        assertEquals("", main().format.gradient);
+        assertEquals(List.of("#FF0000", "#235689", "#FF0000"), colors(panel.draft().project(), "新码头", 500, true));
+        click("undo");
+        assertEquals("#347CDD", main().color);
+        assertEquals("#347AC8", main().format.gradient);
+    }
+
     @Test void draggableBarAndNumericInputRespectNeighborsAndTransformFormatCopies() {
         openText();
         click("gradient_editor");

@@ -4,6 +4,7 @@ import areahint.titleeditor.TitleAnimation.Curve;
 import areahint.titleeditor.TitleAnimation.Key;
 import areahint.titleeditor.TitleAnimation.Property;
 import areahint.titleeditor.TitleEditorPanel.Canvas;
+import areahint.titleeditor.TitleProject.Source;
 import areahint.titleeditor.TitleProject.Style;
 import areahint.titleeditor.TitleTimeline.Anchor;
 import areahint.titleeditor.TitleTimeline.Clip;
@@ -63,14 +64,26 @@ final class TitleKeyPanel {
     private static final Property[] INSTANCE = {Property.X, Property.Y, Property.SCALE, Property.ROTATION, Property.OPACITY};
     private static final Property[] IMAGE = {Property.X, Property.Y, Property.SCALE, Property.ROTATION,
             Property.OPACITY, Property.REVEAL, Property.APERTURE};
-    static boolean imageChannel(Property property) {
-        for (Property item : IMAGE) if (item == property) return true;
+    private static Property[] channels(Source source) {
+        return source == Source.IMAGE ? IMAGE : source == Source.COMPONENT ? INSTANCE : ALL;
+    }
+
+    // 列表、粘贴和素材库统一使用当前类型真正可以编辑和播放的通道。
+    static boolean supports(Source source, Property property) {
+        for (Property item : channels(source)) if (item == property) return true;
         return false;
     }
 
+    static boolean supports(Source source, TitleAnimation animation) {
+        if (channels(source) == ALL) return true;
+        if (!animation.units.empty()) return false;
+        for (Property property : ALL)
+            if (!supports(source, property) && !animation.channel(property).isEmpty()) return false;
+        return true;
+    }
+
     private Property[] channels() {
-        Property[] base = work.layer() != null && work.layer().source == TitleProject.Source.IMAGE ? IMAGE
-                : work.layer() != null && work.layer().source == TitleProject.Source.COMPONENT ? INSTANCE : ALL;
+        Property[] base = channels(work.layer() == null ? null : work.layer().source);
         Clip clip = clip();
         if (!animated || clip == null) return base;
         int count = 0;
@@ -185,11 +198,11 @@ final class TitleKeyPanel {
             owner = active;
             selected = null;
             deselected = false;
+            rejected = false;
         }
         if (active == null || chosen.isEmpty()) return;
         chosen.entrySet().removeIf(e -> !active.animation.channel(e.getValue()).contains(e.getKey())
-                || !available(e.getKey()) || audio == null && work.layer().source == TitleProject.Source.IMAGE
-                && !imageChannel(e.getValue()));
+                || !available(e.getKey()) || audio == null && !supports(work.layer().source, e.getValue()));
         if (!chosen.containsKey(selected)) selected = chosen.isEmpty() ? null : chosen.keySet().iterator().next();
     }
 
@@ -217,6 +230,7 @@ final class TitleKeyPanel {
         chosen.clear();
         owner = clip();
         selected = null;
+        rejected = false;
         deselected = state[0] < 0;
         if (owner == null) return;
         for (int i = 1; i < state.length; i += 2) {
@@ -376,8 +390,11 @@ final class TitleKeyPanel {
     }
 
     private boolean pasteGroup(TitleKeyGroup.Clipboard data, long position) {
-        boolean image = audio == null && work.layer().source == TitleProject.Source.IMAGE;
-        Map<Key, Property> result = data.paste(work.style(), clip(), position, image);
+        if (audio == null && !data.supports(work.layer().source)) {
+            work.panel.warn("motion_unsupported");
+            return false;
+        }
+        Map<Key, Property> result = data.paste(work.style(), clip(), position);
         if (result == null) { rejected = true; return false; }
         clear(false);
         chosen.putAll(result);

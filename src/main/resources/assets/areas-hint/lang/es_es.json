@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "Nombre visible",
   "areahint.title_editor.scale": "Escala",
   "areahint.title_editor.color": "Color",
+  "areahint.title_editor.motion_unsupported": "Esta capa no admite algunas propiedades de la animación. No se aplicaron cambios.",
   "areahint.title_editor.component_number": "Componente n.º %s",
   "areahint.title_editor.component_instance": "Instancia",
   "areahint.title_editor.link_component": "Vincular",

@@ -117,7 +117,7 @@ final class TitleInspector {
 
     private void fork() {
         if (TitleComponents.fork(work.project(), work.layer())) component = work.layer().n - 1;
-        else work.panel.componentFailure("limit");
+        else work.panel.warn("limit");
     }
 
     private void linkTools(Layer layer) {
@@ -137,7 +137,7 @@ final class TitleInspector {
                     if (TitleComponents.valid(work.project())) { component = layer.n - 1; return; }
                 }
                 layer.n = previous;
-                work.panel.componentFailure("component_cycle");
+                work.panel.warn("component_cycle");
             });
         button(5, "floating", t(layer.floating ? "floating" : "flow"), false, () -> layer.floating = !layer.floating);
         button(6, "component_time", t("clip"), false, () -> work.showProperties(2));
@@ -255,7 +255,7 @@ final class TitleInspector {
                 if (!work.selected.isEmpty())
                     part(2, 1, 3, "update_component", t("update"), () -> components.set(component, work.copies()));
                 part(2, 2, 3, "remove_component", t("remove"), () -> {
-                    if (!TitleComponents.remove(project, component)) work.panel.componentFailure("component_in_use");
+                    if (!TitleComponents.remove(project, component)) work.panel.warn("component_in_use");
                     else work.shortcuts.clearLayerClipboard();
                 });
             }
@@ -281,7 +281,7 @@ final class TitleInspector {
             button(5, "saved_motion", t("motion") + " " + (motion + 1) + "/" + motions.size(), true,
                     () -> motion = (motion + 1) % motions.size());
             if (clip != null && !work.layer().locked)
-                part(6, 0, 2, "use_motion", t("apply"), () -> clip.animation = motions.get(motion).copy());
+                part(6, 0, 2, "use_motion", t("apply"), () -> work.applyMotion(motions.get(motion)));
             part(6, 1, 2, "remove_motion", t("remove"), () -> motions.remove(motion));
         }
     }

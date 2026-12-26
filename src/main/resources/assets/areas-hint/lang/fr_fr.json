@@ -854,6 +854,7 @@
   "areahint.title_editor.display": "Nom affiché",
   "areahint.title_editor.scale": "Échelle",
   "areahint.title_editor.color": "Couleur",
+  "areahint.title_editor.motion_unsupported": "Ce calque ne gère pas toutes ces propriétés. Aucune modification.",
   "areahint.title_editor.component_number": "Composant n° %s",
   "areahint.title_editor.component_instance": "Instance",
   "areahint.title_editor.link_component": "Lier",

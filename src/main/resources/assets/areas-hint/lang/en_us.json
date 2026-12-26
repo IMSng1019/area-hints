@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "Display name",
   "areahint.title_editor.scale": "Scale",
   "areahint.title_editor.color": "Color",
+  "areahint.title_editor.motion_unsupported": "Some animation properties are unavailable on this layer. No changes made.",
   "areahint.title_editor.component_number": "Component #%s",
   "areahint.title_editor.component_instance": "Instance",
   "areahint.title_editor.link_component": "Insert link",

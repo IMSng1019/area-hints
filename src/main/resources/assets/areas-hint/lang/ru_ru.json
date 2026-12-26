@@ -855,6 +855,7 @@
   "areahint.title_editor.display": "Видимое имя",
   "areahint.title_editor.scale": "Масштаб",
   "areahint.title_editor.color": "Цвет",
+  "areahint.title_editor.motion_unsupported": "Слой не поддерживает часть свойств анимации. Изменения не применены.",
   "areahint.title_editor.component_number": "Компонент № %s",
   "areahint.title_editor.component_instance": "Экземпляр",
   "areahint.title_editor.link_component": "Связать",

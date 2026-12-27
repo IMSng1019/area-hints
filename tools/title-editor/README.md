@@ -1,6 +1,6 @@
 # 跳字示例与离线测量
 
-五个 Java 入口只用于开发和验证，编译目录独立于模组。使用 JDK 21，从仓库根目录执行。示例使用编辑器的 `TitleEditorPanel`、`TitleWorkspace.insert`、`TitlePaint`、`TitleAnimation` 和 `TitleArchive.write`。导出只接受新文件。原稿文件名使用随机 ID，ZIP 有时间戳，重做时比较工程字段、共享关系和 PNG 内容。
+这里的 Java 入口只用于开发和验证，编译目录独立于模组。使用 JDK 21，从仓库根目录执行。示例使用编辑器的 `TitleEditorPanel`、`TitleWorkspace.insert`、`TitlePaint`、`TitleAnimation` 和 `TitleArchive.write`。导出只接受新文件。原稿文件名使用随机 ID，ZIP 有时间戳，重做时比较工程字段、共享关系和 PNG 内容。
 
 ```powershell
 $env:JAVA_TOOL_OPTIONS='-Djava.io.tmpdir=L:\cs\agent-compat\work'
@@ -29,3 +29,17 @@ java '-Djava.awt.headless=true' -cp "$dir;$classes" areahint.titleeditor.TitleVe
 - `AtlasBench` 对比静止与移动纹理在高重复率下的开销、改写矩形数和回退情况。
 - `TitleVectorProbe` 从 SVG 读取路径，导出到独立临时目录，再读回并核对画稿。第三个参数可传入界面导出的《晨岬》，检查工程中的同一份矢量图及归档往返。脚本会打印本次生成的 SVG 路径。跨运行时检查可使用 [Java 8、17、21、25 共用探针](../../docs/plans/2026-12-26-area-title-editor-interchange.md#跨版本复现)。
 - 本机数据与采样条件见[验收报告](../../docs/plans/2026-12-25-area-title-editor-s8.md)。实机用例另见[运行说明](../ingame-tests/README.md)。
+
+## 维护游戏预设
+
+模组按 `TitlePresets.IDS` 中的顺序读取 `src/main/resources/assets/areas-hint/title-presets/<id>.json`。每份文件都是独立的 `TitleDocument`，对应无外部依赖的 `.areahints` 中的 `project.json`。图形以矢量节点保存在工程正文里。添加方案时也要在每种语言中提供 `areahint.title_editor.preset_<id>`，并更新构图断言和实机取样位置。
+
+[GamePresets.java](GamePresets.java) 使用 [ornaments](ornaments) 的 SVG 原稿生成本批工程。按上文编译后，在新的输出目录重做并对照。工具会写入同名 JSON，已在游戏内手工精修的版本请先比对差异。
+
+```powershell
+java -cp "$dir;$classes" areahint.titleeditor.GamePresets "$dir\presets"
+git diff --no-index -- src/main/resources/assets/areas-hint/title-presets "$dir\presets"
+.\gradlew.bat :1.20.4:test --tests 'areahint.titleeditor.TitlePreset*' --tests 'areahint.titleeditor.TitleGalleryTest' --offline
+```
+
+预设内的系统字族只用于图层，公共字体仍支持 Minecraft 和入库 TTF。带有系统字族、随屏缩放或关闭 CPU 自动底色的工程使用格式 18。所有入场延迟都绑定在入场结束之前，退场绑定在退出阶段的两端。修改三段时长或 SVG 后可用[游戏预设用例](../ingame-tests/README.md#内置游戏预设)核对。

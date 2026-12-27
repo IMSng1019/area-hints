@@ -11,7 +11,6 @@ import net.minecraft.resources.Identifier;
 
 import java.lang.ref.WeakReference;
 
-import static areahint.font.TitleFont.SCALE;
 import static areahint.font.TitleFont.SIDE;
 
 /** 原版纹理管理器负责资源生命周期。预览和 HUD 各用固定槽位，防止同一帧提交的文字互相覆盖。 */
@@ -65,9 +64,10 @@ final class TitleFontTexture {
         atlas.update(glyph.page);
         GuiMatrixCompat.push(context);
         GuiMatrixCompat.translate(context, x, 0);
-        GuiMatrixCompat.scale(context, 1f / SCALE, 1f / SCALE);
+        int density = glyph.pixelsPerUnit;
+        GuiMatrixCompat.scale(context, 1f / density, 1f / density);
         int shadow = (color & 0xff000000) | ((color & 0xfcfcfc) >> 2);
-        if (shade) atlas.blit(context, glyph, glyph.dx + SCALE, glyph.dy + SCALE, shadow);
+        if (shade) atlas.blit(context, glyph, glyph.dx + density, glyph.dy + density, shadow);
         atlas.blit(context, glyph, glyph.dx, glyph.dy, color);
         GuiMatrixCompat.pop(context);
     }

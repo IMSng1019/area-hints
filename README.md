@@ -714,6 +714,13 @@ The client configuration is stored at `areas-hint/config.json` in the game direc
 
 Hold the action key (**X** by default) and open **Settings → Area Title Editor**. The editor reads your active settings. To change your font, title style or sound first, save those changes in Settings before opening the editor.
 
+Open **Quick → Game presets** or **Projects → Game presets** to browse [11 editable designs inspired by 10 games](docs/area-title-presets/README.md). Select a game and press **Play** or **Full-screen preview**. **Load copy** opens a separate draft. **Projects → Save** keeps it for later. **Apply** changes the HUD the next time you enter an area.
+
+Genshin Impact has separate normal and danger designs. Hollow Knight shows an ornate title on first visits and a small corner title on return. Each design uses your area data and keeps your default sound event, pitch and volume. Save any custom audio tracks with your current project before switching.
+
+- **Quick → Defaults → Edit style → Scale with screen** scales the current style with the viewport. Game presets enable this by default. Older projects keep their GUI pixel sizes.
+- Choose a local serif, sans serif, bold or italic face in the text settings or import your own TTF. System typefaces can vary across machines. **Appearance → CPU backdrop** controls the automatic black background. Explicit backgrounds still render.
+
 - The preview uses the current location's title, colors and subtitle. Areas without a subtitle show just the title. Switch to sample text using **Area preview** or use **Full-screen preview** to see the actual HUD scale. Preview playback includes the active audio tracks. Pausing, seeking and stepping through ticks are silent.
 - Use the size buttons to cycle through presets or click a value to enter a scale from 0.1 to 8. Subtitles also support automatic sizing. The `titlesize` and `replacesubtitlesize` commands still change sizes independently.
 - Enter durations in ticks. Each tick lasts 50 ms. Fade in, hold and fade out default to 10, 60 and 6 ticks. Set the hold to 100 ticks and the title starts moving up at tick 110 and disappears at tick 116. Drag to seek, press Space to play or pause, and use Page Up or Page Down to step by one tick. Hold Shift for ten ticks. The left and right arrows also step through time when the timeline has focus.

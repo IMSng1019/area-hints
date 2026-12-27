@@ -134,6 +134,20 @@ $env:AREA_HINT_TEST_ART_PACKAGE = 'L:\cs\agent-compat\runs\<发送端编号>\fab
 
 接收端先检查工程和素材目录为空，采集本机“北门”和“江船候渡”的原始 HUD 作对照。导入后从图层页直接打开图片原稿，撤销、重做发送端的最后一笔蒙版，读取原稿画布的同一像素，再补画、修改蒙版、另存和重新导出。全屏预览验证文字位置不变而金箔独立移动。应用后分别跨入 `H`、`HHHHHHH` 和“北门”，检查竖横笔画、中文标题与副字幕、导入原稿与实播花饰的像素重合度。报告包含 `candidateColors`、`historyPixel`、`preview`、`moved`、`hud` 和两端分享包的摘要。
 
+### 内置游戏预设
+
+`gui.title-gallery-presets` 使用独立世界，从设置进入编辑器，按实际屏幕坐标选择每一套[内置游戏预设](../../docs/area-title-presets/README.md)，检查载入、另存和应用的边界。逐项比较已安装 JAR 里的原始工程、本机副本和生效快照。另拍长短街牌、无副字幕、首访和回访，检查预览与实播笔画位置。Forge 用 CPU，Fabric 和 NeoForge 用 OpenGL。无需外部字体、音频或分享包。
+
+```powershell
+$testPython = 'L:\cs\agent-compat\python\Scripts\python.exe'
+$paths = @('--no-build', '--minecraft-dir', 'L:\cs', '--cache', 'L:\cs\agent-compat\cache', '--output', 'L:\cs\agent-compat\runs')
+foreach ($loader in 'fabric','forge','neoforge') {
+    & $testPython -B tools/ingame-tests/run.py --loader $loader --mc 1.20.4 @paths --display 1280x720@3 --case gui.title-gallery-presets
+}
+& $testPython -B tools/ingame-tests/run.py --loader fabric --mc 26.3 @paths --display 1440x900@2 --case gui.title-gallery-presets
+& $testPython -B tools/ingame-tests/run.py --loader fabric --mc 1.20.4 @paths --display 1280x720@3 --case gui.title-gallery-presets-vulkan --provision
+```
+
 ### 十二套原创工程的预览、再编辑与实播
 
 `gui.title-gallery-export` 在同一编辑器中依次拖入 [十二份示例](../../docs/area-title-examples/)，每套都在本机域名“南渡”试播，截取入场、第 20 刻和片尾，保存后通过素材核对页导出。两端可在同一条命令内运行，脚本按目标与窗口建立独立交接目录。跨版本时，可按下面的顺序在新进程中逐次接收，第二步的目录请使用发送端报告的 `visual.exported`。

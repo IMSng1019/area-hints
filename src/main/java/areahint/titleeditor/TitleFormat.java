@@ -16,7 +16,7 @@ public final class TitleFormat {
     public Align align = Align.CENTER;
     public Fit fit = Fit.AUTO;
     public Anchor anchor = Anchor.FLOW;
-    public boolean vertical, shadow = true;
+    public boolean vertical, shadow = true, cpuBackground = true;
     public int spacing, leading = 2, minWidth, maxWidth, padding = 6;
     public int outline, glow, background, pivotX = 50, pivotY = 50;
     public Layer relative;
@@ -35,6 +35,7 @@ public final class TitleFormat {
         f.anchor = anchor;
         f.vertical = vertical;
         f.shadow = shadow;
+        f.cpuBackground = cpuBackground;
         f.spacing = spacing;
         f.leading = leading;
         f.minWidth = minWidth;
@@ -55,7 +56,7 @@ public final class TitleFormat {
     // 字体单独兼容旧设置。跨工程的引用比较由所属图层列表按目标位置完成。
     boolean sameAs(TitleFormat f) {
         return ink.equals(f.ink) && gradient.equals(f.gradient) && ramp.sameAs(f.ramp) && align == f.align && fit == f.fit
-                && anchor == f.anchor && vertical == f.vertical && shadow == f.shadow && spacing == f.spacing
+                && anchor == f.anchor && vertical == f.vertical && shadow == f.shadow && cpuBackground == f.cpuBackground && spacing == f.spacing
                 && leading == f.leading && minWidth == f.minWidth && maxWidth == f.maxWidth && padding == f.padding
                 && outline == f.outline && glow == f.glow && background == f.background
                 && pivotX == f.pivotX && pivotY == f.pivotY && backdrop.sameAs(f.backdrop);

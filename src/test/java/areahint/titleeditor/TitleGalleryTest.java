@@ -29,6 +29,11 @@ class TitleGalleryTest implements TitleLayout.Painter {
     private TitleMedia media;
     private final List<String> draws = new ArrayList<>();
     private final List<TitleLayout.Bounds> boxes = new ArrayList<>();
+    private boolean cpu;
+    private int backgrounds;
+
+    @Override public boolean cpu() { return cpu; }
+    @Override public void box(float x, float y, float w, float h, int argb) { backgrounds++; }
 
     private static Path root() {
         for (Path dir = Path.of("").toAbsolutePath(); dir != null; dir = dir.getParent())
@@ -61,9 +66,199 @@ class TitleGalleryTest implements TitleLayout.Painter {
     }
 
     private void draw(List<TitleSequence.Frame> frames, int width, int height) {
+        backgrounds = 0;
         draws.clear();
         boxes.clear();
         TitleLayout.draw(frames, width, height, 2, 1, 9, this, boxes::add);
+    }
+
+    @Test void anExplicitlyTransparentLayerSuppressesOnlyTheCpuDefaultBox() {
+        var context = TitleSamples.create(k -> "阁", 1, TitleSamples.Kind.EMPTY, "simple");
+        TitleProject project = new TitleProject(TitleTiming.DEFAULT);
+        var layer = project.styles.get(0).layers.get(0);
+        layer.format.padding = 10;
+        cpu = true;
+        draw(TitleSequence.preview(project.styles.get(0), context, 600), 427, 240);
+        assertEquals(1, backgrounds);
+        layer.format.cpuBackground = false;
+        var result = TitleProject.read(project.toJson());
+        assertNotNull(result);
+        var style = result.styles.get(0);
+        draw(TitleSequence.preview(style, context, 600), 427, 240);
+        assertEquals(0, backgrounds);
+        style.layers.get(0).format.background = 36;
+        draw(TitleSequence.preview(style, context, 600), 427, 240);
+        assertEquals(1, backgrounds);
+    }
+
+    @Test void builtInPresetsAreEditableSelfContainedAndMatchTheHud() throws IOException {
+        assertTrue(TitlePresets.IDS.containsAll(List.of("genshin", "star_rail", "zenless", "hollow_knight", "endfield")));
+        media = new TitleMedia(temp, null);
+        cpu = true;
+        for (String id : TitlePresets.IDS) {
+            TitleDocument doc = TitlePresets.read(id);
+            assertTrue(TitleResources.files(doc).isEmpty(), id);
+            assertEquals("medium_large", doc.titleSize, id);
+            assertEquals("small", doc.subtitleSize, id);
+            assertEquals("simple", doc.titleStyle, id);
+            assertEquals("none", doc.soundEvent, id);
+            assertFalse(doc.project.hasCustomSound());
+            assertTrue(doc.project.hasCustomLayout());
+            TitleProject project = doc.project;
+            for (var style : project.styles) {
+                assertTrue(style.scaleToScreen);
+                assertTrue(style.layers.stream().noneMatch(layer -> layer.source == Source.TEXT), id);
+                var t = style.timing;
+                style.timing = new TitleTiming(t.enterMs(), 5000, t.exitMs());
+                assertEquals(style.timing.totalMs(), style.totalMs(), id);
+            }
+            Path out = temp.resolve(id + ".areahints");
+            TitleArchive.write(out, doc, media, Set.of());
+            assertTrue(project.sameAs(TitleArchive.read(out, media).project), id);
+            assertFalse(project.sameAs(TitlePresets.read(id).project), id);
+            for (int level : new int[]{0, 1, 4}) for (Visit visit : List.of(Visit.FIRST, Visit.RETURN)) {
+                TitleContext entry = TitleSamples.create(k -> k.substring(k.lastIndexOf('_') + 1), level,
+                        TitleSamples.Kind.SURFACE, doc.titleStyle);
+                int rule = project.match(entry, visit);
+                var style = project.styles.get(rule < 0 ? 0 : project.rules.get(rule).style);
+                TitleSequence hud = new TitleSequence();
+                hud.trigger(project, entry, visit, 100);
+                long end = style.totalMs();
+                for (long t : new long[]{0, style.timing.enterMs() / 2, style.timing.enterMs(), end - 500, end - 100, end}) {
+                    draw(hud.frames(100 + t), 427, 240);
+                    String label = id + " " + visit + " " + t;
+                    assertEquals(0, backgrounds, label);
+                    List<String> actual = List.copyOf(draws);
+                    draw(TitleSequence.preview(style, entry, t), 427, 240);
+                    assertEquals(actual, draws, label);
+                    if (t == 0 || t == end) assertTrue(draws.isEmpty(), label);
+                    if (t != style.timing.enterMs()) continue;
+                    assertFalse(draws.isEmpty(), label);
+                    assertEquals(level == 0 ? "dimension" : "union", entry.value(bounds(Source.TITLE).layer), label);
+                    assertEquals(entry.hasSubtitle(), boxes.stream().anyMatch(b -> b.layer.source == Source.SUBTITLE), label);
+                    if (id.equals("hollow_knight")) {
+                        assertEquals(visit == Visit.FIRST ? 2 : 0, boxes.stream().filter(b -> b.layer.source == Source.IMAGE).count());
+                        assertEquals(visit == Visit.RETURN, bounds(Source.TITLE).top > 120);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void shorteningAPresetEntranceNeverHidesLayersOrMovesThemDuringTheHold() throws IOException {
+        media = new TitleMedia(temp, null);
+        TitleContext entry = TitleSamples.create(k -> "望川郡", 2, TitleSamples.Kind.NORMAL, "simple");
+        for (String id : TitlePresets.IDS) {
+            for (var style : TitlePresets.read(id).project.styles) {
+                draw(TitleSequence.preview(style, entry, style.timing.enterMs()), 480, 270);
+                List<String> settled = List.copyOf(draws);
+                for (int enter : new int[]{0, 50, 100, 800, 4000}) {
+                    style.timing = new TitleTiming(enter, 5000, 250);
+                    for (int ms : new int[]{0, 120, 1600, 4999}) {
+                        draw(TitleSequence.preview(style, entry, enter + ms), 480, 270);
+                        assertEquals(settled, draws, id + " 入场 " + enter + " 停留 " + ms);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void gamePresetsKeepTheirDistinctPositionsAndFollowTheActualTitleWidth() throws IOException {
+        media = new TitleMedia(temp, null);
+        var sample = TitleSamples.create(k -> "山", 3, TitleSamples.Kind.NORMAL, "simple", "云帆渡口", "山海之间");
+        var longer = TitleSamples.create(k -> "山", 3, TitleSamples.Kind.NORMAL, "simple", "望川郡白鹭渡旧码头北门", null);
+        for (String id : TitlePresets.IDS) {
+            var style = TitlePresets.read(id).project.styles.get(0);
+            draw(TitleSequence.preview(style, sample, style.timing.enterMs()), 480, 270);
+            var main = bounds(Source.TITLE);
+            var note = bounds(Source.SUBTITLE);
+            float cx = (main.left + main.right) / 2, cy = (main.top + main.bottom) / 2;
+            assertTrue(note.top >= main.bottom, id);
+            switch (id) {
+                case "genshin", "genshin_danger" -> {
+                    assertEquals(240, cx, 1);
+                    assertEquals(58, cy, 3);
+                    assertEquals(.5, (note.bottom - note.top) / (main.bottom - main.top), .05);
+                    assertEquals(main.layer.color, note.layer.color);
+                    assertEquals(id.endsWith("danger") ? "#FF613D" : "#FFFEF9", main.layer.color);
+                }
+                case "star_rail" -> {
+                    assertEquals(31, cy, 2);
+                    assertEquals(2, main.left - bounds(Source.IMAGE).right, .01);
+                    draw(TitleSequence.preview(style, longer, style.timing.enterMs()), 480, 270);
+                    assertEquals(2, bounds(Source.TITLE).left - bounds(Source.IMAGE).right, .01);
+                }
+                case "zenless" -> {
+                    assertTrue(main.layer.rotation < 0);
+                    assertEquals(2, boxes.stream().filter(b -> b.layer.source == Source.IMAGE).count());
+                    var board = bounds(Source.IMAGE);
+                    draw(TitleSequence.preview(style, longer, style.timing.enterMs()), 480, 270);
+                    var wide = bounds(Source.IMAGE);
+                    assertTrue(wide.right - wide.left > board.right - board.left);
+                    assertEquals(1, boxes.stream().filter(b -> b.layer.source == Source.IMAGE).count());
+                }
+                case "hollow_knight" -> {
+                    var entry = TitleSequence.preview(style, sample, 600);
+                    assertEquals(0, pose(entry, Source.IMAGE).alpha);
+                    entry = TitleSequence.preview(style, sample, 1600);
+                    assertTrue(pose(entry, Source.IMAGE).alpha > pose(entry, Source.TITLE).alpha);
+                    assertTrue(boxes.stream().anyMatch(b -> b.bottom < main.top));
+                    assertTrue(boxes.stream().anyMatch(b -> b.top > note.bottom));
+                }
+                case "endfield" -> {
+                    assertEquals(240, cx, 1);
+                    assertEquals(120, cy, 3);
+                    assertTrue(main.bottom - main.top > 64);
+                }
+                case "elden_ring" -> {
+                    assertEquals(135, cy, 2);
+                    assertTrue(bounds(Source.IMAGE).top >= main.bottom);
+                }
+                case "breath_of_the_wild" -> assertTrue(main.left < 25 && main.top > 210);
+                case "nier" -> assertTrue(main.right > 440 && main.top > 175);
+                case "sekiro" -> assertTrue(bounds(Source.IMAGE).left < main.left);
+                case "tsushima" -> {
+                    assertTrue(boxes.stream().anyMatch(b -> b.right < main.left));
+                    assertTrue(boxes.stream().anyMatch(b -> b.left > main.right));
+                }
+                default -> fail("补充预设构图检查 " + id);
+            }
+        }
+    }
+
+    @Test void builtInPresetsFitTranslatedNamesFromOneGlyphToManyLines() throws IOException {
+        media = new TitleMedia(temp, null);
+        try (var paths = Files.list(root().resolve("src/main/resources/assets/areas-hint/lang"))) {
+            for (Path path : paths.filter(p -> p.toString().endsWith(".json")).toList()) {
+                JsonObject lang = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+                Function<String, String> t = key -> lang.get(key).getAsString();
+                for (String id : TitlePresets.IDS) {
+                    String name = t.apply("areahint.title_editor.preset_" + id);
+                    assertTrue(TitleDocument.validName(name.replace(':', '：')), name);
+                    TitleProject project = TitlePresets.read(id).project;
+                    for (var style : project.styles) for (var kind : TitleSamples.Kind.values()) {
+                        TitleContext entry = TitleSamples.create(t, 7, kind, "simple");
+                        for (int[] size : new int[][]{{320, 180}, {427, 240}, {720, 450}, {360, 270}, {960, 540}}) {
+                            int w = size[0], h = size[1];
+                            draw(TitleSequence.preview(style, entry, style.timing.enterMs()), w, h);
+                            String label = name + " " + path.getFileName() + " " + kind + " " + w;
+                            assertTrue(boxes.stream().anyMatch(b -> b.layer.source == Source.TITLE), label);
+                            assertEquals(entry.hasSubtitle(), boxes.stream().anyMatch(b -> b.layer.source == Source.SUBTITLE), label);
+                            if (entry.hasSubtitle() && (id.equals("nier") || id.equals("breath_of_the_wild"))) {
+                                var main = bounds(Source.TITLE);
+                                var second = bounds(Source.SUBTITLE);
+                                assertTrue(main.bottom < second.top, label + " 角落标题和副字幕重叠");
+                                if (id.equals("nier")) assertEquals(main.right, second.right, .01, label);
+                                else assertEquals(main.left, second.left, .01, label);
+                            }
+                            for (var b : boxes) assertTrue(b.left >= -.01f && b.right <= w + .01f
+                                    && b.top >= -.01f && b.bottom <= h + .01f, () -> label + " " + b.layer.source
+                                    + " " + b.left + "," + b.top + " - " + b.right + "," + b.bottom);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // 从快捷页实际绘出的停留数值进入编辑，避免测试绕过面板的时间单位和撤销路径。

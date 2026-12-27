@@ -75,6 +75,24 @@ class TitleCreationPanelTest extends TitleControls {
         assertFalse(panel.projectHeading().startsWith("*"));
     }
 
+    @Test void imagesDroppedOntoAScaledPresetUseTheSameDesignCoordinatesAtDifferentGuiScales() {
+        click("tab_quick", "project_presets", "preset_genshin", "preset_use", "tab_create");
+        panel.importFiles(List.of(png));
+        for (int scale : new int[]{1, 2}) {
+            now += 400;
+            panel.workspace.showLibrary();
+            width = 480 * scale;
+            height = 270 * scale;
+            drag("asset_0", "canvas");
+            var layer = panel.workspace.layer();
+            assertEquals(Source.IMAGE, layer.source);
+            assertEquals(0, layer.x, 3);
+            assertEquals(270 / 2 - 270 / 4 - layer.art.height / 2, layer.y, 3);
+            click("undo");
+            assertEquals(2, panel.draft().style().layers.size());
+        }
+    }
+
     @Test void dragSoundOntoVisualTimeAndIntoTheSameTrackAndPreserveSelectionAcrossDrawers() throws Exception {
         var selected = panel.workspace.layer();
         Path audio = Files.write(dir.resolve("bell.wav"), TitleArchiveTest.silence(8000));

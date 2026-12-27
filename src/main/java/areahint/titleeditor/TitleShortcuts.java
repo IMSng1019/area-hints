@@ -218,6 +218,7 @@ final class TitleShortcuts {
                 f.gradient = from.gradient;
                 f.ramp = from.ramp.copy();
                 f.background = from.background;
+                f.cpuBackground = from.cpuBackground;
                 f.padding = from.padding;
             }
         }

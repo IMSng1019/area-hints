@@ -1,5 +1,6 @@
 package areahint.titleeditor;
 
+import areahint.font.TitleFontStore;
 import areahint.titleeditor.TitleAnimation.Curve;
 import areahint.titleeditor.TitleAnimation.Key;
 import areahint.titleeditor.TitleAnimation.Property;
@@ -216,9 +217,12 @@ final class TitleTextInspector {
             button(6, "frame_reset", t("clear") + " · " + t("frame_union"), false, () -> f.backdrop = new TitleBackdrop());
             return;
         }
-        List<String> names = work.panel.fonts;
+        // 本机文件排在逻辑字族之前，原有继承、Minecraft 和导入字体的顺序不变。
+        List<String> names = new java.util.ArrayList<>(work.panel.fonts);
+        names.addAll(TitleFontStore.SYSTEM_FACES);
         int index = f.font.isEmpty() ? 0 : "minecraft".equals(f.font) ? 1 : names.indexOf(f.font) + 2;
         String name = f.font.isEmpty() ? t("inherit") : "minecraft".equals(f.font) ? "Minecraft"
+                : TitleFontStore.SYSTEM_FACES.contains(f.font) ? t("face_" + f.font.substring(7))
                 : names.contains(f.font) ? f.font : t("missing_font") + " " + f.font;
         choose(0, "layer_font", t("font") + " · " + name, delta -> {
             int next = Math.floorMod(index + delta, names.size() + 2);
@@ -352,8 +356,9 @@ final class TitleTextInspector {
     }
 
     private void appearance(Layer layer, TitleFormat f) {
-        part(0, 0, 2, "shadow", t("shadow"), f.shadow, () -> f.shadow = !f.shadow);
-        part(0, 1, 2, "decoration", t("underline"), layer.decoration, () -> layer.decoration = !layer.decoration);
+        part(0, 0, 3, "shadow", t("shadow"), f.shadow, () -> f.shadow = !f.shadow);
+        part(0, 1, 3, "decoration", t("underline"), layer.decoration, () -> layer.decoration = !layer.decoration);
+        part(0, 2, 3, "cpu_background", t("cpu_background"), f.cpuBackground, () -> f.cpuBackground = !f.cpuBackground);
         integer(1, "outline", t("outline"), f.outline, 0, 8, n -> f.outline = n, Property.OUTLINE);
         integer(2, "glow", t("glow"), f.glow, 0, 8, n -> f.glow = n, Property.GLOW);
         color(3, "gradient", f.gradient, true, n -> f.gradient = n);

@@ -1,5 +1,6 @@
 package areahint.titleeditor;
 
+import areahint.font.TitleFontStore;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,7 +39,7 @@ final class TitleResources {
     }
 
     private static void font(Set<String> ids, String id) {
-        if (!id.isEmpty() && !"minecraft".equals(id)) ids.add(id);
+        if (!id.isEmpty() && !"minecraft".equals(id) && !TitleFontStore.SYSTEM_FACES.contains(id)) ids.add(id);
     }
 
     static List<String> events(TitleDocument doc) {

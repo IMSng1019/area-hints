@@ -14,6 +14,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -23,6 +24,13 @@ import java.util.regex.Pattern;
 
 /** 公共字体保留旧文件名，独立图层只引用本机字体目录内的文件名。 */
 public final class TitleFontStore {
+    // 仅供图层使用的逻辑字体。保留名含冒号，永远不会与可导入的文件名重合。
+    public static final List<String> SYSTEM_FACES = Collections.unmodifiableList(Arrays.asList(
+            "system:sans", "system:sans_bold", "system:serif", "system:serif_bold", "system:italic"));
+    private static final String[] SANS = {"Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei",
+            "PingFang SC", "Noto Sans CJK TC", "Microsoft JhengHei", "SimHei", "Yu Gothic", "Malgun Gothic"};
+    private static final String[] SERIF = {"Noto Serif CJK SC", "Source Han Serif SC", "Songti SC",
+            "Noto Serif CJK TC", "SimSun", "Yu Mincho", "Batang"};
     private static final Pattern DEVICE = Pattern.compile("con|prn|aux|nul|conin\\$|conout\\$|com[0-9¹²³]|lpt[0-9¹²³]");
     private final Path file, library;
     private final Map<String, TitleFont> loaded = new HashMap<>();
@@ -108,16 +116,35 @@ public final class TitleFontStore {
         return names;
     }
 
+    // 部分运行时将两种逻辑字族的汉字都映射到宋体。仅检查预选字族，不扫描或导出系统字体文件。
+    private TitleFont systemFont(String id) {
+        boolean serif = id.startsWith("system:serif");
+        int style = id.endsWith("_bold") ? Font.BOLD : id.endsWith("italic") ? Font.BOLD | Font.ITALIC : Font.PLAIN;
+        Font logical = new Font(serif ? Font.SERIF : Font.SANS_SERIF, style, 1);
+        for (String name : serif ? SERIF : SANS) {
+            Font face = new Font(name, style, 1);
+            if (!Font.DIALOG.equals(face.getFamily(Locale.ROOT)) && face.canDisplay('域'))
+                return new TitleFont(logical, atlas, face);
+        }
+        return new TitleFont(logical, atlas, logical);
+    }
+
     // 失败也缓存到下次刷新，避免每次测量和逐帧预览都重复打开损坏的字体。
     public TitleFont resolve(String id, TitleFont inherited) {
         if (id == null || id.isEmpty()) return inherited;
         if (loaded.containsKey(id)) return loaded.get(id);
-        if ("minecraft".equals(id) || !validId(id)) return null;
+        boolean system = SYSTEM_FACES.contains(id);
+        if (!system && ("minecraft".equals(id) || !validId(id))) return null;
         TitleFont font = null;
         try {
-            Path path = library.resolve(id);
-            if (Files.isDirectory(library, LinkOption.NOFOLLOW_LINKS) && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                font = new TitleFont(Font.createFont(Font.TRUETYPE_FONT, new ByteArrayInputStream(read(path))), atlas);
+            if (system) {
+                // 复用本机字形图集，缺字依然交回游戏。分享包只记录字族与字重。
+                font = systemFont(id);
+            } else {
+                Path path = library.resolve(id);
+                if (Files.isDirectory(library, LinkOption.NOFOLLOW_LINKS) && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                    font = new TitleFont(Font.createFont(Font.TRUETYPE_FONT, new ByteArrayInputStream(read(path))), atlas);
+                }
             }
         } catch (IOException | FontFormatException | RuntimeException ignored) {
             // 工程保留原引用，文件不可用时由游戏字体绘制。

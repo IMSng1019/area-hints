@@ -17,7 +17,7 @@ import static areahint.titleeditor.TitleEditorPanel.*;
 
 /** 文件页和确认框复用宿主的命中区域。所有磁盘操作均由显式操作触发。 */
 final class TitleProjectPanel {
-    private enum Page { CLOSED, LIST, NAME, GUARD, EXPORT }
+    private enum Page { CLOSED, LIST, PRESETS, NAME, GUARD, EXPORT }
     private enum Operation { NEW, SAVE, SAVE_AS, RENAME, COPY }
     private interface Next { Action run() throws IOException; }
 
@@ -37,6 +37,8 @@ final class TitleProjectPanel {
     private boolean dirty, unsaved, failed;
     private int selected, resource;
     private Page page = Page.CLOSED;
+    private TitlePresetPanel presets;
+    private boolean fromList;
     private Operation operation;
     private Next afterSave;
     private TitleDocument review;
@@ -68,6 +70,13 @@ final class TitleProjectPanel {
 
     private String t(String key) { return panel.t(key); }
     boolean visible() { return page != Page.CLOSED; }
+    TitlePresetPanel presets() { return page == Page.PRESETS ? presets : null; }
+
+    void openPresets(boolean fromList) {
+        this.fromList = fromList;
+        presets = new TitlePresetPanel(panel, panel.liveContext());
+        page = Page.PRESETS;
+    }
     String heading() { return (dirty ? "* " : "") + name; }
 
     void changed() { dirty = unsaved || !panel.draft().sameContent(baseline); }
@@ -114,6 +123,7 @@ final class TitleProjectPanel {
 
     private void close() {
         page = Page.CLOSED;
+        presets = null;
         review = null;
         target = null;
         afterSave = null;
@@ -333,6 +343,19 @@ final class TitleProjectPanel {
                 return Action.NONE;
             }
             switch (id) {
+                case "project_presets":
+                    openPresets(true);
+                    break;
+                case "preset_use":
+                    TitleDocument preset = presets.copy(panel.draft());
+                    if (preset == null) return Action.NONE;
+                    return guard(() -> {
+                        // 先保存旧稿后再避让重名。内置原件随时可重开，首次修改才需要提示保存。
+                        preset.name = library.unique(preset.name);
+                        switchTo(preset, null);
+                        dirty = unsaved = false;
+                        return Action.NONE;
+                    });
                 case "project_save":
                     if (current != null) return save(current.doc.name, current);
                     ask(Operation.SAVE, library.unique(name));
@@ -382,6 +405,13 @@ final class TitleProjectPanel {
     }
 
     private void back() {
+        if (page == Page.PRESETS) {
+            if (presets.collapse()) return;
+            presets = null;
+            if (fromList) page = Page.LIST;
+            else close();
+            return;
+        }
         if (page == Page.NAME) page = afterSave != null ? Page.GUARD : Page.LIST;
         else if (page == Page.EXPORT) {
             review = null;
@@ -392,6 +422,7 @@ final class TitleProjectPanel {
 
     void key(int key, boolean ctrl, boolean shift) {
         if (key == 256) back();
+        else if (page == Page.PRESETS) presets.key(key);
         else if (page == Page.NAME) {
             if ((key == 257 || key == 335) && afterSave == null) press("project_confirm");
             else input.key(panel, key, ctrl, shift);
@@ -415,7 +446,11 @@ final class TitleProjectPanel {
         }
     }
 
-    void draw(Canvas c, int width, int height) {
+    void draw(Canvas c, int width, int height, long nowMs) {
+        if (page == Page.PRESETS) {
+            presets.draw(c, width, height, nowMs);
+            return;
+        }
         int w = Math.min(width - 20, 560), h = Math.min(height - 18, 348);
         if (page == Page.NAME || page == Page.GUARD) h = Math.min(h, 114);
         else if (page == Page.LIST) h = Math.min(h, 138 + 18 * Math.max(2, library.entries.size()));
@@ -453,7 +488,8 @@ final class TitleProjectPanel {
             } else row(c, x, bottom - 19, w, "back", "project_back", "confirm", "project_export");
             if (hint == null) hint = "title-exports/" + review.name + ".areahints";
         } else {
-            row(c, x, y + 19, w, "new", "project_new", "save", "save", "save_as", "project_save_as", "defaults", "project_defaults");
+            row(c, x, y + 19, w, "new", "project_new", "presets", "game_presets", "save", "save",
+                    "save_as", "project_save_as", "defaults", "project_defaults");
             panel.label(c, t("project_list"), x + 3, y + 44, w - 6, MUTED);
             list(c, x, y + 56, w, bottom - 58, false);
             if (!library.entries.isEmpty())

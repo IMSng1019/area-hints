@@ -38,6 +38,12 @@ class GuiContractTest(unittest.TestCase):
         def by_id(loader, mc):
             return {item.id: item for item in gui_cases.scenarios(SimpleNamespace(loader=loader, mc=mc))}
         for loader, mc in (("fabric", "1.20.4"), ("neoforge", "1.21.1"), ("forge", "1.20.4")):
+            presets = by_id(loader, mc)["gui.title-gallery-presets"]
+            self.assertTrue(presets.visual and presets.fresh_client)
+            self.assertIn("presets.gallery", presets.player_states)
+            self.assertIn("presets.hollow_knight_return", presets.player_states)
+            for item in (ROOT / "src/main/resources/assets/areas-hint/title-presets").glob("*.json"):
+                self.assertIn("presets." + item.stem, presets.player_states)
             sender = by_id(loader, mc)["gui.title-interchange"]
             self.assertTrue(sender.visual and sender.fresh_client)
             self.assertEqual(sender.player_states, ("interchange.opacity", "interchange.vector", "interchange.export",
@@ -91,6 +97,10 @@ class GuiContractTest(unittest.TestCase):
         self.assertNotIn("gui.title-audio", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-export", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-import", by_id("forge", "1.7.10"))
+        vulkan = by_id("fabric", "1.20.4")["gui.title-gallery-presets-vulkan"]
+        self.assertEqual(("vulkanmod",), vulkan.requires)
+        self.assertEqual(by_id("fabric", "1.20.4")["gui.title-gallery-presets"].player_states, vulkan.player_states)
+        self.assertNotIn("gui.title-gallery-presets-vulkan", by_id("neoforge", "1.21.1"))
 
     def test_sharing_hands_off_one_file_between_separate_game_processes_per_display(self):
         from run import planned_profiles

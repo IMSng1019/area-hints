@@ -1606,6 +1606,8 @@ def scenarios(target):
                                              "art.hud-short", "art.hud-long", "art.hud-chinese")))
         from title_gallery_cases import gallery_scenarios
         cases.extend(gallery_scenarios(target))
+        from title_preset_cases import preset_scenarios
+        cases.extend(preset_scenarios(target))
         from title_crossing_cases import crossing_scenario
         cases.append(crossing_scenario())
     return cases

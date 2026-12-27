@@ -282,7 +282,8 @@ public final class TitleEditorPanel {
     String t(String name) { return translate.apply("areahint.title_editor." + name); }
     String panLabel() { return translate.apply("vizedit.tool.pan"); }
     // 视口变换仅用于创作画布，切到全屏时按 HUD 原始坐标绘制。
-    public float zoom() { return studio.creating() && !expanded && !colors.active() && gradient == null ? workspace.canvas.zoom : 1; }
+    private boolean browsingPresets() { return projects != null && projects.presets() != null; }
+    public float zoom() { return studio.creating() && !expanded && !colors.active() && gradient == null && !browsingPresets() ? workspace.canvas.zoom : 1; }
     public float viewX() { return zoom() == 1 ? 0 : workspace.canvas.viewX; }
     public float viewY() { return zoom() == 1 ? 0 : workspace.canvas.viewY; }
     public TitleDraft draft() { return draft; }
@@ -299,8 +300,12 @@ public final class TitleEditorPanel {
         return ConfigData.getSizeScale("medium_small");
     }
     public boolean useLive() { return live; }
-    public boolean standardPreview() { return live && initialStyle.equals(draft.titleStyle()) && !studio.creating() && !studio.simulating() && !draft.project().advanced(); }
-    public void bounds(TitleLayout.Bounds box) { if (studio.creating() && !expanded && !colors.active() && gradient == null) workspace.canvas.bounds(box); }
+    public boolean standardPreview() { return live && !browsingPresets() && initialStyle.equals(draft.titleStyle()) && !studio.creating() && !studio.simulating() && !draft.project().advanced(); }
+    public void bounds(TitleLayout.Bounds box) { if (studio.creating() && !expanded && !colors.active() && gradient == null && !browsingPresets()) workspace.canvas.bounds(box); }
+    TitleContext liveContext() { return localContext; }
+    TitleContext presetSample(TitleSamples.Kind kind, String style) {
+        return TitleSamples.create(translate, 4, kind, style);
+    }
     public void liveContext(TitleContext context) {
         localContext = context;
         studio.liveContext(context == null ? null : context.withStyle(draft.titleStyle()));
@@ -429,7 +434,9 @@ public final class TitleEditorPanel {
         fonts.clear();
         fonts.addAll(names);
     }
-    public List<TitleSequence.Frame> frames(long elapsedMs) { return studio.frames(elapsedMs); }
+    public List<TitleSequence.Frame> frames(long elapsedMs) {
+        return browsingPresets() ? projects.presets().frames(elapsedMs) : studio.frames(elapsedMs);
+    }
     void sampleSource() { live = false; }
     void still() { transport.showStill(draft.style()); }
     void hint(String value) { tooltip = value; }
@@ -503,7 +510,7 @@ public final class TitleEditorPanel {
             return;
         }
         if (hasProjects() && projects.visible()) {
-            projects.draw(c, width, height);
+            projects.draw(c, width, height, nowMs);
             showTooltip(c, width);
             return;
         }
@@ -571,6 +578,11 @@ public final class TitleEditorPanel {
         if (studio.invalid()) heading = t("invalid");
         int fileWidth = hasProjects() ? Math.min(w / 5, c.width(t("projects")) + 16) : 0;
         if (hasProjects()) projectButton(c, x + 5, y + 1, fileWidth, 18);
+        if (hasProjects() && quick) {
+            int presets = Math.min(w / 5, c.width(t("game_presets")) + 14);
+            option(c, "project_presets", t("game_presets"), x + 7 + fileWidth, y + 1, presets, 18, false, null);
+            fileWidth += presets + 2;
+        }
         int headingWidth = w - badge - expand - fileWidth - 16;
         if (quick && draft.canEditTiming() && !invalid && !failed) {
             String caption = t("quick_settings") + " · " + studio.styleName(draft.styleIndex());
@@ -744,7 +756,8 @@ public final class TitleEditorPanel {
         Hit target = hit(id, x, y, w, h);
         target.action = action;
         boolean hovered = target.contains(mouseX, mouseY);
-        boolean primary = id.equals("apply") || id.equals("project_confirm") || id.equals("project_save") || id.equals("picker_ok");
+        boolean primary = id.equals("apply") || id.equals("project_confirm") || id.equals("project_save")
+                || id.equals("preset_use") || id.equals("picker_ok");
         int bg = primary ? (hovered ? 0xff358675 : 0xff216858) : hovered ? 0xff405776 : 0xff2a3b52;
         c.box(x, y, x + w, y + h, selected ? 0xff0b1624 : bg);
         if (selected || hovered) {
@@ -928,10 +941,11 @@ public final class TitleEditorPanel {
                 }
                 return Action.CANCEL;
             }
-            if ("projects".equals(id)) {
+            if ("projects".equals(id) || "project_presets".equals(id)) {
                 endEdit();
                 pauseProject();
                 projects.show();
+                if ("project_presets".equals(id)) projects.openPresets(false);
                 return Action.NONE;
             }
             if ("apply".equals(id) && (invalid || studio.invalid())) return Action.NONE;

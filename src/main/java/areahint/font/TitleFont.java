@@ -28,9 +28,10 @@ public final class TitleFont {
             0x000000, 0x0000aa, 0x00aa00, 0x00aaaa, 0xaa0000, 0xaa00aa, 0xffaa00, 0xaaaaaa,
             0x555555, 0x5555ff, 0x55ff55, 0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff
     };
-    private final Font font;
-    private final int baseline;
+    private final Font font, eastAsian;
+    private final int baseline, eastAsianBaseline;
     private final Map<Object, Glyph> glyphs = new HashMap<>();
+    private Map<Object, Glyph> medium, large;
     private final Atlas atlas;
 
     TitleFont(Font source) {
@@ -38,11 +39,25 @@ public final class TitleFont {
     }
 
     TitleFont(Font source, Atlas atlas) {
+        this(source, atlas, null);
+    }
+
+    TitleFont(Font source, Atlas atlas, Font alternate) {
         this.atlas = atlas;
         atlas.members.add(glyphs);
-        LineMetrics metrics = source.getLineMetrics("Aa", METRICS);
-        font = source.deriveFont(9f * SCALE / (metrics.getAscent() + metrics.getDescent()));
+        font = fit(source);
         baseline = Math.round(font.getLineMetrics("Aa", METRICS).getAscent());
+        eastAsian = alternate == null ? null : fit(alternate);
+        eastAsianBaseline = eastAsian == null ? baseline : Math.round(eastAsian.getLineMetrics("域", METRICS).getAscent());
+    }
+
+    private static Font fit(Font source) {
+        LineMetrics metrics = source.getLineMetrics("Aa", METRICS);
+        return source.deriveFont(9f * SCALE / (metrics.getAscent() + metrics.getDescent()));
+    }
+
+    private Font face(int cp) {
+        return eastAsian != null && cp >= 0x2e80 && eastAsian.canDisplay(cp) ? eastAsian : font;
     }
 
     public String name() {
@@ -145,8 +160,9 @@ public final class TitleFont {
     private Glyph glyph(int cp) {
         Glyph cached = glyphs.get(cp);
         if (cached != null) return Batch.pin(cached);
-        if (!font.canDisplay(cp)) return null;
-        return rasterize(cp, font.createGlyphVector(METRICS, Character.toChars(cp)));
+        Font face = face(cp);
+        if (!face.canDisplay(cp)) return null;
+        return rasterize(cp, face.createGlyphVector(METRICS, Character.toChars(cp)));
     }
 
     // 已分组的字素整体塑形，缺少任一字形或带有原版文字样式时整簇交还原版绘制。
@@ -156,20 +172,54 @@ public final class TitleFont {
         if (Character.charCount(cp) == text.length()) return glyph(cp);
         Glyph cached = glyphs.get(text);
         if (cached != null) return Batch.pin(cached);
-        if (font.canDisplayUpTo(text) != -1) return null;
+        Font face = face(cp);
+        if (face != font && face.canDisplayUpTo(text) != -1) face = font;
+        if (face.canDisplayUpTo(text) != -1) return null;
         char[] chars = text.toCharArray();
-        return rasterize(text, font.layoutGlyphVector(METRICS, chars, 0, chars.length, Font.LAYOUT_LEFT_TO_RIGHT));
+        return rasterize(text, face.layoutGlyphVector(METRICS, chars, 0, chars.length, Font.LAYOUT_LEFT_TO_RIGHT));
+    }
+
+    public boolean detailed(float scale) {
+        return eastAsian != null && scale >= 1.9f;
+    }
+
+    // 大字只加密绘制采样，测宽、逐字裁切和纹理坐标沿用原字形，跨越倍率阈值不会重新断行。
+    public Glyph display(String text, float scale) {
+        if (!detailed(scale)) return cluster(text);
+        int factor = scale >= 4.5f ? 5 : 2;
+        Map<Object, Glyph> cache = factor == 5 ? large : medium;
+        if (cache == null) {
+            cache = new HashMap<>();
+            atlas.members.add(cache);
+            if (factor == 5) large = cache;
+            else medium = cache;
+        }
+        Glyph cached = cache.get(text);
+        if (cached != null) return Batch.pin(cached);
+        Glyph base = cluster(text);
+        if (base == null || base.width == 0 || base.height == 0) return base;
+        Font face = face(text.codePointAt(0));
+        if (face != font && face.canDisplayUpTo(text) != -1) face = font;
+        Font enlarged = face.deriveFont(face.getSize2D() * factor);
+        char[] chars = text.toCharArray();
+        GlyphVector vector = enlarged.layoutGlyphVector(METRICS, chars, 0, chars.length, Font.LAYOUT_LEFT_TO_RIGHT);
+        Glyph glyph = rasterize(cache, text, vector, face == eastAsian ? eastAsianBaseline : baseline, factor, base.advance);
+        return glyph == null ? base : glyph;
     }
 
     private Glyph rasterize(Object key, GlyphVector vector) {
-        Rectangle bounds = vector.getPixelBounds(METRICS, 0, 0);
         float advance = (float) vector.getLogicalBounds().getWidth() / SCALE;
+        return rasterize(glyphs, key, vector, vector.getFont() == eastAsian ? eastAsianBaseline : baseline, 1, advance);
+    }
+
+    private Glyph rasterize(Map<Object, Glyph> cache, Object key, GlyphVector vector, int line, int factor, float advance) {
+        Rectangle bounds = vector.getPixelBounds(METRICS, 0, 0);
         if (bounds.width > SIDE || bounds.height > SIDE || !Float.isFinite(advance)) return null;
         Page page = atlas.reserve(bounds);
         if (page == null) return null;
-        Glyph result = new Glyph(page, bounds, baseline, advance);
+        Glyph result = new Glyph(page, bounds, line * factor, advance, SCALE * factor);
         page.add(vector, bounds);
-        glyphs.put(key, result);
+        cache.put(key, result);
         return Batch.pin(result);
     }
 
@@ -202,7 +252,7 @@ public final class TitleFont {
 
     public static final class Glyph {
         public final Page page;
-        public final int u, v, width, height, dx, dy;
+        public final int u, v, width, height, dx, dy, pixelsPerUnit;
         public final float advance;
 
         // 子矩形只改变采样坐标，不再分配或写入图集，同一帧已提交的纹理保持只读。
@@ -215,6 +265,7 @@ public final class TitleFont {
             dx = retainOffset ? parent.dx + x : 0;
             dy = retainOffset ? parent.dy + y : 0;
             advance = parent.advance;
+            pixelsPerUnit = parent.pixelsPerUnit;
         }
 
         public Glyph region(int x, int y, int w, int h, boolean retainOffset) {
@@ -222,7 +273,8 @@ public final class TitleFont {
             return new Glyph(this, x, y, w, h, retainOffset);
         }
 
-        private Glyph(Page page, Rectangle bounds, int baseline, float advance) {
+        private Glyph(Page page, Rectangle bounds, int baseline, float advance, int pixelsPerUnit) {
+            this.pixelsPerUnit = pixelsPerUnit;
             this.page = page;
             u = page.x;
             v = page.y;
@@ -257,7 +309,7 @@ public final class TitleFont {
 
         Glyph reserve(Rectangle bounds) {
             if (!fits(bounds)) return null;
-            Glyph sprite = new Glyph(this, bounds, 0, 0);
+            Glyph sprite = new Glyph(this, bounds, 0, 0, SCALE);
             x += bounds.width + 1;
             rowHeight = Math.max(rowHeight, bounds.height);
             return sprite;

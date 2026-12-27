@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="488" height="136" viewBox="0 0 244 68">
+  <defs>
+    <g id="branch" stroke="#F8FAFF" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path stroke-width="2.65" d="M118 59C101 66 99 44 88 46C79 47 84 57 88 53C80 64 62 42 50 47C36 53 51 61 51 54C46 61 17 43 7 55C2 61 10 65 12 60"/>
+      <path stroke-width="2.1" d="M118 51C110 49 108 42 99 41C80 40 77 27 67 23C78 20 97 24 104 33C108 38 103 42 100 38C98 36 100 34 102 34"/>
+      <path stroke-width="2.3" d="M114 45C106 28 91 35 81 27M113 37C111 24 95 23 84 9C96 8 109 11 113 20C115 25 107 26 108 20"/>
+      <path stroke-width="1.7" d="M108 43C99 47 92 37 84 37M116 32C107 25 102 13 93 13M106 55C108 56 112 53 110 51"/>
+      <path stroke="none" fill="#F8FAFF" d="M79 49Q64 45 62 37Q76 38 79 49M74 19Q65 18 61 12Q71 12 74 19M111 13Q115 7 119 6L118 18Z"/>
+      <circle stroke="none" fill="#F8FAFF" cx="58" cy="28" r="1.6"/>
+      <circle stroke="none" fill="#F8FAFF" cx="38" cy="42" r="1.7"/>
+    </g>
+  </defs>
+  <use href="#branch"/>
+  <use href="#branch" transform="translate(244 0) scale(-1 1)"/>
+  <g fill="none" stroke="#F8FAFF" stroke-linejoin="round">
+    <path stroke-width="2.3" d="M122 2L128 10L122 18L116 10ZM122 17C108 31 113 43 122 52C131 43 136 31 122 17Z"/>
+    <path stroke-width="1.7" d="M122 24Q113 35 122 42Q131 35 122 24Z"/>
+  </g>
+  <path fill="#F8FAFF" d="M122 32L124 35L122 38L120 35ZM122 54L126 59L122 66L118 59Z"/>
+</svg>

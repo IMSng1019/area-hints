@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="264" height="28" viewBox="0 0 264 28">
+  <defs>
+    <linearGradient id="fade">
+      <stop offset="0" stop-color="#FFFDF6" stop-opacity=".96"/>
+      <stop offset=".28" stop-color="#FFFDF6" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#FFFDF6" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path fill="#FFFDF6" fill-rule="evenodd" d="M2 14L14 2L26 14L14 26ZM6 14L14 22L22 14L14 6ZM10 14L14 10L18 14L14 18Z"/>
+  <path fill="url(#fade)" d="M25 13L264 14L25 15Z"/>
+</svg>

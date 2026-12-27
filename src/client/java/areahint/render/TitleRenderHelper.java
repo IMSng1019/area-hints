@@ -280,7 +280,7 @@ public final class TitleRenderHelper {
                 : FlashColorHelper.isFlashMode(color) ? FlashColorHelper.getWholeColor(color, millis) : parseHexColor(color);
         int argb = getAlphaColor(rgb, alpha);
         if ((argb >>> 24) < 4 || scale <= 0) return;
-        TitleFont.Glyph glyph = font == null ? null : font.cluster(part.text);
+        TitleFont.Glyph glyph = font == null ? null : font.display(part.text, scale);
         GuiMatrixCompat.push(context);
         try {
             GuiMatrixCompat.translate(context, x, y);

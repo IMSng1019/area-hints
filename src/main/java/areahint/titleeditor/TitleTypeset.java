@@ -233,7 +233,8 @@ final class TitleTypeset {
         float span = (w + 2 * pad) * (pose.right() - pose.inset);
         float background = clamp((format.background + pose.background) / 100);
         int ink = Integer.parseInt((pose.inkColor == null ? format.ink : pose.inkColor).substring(1), 16);
-        if (background > 0 || painter.cpu()) {
+        // 明确设置的底色优先；旧图层仍在 CPU 后端补半透明黑底。
+        if (background > 0 || format.cpuBackground && painter.cpu()) {
             int rgb = background == 0 ? 0 : ink;
             float alpha = pose.alpha * (background == 0 ? .5f : background);
             painter.box(leftEdge, y - pad / 2, span, h + pad,
@@ -242,6 +243,12 @@ final class TitleTypeset {
         if (decorated) painter.decoration(leftEdge, y + h + factor, span, pose.alpha);
         TitleUnits u = pose.units;
         float reveal = pose.reveal * cells.size();
+        // 一行大字先一起写入图集，避免每个新字都使绘制端重新上传整页。
+        TitleFont face = painter.typeface();
+        if (glyphs == null && face != null && face.detailed(scale * factor)) {
+            for (int i = 0; i < cells.size() && i < reveal; i++)
+                face.display(cells.get(i).text.text, scale * factor);
+        }
         for (int first = 0; first < cells.size() && first < reveal;) {
             Cell cell = cells.get(first);
             float left = cell.x, right = left + cell.advance * scale, top = cell.y, bottom = top + lineHeight * scale;

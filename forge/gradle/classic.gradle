@@ -160,7 +160,7 @@ processResources {
     filteringCharset = 'UTF-8'
     inputs.properties(mcversion: mc, version: version)
     from(new File(repo, 'src/main/resources')) {
-        include 'assets/areas-hint/icon.png', 'META-INF/Province-LICENSE'
+        include 'assets/areas-hint/icon.png', 'assets/areas-hint/title-presets/*.json', 'META-INF/Province-LICENSE'
     }
     from(new File(repo, 'LICENSE'))
     // 保留源 JSON 供跨版本个人语言包和首次运行时同步到 areas-hint/lang。

@@ -20,6 +20,7 @@ final class TitleCanvas {
     private final Map<Layer, Box> objects = new LinkedHashMap<>();
     private final Map<Integer, int[]> handles = new LinkedHashMap<>();
     private int x, y, width, height, screenW, screenH;
+    private float screenScale = 1;
     private int guideX = -1, guideY = -1;
     private int[] marquee;
     private long clickAt;
@@ -63,10 +64,11 @@ final class TitleCanvas {
 
     // 图片中心落在松手点，先逆变换画布缩放和平移，再扣除自动适配后的半高。
     void positionImage(Layer layer, int px, int py) {
-        float scale = Math.min(1, Math.min(Math.max(1, screenW - 2f * layer.format.padding) / layer.art.width,
-                Math.max(1, screenH * .7f - 2 * layer.format.padding) / layer.art.height));
-        layer.x = limit(u(px) - screenW / 2);
-        layer.y = limit(v(py) - screenH / 4 - layer.art.height * scale / 2);
+        int w = Math.round(screenW / screenScale), h = Math.round(screenH / screenScale);
+        float scale = Math.min(1, Math.min(Math.max(1, w - 2f * layer.format.padding) / layer.art.width,
+                Math.max(1, h * .7f - 2 * layer.format.padding) / layer.art.height));
+        layer.x = limit(u(px) / screenScale - w / 2);
+        layer.y = limit(v(py) / screenScale - h / 4 - layer.art.height * scale / 2);
     }
 
     void zoom(float next) {
@@ -104,6 +106,7 @@ final class TitleCanvas {
     void draw(Canvas c, int left, int top, int w, int h, int gameWidth, int gameHeight) {
         screenW = gameWidth;
         screenH = gameHeight;
+        screenScale = TitleLayout.screenScale(work.style(), screenW, screenH);
         origin(viewX, viewY);
         float scale = Math.min((w - 4f) / screenW, (h - 4f) / screenH);
         width = Math.max(1, Math.round(screenW * scale));
@@ -374,10 +377,11 @@ final class TitleCanvas {
                 if (handle == -1) {
                     // 同选的参照层已带动子层移动，不能把拖动位移再加一遍。
                     if (TitleFormat.followsSelection(work.style().layers, layer, before.keySet())) continue;
-                    layer.x = limit(start.x + dx);
-                    layer.y = limit(start.y + dy);
+                    // 命中框和吸附线使用实际 GUI 坐标，写回图层时还原为工程单位。
+                    layer.x = limit(start.x + dx / screenScale);
+                    layer.y = limit(start.y + dy / screenScale);
                 } else if (rect != null && handle == 9) {
-                    float a = rect.edge(false, 1) - cx, d = rect.edge(true, 1) - cy;
+                    float a = (rect.edge(false, 1) - cx) / screenScale, d = (rect.edge(true, 1) - cy) / screenScale;
                     layer.rotation = (start.rotation + (float) Math.toDegrees(angle)) % 360;
                     layer.x = limit(start.x + (float) (a * Math.cos(angle) - d * Math.sin(angle)) - a);
                     layer.y = limit(start.y + (float) (a * Math.sin(angle) + d * Math.cos(angle)) - d);
@@ -392,8 +396,8 @@ final class TitleCanvas {
                     layer.scale = factor(start.scale * fx);
                     layer.stretch = factor(start.stretch * fy * start.scale / layer.scale);
                     float anchorX = b.edge(false, 1 - hx), anchorY = b.edge(true, 1 - hy);
-                    layer.x = limit(start.x + (rect.edge(false, 1) - anchorX) * (fx - 1));
-                    layer.y = limit(start.y + (rect.t - anchorY) * (fy - 1));
+                    layer.x = limit(start.x + (rect.edge(false, 1) - anchorX) * (fx - 1) / screenScale);
+                    layer.y = limit(start.y + (rect.t - anchorY) * (fy - 1) / screenScale);
                 }
             }
         });
@@ -413,7 +417,7 @@ final class TitleCanvas {
         for (Layer layer : order) {
             Box box = objects.get(layer);
             float target = edge == 3 ? cursor : order.size() == 1 ? (vertical ? screenH : screenW) * edge / 2f : sum.edge(vertical, edge);
-            float delta = target - box.edge(vertical, edge == 3 ? 0 : edge);
+            float delta = (target - box.edge(vertical, edge == 3 ? 0 : edge)) / screenScale;
             if (vertical) layer.y = limit(layer.y + delta);
             else layer.x = limit(layer.x + delta);
             cursor += box.edge(vertical, 2) - box.edge(vertical, 0) + gap;

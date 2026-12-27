@@ -34,6 +34,16 @@ public final class ClassicTitleArchiveTest {
     }
 
     public static void run(Path game) throws IOException {
+        // 经典加载器单独挑选资源。用游戏实际依赖的 Gson 回读全部内置预设并导出，防止只编进类。
+        TitleMedia standalone = new TitleMedia(game.resolve("built-ins"), null);
+        for (String id : TitlePresets.IDS) {
+            TitleDocument preset = TitlePresets.read(id);
+            Path archive = game.resolve(id + ".areahints");
+            TitleArchive.write(archive, preset, standalone, Collections.emptySet());
+            TitleDocument copy = TitleArchive.read(archive, standalone);
+            if (!preset.project.sameAs(copy.project) || !TitleResources.files(copy).isEmpty())
+                throw new AssertionError("预设回读损失图层或依赖本机文件 " + id);
+        }
         ConfigData active = new ConfigData();
         active.setSoundLevel(.35f);
         active.setTitleFontId("旧版.ttf");

@@ -43,6 +43,11 @@ public final class TitleLayout {
 
     private TitleLayout() {}
 
+    // 随屏样式按 270 高的画布排版，窄于 4:3 时改由宽度限制，超宽屏仍按高度取字号。
+    static float screenScale(TitleProject.Style style, int width, int height) {
+        return style.scaleToScreen ? Math.min(width / 360f, height / 270f) : 1;
+    }
+
     /** 游戏逻辑坐标中的单行包围框。选框取外接矩形，点选使用逐层变换后的实际四边形。 */
     public static final class Bounds {
         public final Layer layer;
@@ -365,6 +370,7 @@ public final class TitleLayout {
         float top, bottom, halfWidth;
         float left = Float.POSITIVE_INFINITY, right = -left, firstY = left, lastY = -left;
         List<TextLayer> leaves;
+        float screenScale = 1;
 
         Block(Frame frame, int width, int height, float titleScale, float subtitleScale, int fontHeight, Painter painter,
               boolean measure) {
@@ -551,7 +557,11 @@ public final class TitleLayout {
         Map<TitleArtwork, java.util.Set<Integer>> samples = null;
         int images = 0;
         for (Frame frame : frames) {
-            Block block = new Block(frame, width, height, titleScale, subtitleScale, fontHeight, painter, stack || bounds != null);
+            // 只换算最外层，组件、九宫格与文字在同一设计坐标系内测量，绘制时一起放缩。
+            float scale = screenScale(frame.style, width, height);
+            Block block = new Block(frame, Math.round(width / scale), Math.round(height / scale),
+                    titleScale, subtitleScale, fontHeight, painter, stack || bounds != null);
+            block.screenScale = scale;
             blocks.add(block);
             for (TextLayer item : block.leaves) {
                 TitleArtwork art = item.row.layer.art;
@@ -572,7 +582,10 @@ public final class TitleLayout {
             for (Block block : blocks) for (TextLayer item : block.leaves) item.prepare(painter);
         }
         if (!stack) {
-            for (Block block : blocks) block.paint(painter, width / 2, height / 4, 1, bounds);
+            for (Block block : blocks) {
+                float s = block.screenScale;
+                block.paint(painter, (Math.round(width / s) / 2) * s, (Math.round(height / s) / 4) * s, s, bounds);
+            }
             return;
         }
 
@@ -582,7 +595,7 @@ public final class TitleLayout {
         float extent = 0, cross = 1;
         for (Block block : blocks) {
             block.measure();
-            float w = block.halfWidth * 2, h = block.bottom - block.top;
+            float w = block.halfWidth * 2 * block.screenScale, h = (block.bottom - block.top) * block.screenScale;
             extent += first.columns ? w : h;
             cross = Math.max(cross, first.columns ? h : w);
         }
@@ -591,10 +604,11 @@ public final class TitleLayout {
                 (first.columns ? height * .75f : width) / cross));
         float cursor = first.columns ? (width - extent * fit - gaps) / 2 : height / 4;
         for (Block block : blocks) {
-            float x = first.columns ? cursor + block.halfWidth * fit : width / 2;
-            float y = (first.columns ? height / 4 : cursor) - block.top * fit;
-            block.paint(painter, x, y, fit, bounds);
-            cursor += (first.columns ? 2 * block.halfWidth : block.bottom - block.top) * fit + gap;
+            float factor = fit * block.screenScale;
+            float x = first.columns ? cursor + block.halfWidth * factor : width / 2;
+            float y = (first.columns ? height / 4 : cursor) - block.top * factor;
+            block.paint(painter, x, y, factor, bounds);
+            cursor += (first.columns ? 2 * block.halfWidth : block.bottom - block.top) * factor + gap;
         }
     }
 }

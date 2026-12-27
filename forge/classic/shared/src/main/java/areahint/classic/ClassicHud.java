@@ -358,7 +358,7 @@ public final class ClassicHud {
                                         boolean shadow) {
                 if (alpha * 255 < 4 || scale <= 0) return;
                 int color = ((int)(alpha*255)<<24) | ClassicClientSettings.rgb(part.color,millis,index);
-                TitleFont.Glyph glyph = font == null ? null : font.cluster(part.text);
+                TitleFont.Glyph glyph = font == null ? null : font.display(part.text, scale);
                 if (glyph == null) painter.glyph(part.text,x,y,scale,color,shadow);
                 else ClassicFontTexture.draw(glyph,x,y,scale,color,shadow,preview);
             }

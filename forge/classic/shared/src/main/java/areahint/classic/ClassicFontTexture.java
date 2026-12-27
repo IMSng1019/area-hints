@@ -41,8 +41,8 @@ final class ClassicFontTexture {
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             SLOTS[slot].bind(glyph.page);
             int shadow = (argb & 0xff000000) | ((argb & 0xfcfcfc) >> 2);
-            if (shade) quad(glyph, x + scale, y + scale, scale / TitleFont.SCALE, shadow);
-            quad(glyph, x, y, scale / TitleFont.SCALE, argb);
+            if (shade) quad(glyph, x + scale, y + scale, scale / glyph.pixelsPerUnit, shadow);
+            quad(glyph, x, y, scale / glyph.pixelsPerUnit, argb);
         } finally {
             GL11.glPopAttrib();
         }

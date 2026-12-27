@@ -95,7 +95,11 @@ final class TitleQuickPanel {
             }
         } else {
             int count = draft.project().styles.size();
-            if (page == FONT) {
+            if (page == STYLE && !work.studio.legacy()) {
+                work.button(c, "scale_to_screen", t("scale_to_screen"), x, y, w, 18, draft.style().scaleToScreen,
+                        () -> { draft.style().scaleToScreen = !draft.style().scaleToScreen; close(); });
+                y += 20;
+            } else if (page == FONT) {
                 count = panel.fonts.size() + 1;
                 label = t("public_font") + " · " + (draft.fontId().isEmpty() ? t("default") : draft.fontId());
                 if (panel.sound() != null)

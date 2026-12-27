@@ -158,10 +158,12 @@ def exclusions_for(target, patterns, profile, *, older_classic=False):
     if "integration.vulkan" in exclusions:
         exclusions["hud.position.vulkan"] = exclusions["integration.vulkan"]
         exclusions["gui.title-gallery-vulkan"] = exclusions["integration.vulkan"]
+        exclusions["gui.title-gallery-presets-vulkan"] = exclusions["integration.vulkan"]
     if profile != "all":
         groups = {case.id: profile_for(case) for case in integrations.definitions(target)}
         groups["hud.position.vulkan"] = "vulkan"
         groups["gui.title-gallery-vulkan"] = "vulkan"
+        groups["gui.title-gallery-presets-vulkan"] = "vulkan"
         groups.update(dict.fromkeys(("gui.approval-empty", "gui.approval-player", "gui.approval-reject"), "core"))
         groups["gui.area-management"] = "integrations"
         groups.update(dict.fromkeys(("gui.classic-approval", "gui.area-editor-search"), "core"))

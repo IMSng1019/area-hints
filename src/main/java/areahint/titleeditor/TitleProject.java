@@ -133,6 +133,7 @@ public final class TitleProject {
 
     public static final class Style {
         public TitleTiming timing = TitleTiming.DEFAULT;
+        public boolean scaleToScreen;
         public final List<Layer> layers;
         public final List<TitleAudio.Track> audio = new ArrayList<>();
         public final List<Long> markers = new ArrayList<>();
@@ -149,6 +150,7 @@ public final class TitleProject {
         public Style copy() {
             Style copy = new Style();
             copy.timing = timing;
+            copy.scaleToScreen = scaleToScreen;
             copy.startMs = startMs;
             copy.markers.addAll(markers);
             for (TitleAudio.Track track : audio) copy.audio.add(track.copy());
@@ -163,7 +165,7 @@ public final class TitleProject {
         }
 
         private boolean sameLayout(Style other, boolean compareFonts) {
-            if (layers.size() != other.layers.size()) return false;
+            if (scaleToScreen != other.scaleToScreen || layers.size() != other.layers.size()) return false;
             for (int i = 0; i < layers.size(); i++) {
                 Layer a = layers.get(i), b = other.layers.get(i);
                 if (!a.sameAppearance(b) || !TitleFollow.same(layers, other.layers, a, b)
@@ -278,7 +280,7 @@ public final class TitleProject {
                 || components.size() != other.components.size() || animations.size() != other.animations.size()) return false;
         for (int i = 0; i < styles.size(); i++) {
             Style a = styles.get(i), b = other.styles.get(i);
-            if (a.startMs != b.startMs || !a.timing.sameAs(b.timing) || !a.markers.equals(b.markers)
+            if (a.scaleToScreen != b.scaleToScreen || a.startMs != b.startMs || !a.timing.sameAs(b.timing) || !a.markers.equals(b.markers)
                     || !TitleFollow.sameAudio(a, b) || !sameLayers(a.layers, b.layers)) return false;
         }
         for (int i = 0; i < rules.size(); i++) {
@@ -414,6 +416,7 @@ public final class TitleProject {
         effective.startMs = style.startMs;
         // 切回旧提示音只移除播放视图的音轨，画布命中仍引用草稿层。HUD 在到达时另行深拷贝。
         if (!legacyLayout) {
+            effective.scaleToScreen = style.scaleToScreen;
             effective.markers.addAll(style.markers);
             effective.layers.clear();
             effective.layers.addAll(style.layers);

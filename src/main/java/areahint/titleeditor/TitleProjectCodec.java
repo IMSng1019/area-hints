@@ -1,5 +1,6 @@
 package areahint.titleeditor;
 
+import areahint.font.TitleFontStore;
 import areahint.titleeditor.TitleProject.*;
 import areahint.titleeditor.TitleAnimation.*;
 import areahint.titleeditor.TitleTimeline.*;
@@ -100,6 +101,7 @@ final class TitleProjectCodec {
         for (Style style : p.styles) {
             JsonObject item = new JsonObject();
             item.add("timing", timing(style.timing));
+            if (style.scaleToScreen) item.addProperty("scaleToScreen", true);
             if (timeline) {
                 item.addProperty("startMs", style.startMs);
                 JsonArray markers = new JsonArray();
@@ -215,6 +217,8 @@ final class TitleProjectCodec {
 
     // 读写共用能力判定。原稿历史、组件和未启用样式中的高级功能同样需要保留。
     private static int extensionVersion(TitleProject project, List<TitleArtwork> art) {
+        for (Style style : project.styles) if (style.scaleToScreen || needsVersion18(style.layers)) return 18;
+        for (List<Layer> group : project.components) if (needsVersion18(group)) return 18;
         for (TitleArtwork original : art) if (original.hasCustomGeometry()) return 17;
         for (Style style : project.styles) for (Layer layer : style.layers) if (layer.format.ramp.advanced()) return 16;
         for (List<Layer> group : project.components) for (Layer layer : group) if (layer.format.ramp.advanced()) return 16;
@@ -230,6 +234,12 @@ final class TitleProjectCodec {
         if (TitleBackdrop.used(project)) return 11;
         for (TitleArtwork original : art) if (original.hasPaths()) return 10;
         return TitleFollow.used(project) ? 9 : 0;
+    }
+
+    private static boolean needsVersion18(List<Layer> layers) {
+        for (Layer layer : layers)
+            if (!layer.format.cpuBackground || TitleFontStore.SYSTEM_FACES.contains(layer.format.font)) return true;
+        return false;
     }
 
     private static boolean hasColors(List<Layer> layers) {
@@ -273,7 +283,7 @@ final class TitleProjectCodec {
         if (raw == null || !raw.isJsonObject()) return null;
         JsonObject data = raw.getAsJsonObject();
         try {
-            int version = integer(data, "version", 1, 17);
+            int version = integer(data, "version", 1, 18);
             if (version == 1) return new TitleProject(readTiming(data));
             List<TitleArtwork> art = new ArrayList<>();
             if (version >= 6) {
@@ -295,6 +305,7 @@ final class TitleProjectCodec {
                 JsonObject item = value.getAsJsonObject();
                 Style style = new Style();
                 style.timing = readTiming(item);
+                if (item.has("scaleToScreen")) style.scaleToScreen = flag(item, "scaleToScreen");
                 if (version >= 3) {
                     style.startMs = integer(item, "startMs", 0, MAX_MS);
                     for (JsonElement marker : array(item, "markers", TitleTimeline.MAX_MARKERS)) {
@@ -561,6 +572,7 @@ final class TitleProjectCodec {
         row.addProperty("outline", f.outline);
         row.addProperty("glow", f.glow);
         row.addProperty("background", f.background);
+        if (!f.cpuBackground) row.addProperty("cpuBackground", false);
         row.addProperty("pivotX", f.pivotX);
         row.addProperty("pivotY", f.pivotY);
         if (f.backdrop.used()) row.add("backdrop", TitleBackdropCodec.write(f.backdrop, layers));
@@ -610,7 +622,7 @@ final class TitleProjectCodec {
 
     private static void readFormat(JsonObject row, TitleFormat f, List<Layer> layers) {
         f.font = string(row, "font");
-        if (!areahint.font.TitleFontStore.validId(f.font))
+        if (!TitleFontStore.validId(f.font) && !TitleFontStore.SYSTEM_FACES.contains(f.font))
             throw new IllegalArgumentException("font");
         f.ink = string(row, "ink");
         f.gradient = string(row, "gradient");
@@ -632,6 +644,7 @@ final class TitleProjectCodec {
         f.outline = integer(row, "outline", 0, 8);
         f.glow = integer(row, "glow", 0, 8);
         f.background = integer(row, "background", 0, 100);
+        if (row.has("cpuBackground")) f.cpuBackground = flag(row, "cpuBackground");
         f.pivotX = integer(row, "pivotX", 0, 100);
         f.pivotY = integer(row, "pivotY", 0, 100);
         if (row.has("backdrop")) f.backdrop = TitleBackdropCodec.read(row.getAsJsonObject("backdrop"), layers);

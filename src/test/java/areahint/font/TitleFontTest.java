@@ -17,6 +17,37 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class TitleFontTest {
     @TempDir Path dir;
 
+    @Test void systemSansAndSerifDoNotBothFallBackToTheSameChineseGlyph() {
+        var store = new TitleFontStore(dir);
+        if (!Files.isRegularFile(Path.of("C:/Windows/Fonts/msyh.ttc"))) return;
+        var sans = store.resolve("system:sans_bold", null).cluster("帆");
+        var serif = store.resolve("system:serif_bold", null).cluster("帆");
+        assertNotNull(sans);
+        assertNotNull(serif);
+        assertFalse(java.util.Arrays.equals(mask(sans), mask(serif)));
+    }
+
+    private static int[] mask(TitleFont.Glyph glyph) {
+        int[] pixels = new int[glyph.width * glyph.height];
+        for (int y = 0; y < glyph.height; y++)
+            System.arraycopy(glyph.page.pixels(), (glyph.v + y) * TitleFont.SIDE + glyph.u,
+                    pixels, glyph.width * y, glyph.width);
+        return pixels;
+    }
+
+    @Test void largeSystemTypeUsesSharperCachedGlyphsWithoutChangingMetricsOrClippingMasks() {
+        var font = new TitleFontStore(dir).resolve("system:sans_bold", null);
+        var normal = font.cluster("H");
+        assertSame(normal, font.display("H", 1));
+        var large = font.display("H", 7);
+        assertTrue(large.height >= normal.height * 4);
+        assertEquals(normal.advance, large.advance);
+        assertSame(large, font.display("H", 7.1f));
+        assertSame(normal, font.cluster("H"));
+        var custom = new TitleFont(new java.awt.Font(java.awt.Font.DIALOG, java.awt.Font.PLAIN, 1));
+        assertSame(custom.cluster("H"), custom.display("H", 7));
+    }
+
     @Test void missingOrDamagedFileKeepsTheGameFont() throws Exception {
         TitleFontStore store = new TitleFontStore(dir);
         assertNull(store.current());

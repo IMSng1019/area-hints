@@ -522,8 +522,9 @@ public final class GuiActions {
                 String key = request.get("key").getAsString();
                 if ("F1".equals(key)) sendKey(screen, false, "KEY_F1", 59, 290);
                 else if ("F9".equals(key)) sendKey(screen, false, "KEY_F9", 67, 298);
+                else if ("TAB".equals(key)) sendKey(screen, false, "KEY_TAB", 15, 258);
                 else if ("J".equals(key) || "K".equals(key) || "U".equals(key) || "X".equals(key)
-                        || "C".equals(key) || "V".equals(key))
+                        || "C".equals(key) || "V".equals(key) || "I".equals(key) || "O".equals(key))
                     sendKey(screen, false, "KEY_" + key, 0, key.charAt(0));
                 else throw new IllegalArgumentException("不支持的跳字测试按键");
                 return true;

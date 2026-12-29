@@ -714,6 +714,8 @@ The client configuration is stored at `areas-hint/config.json` in the game direc
 
 Hold the action key (**X** by default) and open **Settings → Area Title Editor**. The editor reads your active settings. To change your font, title style or sound first, save those changes in Settings before opening the editor.
 
+To preview a short section, press I at the start and O at the end. Play it once or enable looping. Shift+Space loops selected clips or the span of selected keyframes. Click the purple range button or press Alt+X to clear it. [Illustrated walkthrough in Chinese](docs/area-title-workflow/README.md)
+
 Open **Quick → Game presets** or **Projects → Game presets** to browse [11 editable designs inspired by 10 games](docs/area-title-presets/README.md). Select a game and press **Play** or **Full-screen preview**. **Load copy** opens a separate draft. **Projects → Save** keeps it for later. **Apply** changes the HUD the next time you enter an area.
 
 Genshin Impact has separate normal and danger designs. Hollow Knight shows an ornate title on first visits and a small corner title on return. Each design uses your area data and keeps your default sound event, pitch and volume. Save any custom audio tracks with your current project before switching.
@@ -760,6 +762,8 @@ Drop [Dawn Cape (晨岬.areahints)](docs/area-title-interchange/晨岬.areahints
 Try [Coastal Notes, twelve editable title projects](docs/area-title-examples/README.md). Drop any `.areahints` file into the editor. The examples use the Minecraft font and your local area data. They are silent.
 
 1. Open **Projects** at the top left. Save the current setup or choose **New** and enter a name. **Save** updates the project you are editing. **Save As** creates a separate copy and switches to it. Both leave your HUD unchanged.
+   - Ctrl+O opens the project list. Type part of a name to filter it, use Up/Down or Page Up/Down to select and Enter to open. Esc clears the filter first. Ctrl+N creates a project.
+   - Ctrl+S saves an existing local project in place, keeping the editor, playback and undo history open. The first save asks for a name. Use Ctrl+Shift+S for a new copy.
 2. Select a saved project to **Open**, **Duplicate** or **Rename** it. **Restore defaults** starts a fresh draft with the original behavior. A star marks unsaved changes. When switching, cancelling or exiting with Esc, you can save, discard changes or go back to editing.
 3. Return to the editor and click **Apply**. The editor reopens the active snapshot, including adjustments made by commands. To keep a separate version in your library, save it first. If the active snapshot differs from the saved version, the editor suggests a new name when you save.
 4. Open **Projects → Export** to review the draft’s fonts, WAV files, images and game sounds. Exclude files you lack permission to share. Confirm to write `areas-hint/title-exports/<name>.areahints`. Existing filenames receive a numbered suffix. Game events travel as IDs and may require the same resource packs on the receiving client.
@@ -783,6 +787,10 @@ Custom layouts appear as **Custom** in title style settings. Choosing an origina
 
 Right-click the ruler, a clip or a keyframe to see actions at the pointer time. Press Esc, right-click again or click outside to close the menu. Click a clip and press F1 for timeline shortcuts. The [illustrated guide in Chinese](docs/area-title-pointer/README.md) walks through a complete edit.
 
+Click the magnifying glass or press Ctrl+F to find a track by name, number (V1, A2), preview text or sound file. Enter jumps to the track and preserves the playhead if it is already inside the clip. Right-click a track name or use Ctrl+R to rename it. Names travel with shared projects and stay off the HUD. Clear a name to restore the default label.
+
+Tab confirms a value and focuses the next field in its panel. Shift+Tab goes back. Correct incomplete numbers or press Esc to cancel the current input. Each confirmed change has its own undo step.
+
 **Create**, **Quick** and **Layers** share a draft. Use the left toolbar or the arrows above the inspector to switch tools. Hover over compact icons for labels. Drag the dividers or hide either panel to make more space.
 
 1. Click a title or track and drag it into position. Drag a white handle to resize or the orange handle to rotate. Drag on empty space for a marquee, or use Ctrl, Shift or **Multi-select**. **Arrange** aligns and distributes objects. **View** controls zoom, panning, guides, backgrounds and safe areas for editing only.
@@ -800,6 +808,7 @@ Right-click the ruler, a clip or a keyframe to see actions at the pointer time. 
 | Selection | Nudge by one pixel with arrows or ten with Shift. Shift-drag to constrain the axis, scale corners proportionally or rotate in 15° steps. Hold Alt to suspend snapping. Ctrl+Shift+C/V copies and pastes text appearance without changing bindings or timing. |
 | Timeline | Scroll tracks or zoom over the ruler. Ctrl+wheel zooms at the pointer. Shift+wheel or middle drag pans. M toggles a marker, Ctrl+Left/Right jumps between markers, and Up/Down jumps between edits. |
 | Markers and snapping | Right-click the ruler to add or remove a marker. Drag the gold handle to move it. Use the colored strip below it to edit phase lengths. Either end of a moving clip can snap to the playhead, markers and other clip edges. A line shows the alignment. S toggles snapping. Hold Alt to suspend it. |
+| Preview range | Right-click the ruler to set in and out points or right-click a clip for **Loop selection**. A purple bar shows the range. You can scrub outside it. Switching styles or projects clears the range. |
 | Cutting | Click **Razor** or press C, then click a clip to split it. Shift-click to cut across unlocked tracks. Exit with V or Esc. V, B, N and R select trim, ripple, roll and rate stretch. Ctrl+K splits selected clips at the playhead. Ctrl+Shift+K splits unlocked clips there. Right-click a single clip for ripple delete. |
 | Clip selection | Drag from a gap to select clips. Shift-click or Shift-drag to toggle them, including clips on the same track or across visual and audio tracks. Drag to the top or bottom to scroll. Drag a gold-outlined clip to move the group. Ctrl-drag selected clips to copy, release to place or press Esc to cancel. |
 | Clip timing | Alt+Left/Right nudges clips by one tick or 1 ms with snapping off. Shift multiplies the step by ten. Ctrl+D appends copies after the last clip on the affected tracks. Ctrl+X/C/V preserves group timing on the original tracks. Drag a waveform in **Create** to move or trim it. Click to open **Audio**. |

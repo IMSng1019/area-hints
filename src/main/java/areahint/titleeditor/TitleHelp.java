@@ -9,12 +9,15 @@ final class TitleHelp {
     private static final String[][][] ROWS = {
             {
                     {"Ctrl+S", "save"}, {"Ctrl+Shift+S", "project_save_as"}, {"Ctrl+Z / Ctrl+Y", "undo", "redo"},
+                    {"Ctrl+O", "projects", "project_open"}, {"Ctrl+N", "project_new"}, {"Tab / Shift+Tab", "help_fields"},
                     {"Ctrl+X/C/V", "help_clipboard"}, {"Ctrl+A", "select_all"}, {"Shift+Enter", "help_line"},
                     {"Space", "play", "pause"}, {"Page Up / Down", "help_tick"}, {"Home / End", "start", "end"},
+                    {"I / O", "range_in", "range_out"}, {"Alt+X", "range_clear"},
                     {"@drag", "help_numeric"}, {"↑ ↓ / Shift", "help_step"}, {"Esc", "help_cancel"}
             }, {
                     {"Ctrl + @drag", "duplicate"}, {"Ctrl / Shift", "multi"}, {"Shift + @drag", "help_constrain"},
                     {"Alt", "pick_below"}, {"Alt + @drag", "help_free"},
+                    {"Ctrl+F", "find_track"}, {"Ctrl+R", "track_rename"}, {"Tab / Shift+Tab", "help_fields"},
                     {"← ↑ ↓ →", "help_nudge"}, {"Shift + ← ↑ ↓ →", "help_nudge10"},
                     {"@wheel", "zoom"}, {"@middle", "help_pan"}, {"@right", "content", "view"},
                     {"Ctrl+G / Ctrl+Shift+G", "group", "ungroup"}, {"Ctrl+D", "duplicate"},
@@ -23,6 +26,8 @@ final class TitleHelp {
                     {"@right", "timeline_menu"}, {"C / V", "razor", "trim"},
                     {"C", "razor_hint"}, {"Shift + @drag", "clip_pick"}, {"Ctrl + @drag", "clip_copy_drag"},
                     {"Alt + ← / →", "clip_nudge"},
+                    {"I / O", "range_in", "range_out"}, {"Shift+Space", "loop_selection"}, {"Alt+X", "range_clear"},
+                    {"Ctrl+F", "find_track"}, {"Ctrl+R", "track_rename"}, {"Tab / Shift+Tab", "help_fields"},
                     {"@drag", "marker_drag"},
                     {"Ctrl+K", "split", "clip"}, {"Ctrl+Shift+K", "help_split_all"}, {"M", "marker"},
                     {"Ctrl+← / →", "help_markers"}, {"J / K", "help_keys"}, {"↑ / ↓", "help_edges"},

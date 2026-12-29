@@ -10,6 +10,9 @@ final class PreviewTransport {
     private double fraction;
     private boolean playing;
     private boolean still = true;
+    // 试播区间属于编辑会话。只设入点时，出点随当前样式的实际尾端移动。
+    private long inMs, outMs = -1;
+    private boolean ranged, priorLoop;
     boolean loop;
     float speed = 1;
 
@@ -33,11 +36,53 @@ final class PreviewTransport {
 
     long position() { return positionMs; }
     boolean playing() { return playing; }
+    boolean ranged() { return ranged; }
+    long start() { return inMs; }
+    long end(long total) { return outMs < 0 ? total : Math.min(outMs, total); }
+
+    private void range(long first, long last) {
+        if (!ranged) priorLoop = loop;
+        ranged = true;
+        inMs = first;
+        outMs = last;
+    }
+
+    // 反向跨过另一端时解除旧端点，允许先定出点再定入点。零长度区间不接管播放。
+    boolean mark(boolean in, long at, Style style) {
+        long total = style.totalMs();
+        if (in ? at < 0 || at >= total : at <= 0 || at > total) return false;
+        if (in) range(at, at < end(total) ? outMs : -1);
+        else range(at > inMs ? inMs : 0, at);
+        seek(at, total);
+        return true;
+    }
+
+    boolean loopRange(long first, long last, long now, Style style) {
+        long total = style.totalMs();
+        if (first < 0 || first >= last || last > total) return false;
+        range(first, last);
+        loop = true;
+        seek(first, total);
+        toggle(now, total);
+        return true;
+    }
+
+    void clearRange() {
+        if (ranged) loop = priorLoop;
+        inMs = 0;
+        outMs = -1;
+        ranged = false;
+    }
+
+    private void checkRange(long total) {
+        if (ranged && inMs >= end(total)) clearRange();
+    }
 
     void advance(long now, TitleTiming timing) { advance(now, timing.totalMs()); }
     void advance(long now, Style style) { advance(now, style.totalMs()); }
 
     private void advance(long now, long total) {
+        checkRange(total);
         if (!playing) {
             positionMs = Math.min(total, positionMs);
             return;
@@ -47,12 +92,13 @@ final class PreviewTransport {
         lastMs = now;
         positionMs += (long) elapsed;
         fraction = elapsed - (long) elapsed;
-        if (loop && total > 0) {
-            if (positionMs >= total) pass++;
-            positionMs %= total;
-        }
-        else if (positionMs >= total) {
-            positionMs = total;
+        long stop = end(total), span = stop - inMs;
+        if (loop && span > 0 && positionMs >= stop) {
+            // 即使慢帧跨过多个循环，也保留超出的毫秒和小数余量。声音端据轮次重新定位。
+            pass += (positionMs - inMs) / span;
+            positionMs = inMs + (positionMs - inMs) % span;
+        } else if (positionMs >= stop) {
+            positionMs = stop;
             playing = false;
         }
     }
@@ -65,8 +111,9 @@ final class PreviewTransport {
             advance(now, total);
             playing = false;
         } else {
-            if (still || positionMs >= total) seek(0, total);
-            if (positionMs == 0) pass++;
+            checkRange(total);
+            if (still || positionMs < inMs || positionMs >= end(total)) seek(inMs, total);
+            if (positionMs == inMs) pass++;
             still = false;
             lastMs = now;
             playing = total > 0;

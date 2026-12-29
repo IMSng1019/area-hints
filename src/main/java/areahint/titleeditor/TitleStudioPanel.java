@@ -5,11 +5,15 @@ import areahint.titleeditor.TitleProject.*;
 import areahint.titleeditor.TitleSamples.Kind;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.function.Supplier;
 
 import static areahint.titleeditor.TitleEditorPanel.*;
 
@@ -40,6 +44,44 @@ final class TitleStudioPanel {
     private TitleSequence sequence;
     private long now;
     private TitleInput input;
+    private final List<Field> fields = new ArrayList<>();
+    private final Map<String, String> confirmed = new HashMap<>();
+    private int fieldGroup;
+
+    // 只登记当帧实际显示的输入框。Tab 不会经过隐藏属性、锁定控件或相邻的素材抽屉。
+    private static final class Field {
+        final String id;
+        final int group;
+        final Supplier<TitleInput> open;
+
+        Field(String id, int group, Supplier<TitleInput> open) {
+            this.id = id;
+            this.group = group;
+            this.open = open;
+        }
+    }
+
+    void beginFields() {
+        fields.clear();
+        confirmed.clear();
+        fieldGroup = 0;
+    }
+    void fieldGroup() { fieldGroup++; }
+
+    Runnable nextInput(boolean back) {
+        for (int i = 0; i < fields.size(); i++) {
+            Field from = fields.get(i);
+            if (!focused(from.id)) continue;
+            // 两次重绘之间可能收到多个 Tab。回到标量框时从刚确认的值继续，时间区间则实时读取。
+            confirmed.put(from.id, input.value());
+            for (int step = 1; step < fields.size(); step++) {
+                Field to = fields.get(Math.floorMod(i + (back ? -step : step), fields.size()));
+                if (to.group == from.group) return () -> input = to.open.get();
+            }
+            break;
+        }
+        return null;
+    }
 
     TitleStudioPanel(TitleEditorPanel panel, Function<String, String> translate, String titleStyle) {
         this.panel = panel;
@@ -127,6 +169,7 @@ final class TitleStudioPanel {
     }
 
     void selectStyle(int index) {
+        if (index != draft().styleIndex()) panel.clearPreviewRange();
         draft().selectStyle(index);
         layer = 0;
         panel.still();
@@ -238,6 +281,7 @@ final class TitleStudioPanel {
             for (int i = first; i < Math.min(layers.size(), first + visible); i++) {
                 Layer item = layers.get(i);
                 String source = t(SOURCES[item.source.ordinal()]).replace("%s", Integer.toString(item.n));
+                if (!item.label.isEmpty()) source = item.label + " · " + source;
                 String value = context().value(item);
                 if (item.source == Source.IMAGE) value = dimensions(item);
                 else if (item.source == Source.COMPONENT) value = source;
@@ -352,6 +396,7 @@ final class TitleStudioPanel {
             });
         }
         if (selected > 0) body.row(0).part(3, 4, 4).button("delete_style", t("delete_style"), () -> {
+            panel.clearPreviewRange();
             project().removeStyle(selected);
             selectStyle(0);
         });
@@ -391,12 +436,31 @@ final class TitleStudioPanel {
         new Cell(c, x, y, w, h).field(id, label, original, update);
     }
 
+    // 点击或 Tab 获得焦点时才保存时钟。同帧连续修改两端时，后一个输入框能看到前一次确认的结果。
+    void clipField(Canvas c, String id, String label, int x, int y, int w, int h, TitleTimeline.Clip clip,
+                   Supplier<String> value, Consumer<String> update) {
+        new Cell(c, x, y, w, h).field(id, label, () -> {
+            TitleTimeline.Clip before = new TitleTimeline.Clip();
+            before.restore(clip);
+            String original = value.get();
+            return createInput(id, original, raw -> {
+                clip.restore(before);
+                if (!raw.equals(original)) update.accept(raw);
+            });
+        });
+    }
+
     void number(Canvas c, String id, String label, String original, int x, int y, int w, int h,
                 float step, float min, float max, Consumer<String> update) {
+        Supplier<TitleInput> open = () -> {
+            TitleInput field = createInput(id, confirmed.getOrDefault(id, original), update);
+            field.numeric(step, min, max);
+            return field;
+        };
+        fields.add(new Field(id, fieldGroup, open));
         if (focused(id)) panel.editBox(c, input, x, y, w, h);
         else panel.option(c, id, label, x, y, w, h, false, () -> {
-            TitleInput active = input = createInput(id, original, update);
-            active.numeric(step, min, max);
+            TitleInput active = input = open.get();
             int origin = panel.workspace.mouseX;
             panel.workspace.drag((px, py) -> {
                 if (input == active) active.drag(px - origin, panel.workspace.shift);
@@ -673,8 +737,12 @@ final class TitleStudioPanel {
                     });
         }
         void field(String id, String label, String original, Consumer<String> update) {
+            field(id, label, () -> createInput(id, confirmed.getOrDefault(id, original), update));
+        }
+        void field(String id, String label, Supplier<TitleInput> open) {
+            fields.add(new Field(id, fieldGroup, open));
             if (focused(id)) panel.editBox(canvas, input, x, y, w, h);
-            else button(id, label, () -> input = createInput(id, original, update));
+            else button(id, label, () -> input = open.get());
         }
     }
 

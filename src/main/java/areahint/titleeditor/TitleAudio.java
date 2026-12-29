@@ -12,11 +12,13 @@ public final class TitleAudio {
 
     public static final class Track {
         public final List<Clip> clips = new ArrayList<>();
+        String label = "";
         public boolean muted, solo, locked;
         public float volume = 1;
 
         public Track copy() {
             Track next = new Track();
+            next.label = label;
             next.muted = muted;
             next.solo = solo;
             next.locked = locked;
@@ -26,7 +28,7 @@ public final class TitleAudio {
         }
 
         private boolean sameAs(Track other) {
-            if (muted != other.muted || solo != other.solo || locked != other.locked
+            if (!label.equals(other.label) || muted != other.muted || solo != other.solo || locked != other.locked
                     || volume != other.volume || clips.size() != other.clips.size()) return false;
             for (int i = 0; i < clips.size(); i++) if (!clips.get(i).sameAs(other.clips.get(i))) return false;
             return true;

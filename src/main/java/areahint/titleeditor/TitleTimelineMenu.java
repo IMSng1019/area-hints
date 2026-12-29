@@ -57,6 +57,10 @@ final class TitleTimelineMenu {
                     tracks.marker();
                 });
         }
+        if (time < work.style().totalMs())
+            add("range_in", work.t("range_in") + "  I", () -> tracks.markRange(true, time));
+        if (time > 0) add("range_out", work.t("range_out") + "  O", () -> tracks.markRange(false, time));
+        if (work.transport.ranged()) add("range_clear", work.t("range_clear"), work.transport::clearRange);
         add("zoom", "+ " + work.t("zoom"), () -> { tracks.seek(time); tracks.zoomKey(1); });
         add("fit", work.t("fit_auto"), () -> tracks.zoomKey(0));
         items.add(new Item("snap", work.t("snap"), tracks.snap, () -> tracks.snap = !tracks.snap));
@@ -80,6 +84,7 @@ final class TitleTimelineMenu {
                 audio.inspector = true;
             } else work.showProperties(TitleInspector.CLIP);
         }));
+        add("loop_selection", work.t("loop_selection"), () -> tracks.loopClip(target));
         if (locked) return;
         if (target.start(work.style()) < time && time < target.end(work.style())) {
             add("split", work.t("split_here"), command.apply(() -> {
@@ -100,6 +105,7 @@ final class TitleTimelineMenu {
 
     void keys(long at, Curve curve, int count, Runnable select, Consumer<Curve> apply, Runnable duplicate, Runnable remove) {
         open(work.t("keys") + (count > 1 ? " × " + count : ""), at);
+        if (count > 1) add("loop_selection", work.t("loop_selection"), work.tracks::loopSelection);
         for (Curve value : Curve.values()) {
             String id = TitleKeyPanel.CURVES[value.ordinal()];
             items.add(new Item(id, work.t(id), value == curve, () -> { select.run(); apply.accept(value); }));

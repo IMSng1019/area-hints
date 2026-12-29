@@ -213,6 +213,12 @@ final class TitleKeyPanel {
 
     boolean chosen(Key key) { return chosen.containsKey(key); }
 
+    void span(TitleTracksPanel.Span span) {
+        sync();
+        for (Key key : chosen.keySet()) span.include(time(key));
+        if (!span.valid()) span.include(work.style(), clip());
+    }
+
     int[] snapshot() {
         sync();
         int[] state = new int[chosen.size() * 2 + 1];

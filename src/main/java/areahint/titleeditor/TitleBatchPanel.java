@@ -145,6 +145,12 @@ final class TitleBatchPanel {
         refocus();
     }
 
+    void span(TitleTracksPanel.Span span) {
+        sync();
+        selected.forEach((point, lane) -> span.include(lane.time(style, point)));
+        if (!span.valid() && focus != null) span.include(style, selected.get(focus).clip);
+    }
+
     private void addRow(Lane lane) {
         for (Key key : lane.keys()) if (lane.time(style, key) >= 0) selected.put(key, lane);
     }
@@ -433,6 +439,8 @@ final class TitleBatchPanel {
             String id = (audio ? "A" + (-1 - owner) : "V" + owner) + "_" + clip + (audio ? "" : "_" + lane.property);
             String name = (audio ? "A" + -owner : "V" + (owner + 1)) + " / " + (clip + 1)
                     + " · " + (audio ? t("volume") : tracks.keys.name(lane.property));
+            String label = audio ? lane.track.label : lane.layer.label;
+            if (!label.isEmpty()) name += " · " + label;
             boolean marked = false;
             for (Key key : lane.keys()) if (selected.containsKey(key)) { marked = true; break; }
             work.button(c, "batch_row_" + id, locked ? t("lock") + " " + name : name, x, ty, header - 1, step - 1,

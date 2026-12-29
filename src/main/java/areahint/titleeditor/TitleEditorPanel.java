@@ -52,6 +52,8 @@ public final class TitleEditorPanel {
     private boolean discardComponent;
     private String workspaceError;
     private long warningUntil;
+    private long savedUntil;
+    private boolean savedFlash;
     private final Function<String, String> translate;
     private final boolean hasLive;
     private final String initialFont, initialStyle;
@@ -109,6 +111,8 @@ public final class TitleEditorPanel {
 
     void load(TitleDraft next) {
         scene.clear();
+        savedUntil = 0;
+        savedFlash = false;
         component = null;
         workspaceError = null;
         discardComponent = false;
@@ -169,8 +173,11 @@ public final class TitleEditorPanel {
     }
 
     void projectButton(Canvas c, int x, int y, int w, int h) {
-        option(c, "projects", t("projects"), x, y, w, h, false, null);
+        boolean notice = savedFlash && (!studio.creating() || studio.audio());
+        option(c, "projects", t(notice ? "saved" : "projects"), x, y, w, h, notice, null);
     }
+
+    boolean savedFlash() { return savedFlash; }
     boolean hasProjects() { return component == null && projects != null && draft.canEditTiming(); }
     boolean editingComponent() { return component != null; }
     String workspaceError() { return workspaceError; }
@@ -364,7 +371,8 @@ public final class TitleEditorPanel {
         else workspace.audio.library.importFailed();
     }
     public void importFiles(List<Path> paths) {
-        if (help.visible || colors.active() || gradient != null || discardComponent || !draft.canEditTiming() || paths.isEmpty()) return;
+        if (help.visible || workspace.finder.visible() || colors.active() || gradient != null || discardComponent
+                || !draft.canEditTiming() || paths.isEmpty()) return;
         if (workspace.tracks.menu.visible()) menuAction(null);
         release();
         endEdit();
@@ -441,6 +449,7 @@ public final class TitleEditorPanel {
     }
     void sampleSource() { live = false; }
     void still() { transport.showStill(draft.style()); }
+    void clearPreviewRange() { transport.clearRange(); }
     void hint(String value) { tooltip = value; }
     boolean canUndo() { return history.canUndo() || pending != null; }
     boolean canRedo() { return history.canRedo(); }
@@ -450,9 +459,11 @@ public final class TitleEditorPanel {
     public void draw(Canvas c, int width, int height, int mouseX, int mouseY, long nowMs) {
         this.mouseX = mouseX;
         this.mouseY = mouseY;
+        savedFlash = nowMs < savedUntil && hasProjects() && !projects.dirty();
         tooltip = null;
         hits.clear();
         wheelTargets.clear();
+        studio.beginFields();
         if (discardComponent) {
             confirmComponent(c, width, height);
             drawTooltip(c, width);
@@ -460,6 +471,12 @@ public final class TitleEditorPanel {
         }
         if (help.visible) {
             help.draw(c, width, height);
+            drawTooltip(c, width);
+            return;
+        }
+        if (workspace.finder.visible()) {
+            workspace.pointer(mouseX, mouseY, false, nowMs);
+            workspace.finder.draw(c, width, height);
             drawTooltip(c, width);
             return;
         }
@@ -726,7 +743,10 @@ public final class TitleEditorPanel {
         long total = draft.style().totalMs(), startMs = draft.style().startMs;
         String clock = ticks(transport.position()) + " / " + ticks(total) + " " + t("ticks");
         int start = Math.max(x + bw * 2 + 45, x + w - c.width(clock) - 5);
-        label(c, clock, start, y + 5, x + w - start, WHITE);
+        if (transport.ranged()) {
+            int left = Math.max(x + bw * 2 + 45, start - 16);
+            workspace.tracks.rangeButton(c, left, y, x + w - left, 18, clock);
+        } else label(c, clock, start, y + 5, x + w - start, WHITE);
 
         Hit track = hit("track", x + 3, y + 21, w - 6, 19);
         if (track.contains(mouseX, mouseY) && dragging == null) tooltip = t("timeline_hint");
@@ -743,6 +763,8 @@ public final class TitleEditorPanel {
             int mark = track.pixel(tick * TitleTiming.TICK_MS, total);
             c.box(mark, line - 3, mark + 1, line, 0xff63768e);
         }
+        if (transport.ranged()) TitleTracksPanel.rangeBar(c, track.x, end, line - 6,
+                track.pixel(transport.start(), total), track.pixel(transport.end(total), total));
         int head = track.pixel(transport.position(), total);
         c.box(head - 2, line - 5, head + 3, line - 2, WHITE);
         c.box(head, line - 2, head + 1, line + 11, WHITE);
@@ -760,8 +782,13 @@ public final class TitleEditorPanel {
     }
 
     void option(Canvas c, String id, String text, int x, int y, int w, int h, boolean selected, Runnable action) {
+        option(c, id, text, x, y, w, h, selected, action, null);
+    }
+
+    void option(Canvas c, String id, String text, int x, int y, int w, int h, boolean selected, Runnable action, Runnable menu) {
         Hit target = hit(id, x, y, w, h);
         target.action = action;
+        target.menu = menu;
         boolean hovered = target.contains(mouseX, mouseY);
         boolean primary = id.equals("apply") || id.equals("project_confirm") || id.equals("project_save")
                 || id.equals("preset_use") || id.equals("picker_ok");
@@ -881,6 +908,19 @@ public final class TitleEditorPanel {
             menuAction(command);
             return Action.NONE;
         }
+        if (workspace.finder.visible()) {
+            if (button == 0) for (Hit hit : hits) {
+                if (!hit.contains(x, y)) continue;
+                if (hit.input != null) {
+                    hit.input.point(x, shift);
+                    workspace.drag((mx, my) -> hit.input.point(mx, true));
+                } else if (hit.action != null) hit.action.run();
+                hits.clear();
+                wheelTargets.clear();
+                break;
+            }
+            return Action.NONE;
+        }
         if (help.visible || discardComponent) {
             if (button == 0) for (Hit hit : hits) {
                 if (!hit.contains(x, y)) continue;
@@ -907,7 +947,7 @@ public final class TitleEditorPanel {
                         endEdit();
                         workspace.audio.stopAudition();
                         hit.menu.run();
-                        if (workspace.tracks.menu.visible()) {
+                        if (workspace.tracks.menu.visible() || workspace.finder.visible()) {
                             hits.clear();
                             wheelTargets.clear();
                         }
@@ -977,7 +1017,7 @@ public final class TitleEditorPanel {
                 if ("project_presets".equals(id)) projects.openPresets(false);
                 return Action.NONE;
             }
-            if ("apply".equals(id) && (invalid || studio.invalid())) return Action.NONE;
+            if (("apply".equals(id) || "save_project".equals(id)) && (invalid || studio.invalid())) return Action.NONE;
             endEdit();
             studio.now(nowMs);
             if (studio.creating() && art == null && !expanded) workspace.shortcuts.pressed(id);
@@ -1004,18 +1044,14 @@ public final class TitleEditorPanel {
                 case "track": dragging = hit; drag(x); break;
                 case "play": transport.toggle(nowMs, draft.style()); break;
                 case "restart":
-                    transport.seek(0, draft.style());
+                    transport.seek(transport.start(), draft.style());
                     transport.toggle(nowMs, draft.style());
                     break;
                 case "back": step(-1); break;
                 case "next": step(1); break;
                 default:
                     for (int i = 0; i < FIELDS.length; i++) {
-                        if (id.equals(FIELDS[i])) {
-                            editing = i;
-                            beforeInput = pending.data;
-                            input = new TitleInput(id, number(i), 7, this::updateNumber);
-                        }
+                        if (id.equals(FIELDS[i])) editNumber(i);
                         if (id.equals(FIELDS[i] + "-")) adjust(i, -1);
                         if (id.equals(FIELDS[i] + "+")) adjust(i, 1);
                     }
@@ -1074,6 +1110,12 @@ public final class TitleEditorPanel {
     }
 
     public boolean key(int key, long nowMs, boolean ctrl, boolean shift, boolean alt) {
+        if (workspace.finder.visible()) {
+            hits.clear();
+            wheelTargets.clear();
+            workspace.finder.key(key, ctrl, shift);
+            return true;
+        }
         TitleTimelineMenu menu = workspace.tracks.menu;
         if (menu.visible()) {
             Runnable command = menu.key(key);
@@ -1148,8 +1190,24 @@ public final class TitleEditorPanel {
             release();
             if (invalid || studio.invalid()) return true;
             endEdit();
+            savedUntil = 0;
+            if (!shift && projects.quickSave()) {
+                savedUntil = nowMs + 1800;
+                return true;
+            }
             pauseProject();
-            projects.shortcut(shift);
+            if (!projects.visible()) projects.shortcut(shift);
+            return true;
+        }
+        if (hasProjects() && ctrl && !shift && (key == 79 || key == 78) && !quickOptions.visible()
+                && !studio.editing() && editing < 0 && !workspace.dragging() && dragging == null) {
+            pauseProject();
+            projects.show();
+            if (key == 78) projects.press("project_new");
+            return true;
+        }
+        if (key == 258 && !ctrl && (studio.editing() || editing >= 0)) {
+            if (!invalid && !studio.invalid() && !workspace.dragging()) tabInput(shift);
             return true;
         }
         if (studio.editing()) {
@@ -1177,6 +1235,23 @@ public final class TitleEditorPanel {
         if (quickOptions.visible()) {
             if (key == 256) quickOptions.close();
             return true;
+        }
+        if (!ctrl && !workspace.dragging() && dragging == null && !studio.simulating()) {
+            if (alt && key == 88 && transport.ranged()) {
+                transport.clearRange();
+                return true;
+            }
+            if (!alt && (key == 73 || key == 79) && (studio.creating() || studio.quick() || expanded)) {
+                workspace.audio.stopAudition();
+                workspace.tracks.markRange(key == 73, transport.position());
+                return true;
+            }
+            if (!alt && shift && key == 32 && studio.creating()) {
+                workspace.now = nowMs;
+                workspace.audio.stopAudition();
+                workspace.tracks.loopSelection();
+                return true;
+            }
         }
         if (studio.creating() && !expanded) {
             if (key == 256 && workspace.inspector.closeMenu()) return true;
@@ -1222,6 +1297,12 @@ public final class TitleEditorPanel {
 
     public boolean type(int cp) {
         if (help.visible || discardComponent || workspace.tracks.menu.visible()) return true;
+        if (workspace.finder.visible()) {
+            hits.clear();
+            wheelTargets.clear();
+            workspace.finder.type(cp);
+            return true;
+        }
         if (colors.active()) return colors.type(cp);
         if (gradient != null) return gradient.type(cp);
         if (hasProjects() && projects.visible()) return projects.type(cp);
@@ -1230,7 +1311,7 @@ public final class TitleEditorPanel {
     }
 
     // 一次菜单命令共享普通点击的撤销和校验；关闭菜单不生成快照，也不把点击传到其下的控件。
-    private void menuAction(Runnable command) {
+    void menuAction(Runnable command) {
         workspace.tracks.menu.close();
         hits.clear();
         wheelTargets.clear();
@@ -1252,6 +1333,23 @@ public final class TitleEditorPanel {
         input = null;
         invalid = false;
         finishStep();
+    }
+
+    private void editNumber(int index) {
+        editing = index;
+        beforeInput = pending.data;
+        input = new TitleInput(FIELDS[index], number(index), 7, this::updateNumber);
+    }
+
+    // 和点击下一个输入框一样，每次离开合法输入只记一步，Esc 只回退尚未提交的当前框。
+    private void tabInput(boolean back) {
+        int field = editing;
+        Runnable next = field < 0 ? studio.nextInput(back) : null;
+        endEdit();
+        if (field < 0 && next == null) return;
+        pending = new State();
+        if (field >= 0) editNumber(Math.floorMod(field + (back ? -1 : 1), draft.canEditTiming() ? FIELDS.length : 2));
+        else next.run();
     }
 
     // 仅在松开鼠标或结束输入时比较一次，避免逐帧序列化或让播放头移动产生历史。
@@ -1300,6 +1398,7 @@ public final class TitleEditorPanel {
         studio.restored(saved.layer);
         workspace.restore(saved.selection);
         if (previous != null) workspace.tracks.restored(previous);
+        else transport.clearRange();
         workspace.audio.restore(saved.audioSelection);
         workspace.tracks.clips.restore(saved.clips);
         workspace.tracks.keys.restore(saved.visualKeys);

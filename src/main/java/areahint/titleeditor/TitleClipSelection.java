@@ -324,9 +324,24 @@ final class TitleClipSelection {
         if (copy != null) copy.draw(c);
     }
 
+    void span(TitleTracksPanel.Span span) {
+        sync();
+        for (Clip clip : picked.keySet()) span.include(owner, clip);
+    }
+
+    void renameTrack() {
+        sync();
+        if (hasPicks()) {
+            Part first = picked.values().iterator().next();
+            work.finder.rename(first.layer, first.track);
+        } else if (work.studio.audio()) work.finder.rename(null, work.audio.track());
+        else work.finder.rename(work.layer(), null);
+    }
+
     void menu(long time) {
         TitleTimelineMenu menu = tracks.menu;
         menu.open(work.t("clip") + " × " + picked.size(), time);
+        menu.add("loop_selection", work.t("loop_selection"), tracks::loopSelection);
         if (picked.keySet().stream().anyMatch(c -> c.start(owner) < time && time < c.end(owner)))
             menu.add("split", work.t("split_here"), () -> { tracks.seek(time); split(); });
         menu.add("duplicate", work.t("duplicate"), () -> edit(68));

@@ -8,8 +8,10 @@ import areahint.titleeditor.TitleLibrary.Saved;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -34,6 +36,10 @@ final class TitleProjectPanel {
     private Saved current, target;
     private String name, activeName, message;
     private TitleInput input;
+    private TitleInput search;
+    private boolean searching;
+    private int pageRows = 1;
+    private final List<Entry> matches = new ArrayList<>();
     private boolean dirty, unsaved, failed;
     private int selected, resource;
     private Page page = Page.CLOSED;
@@ -48,6 +54,7 @@ final class TitleProjectPanel {
         this.panel = panel;
         this.media = media;
         this.library = new TitleLibrary(config, media);
+        resetSearch();
         this.refresh = refresh;
         applied = baseline = new TitleDraft(panel.draft());
         activeId = baseline.projectId();
@@ -80,6 +87,7 @@ final class TitleProjectPanel {
     String heading() { return (dirty ? "* " : "") + name; }
 
     void changed() { dirty = unsaved || !panel.draft().sameContent(baseline); }
+    boolean dirty() { return dirty; }
 
     // 首次保存之前的撤销快照仍可能指向旧公共字体，恢复时沿用已经归档的原件。
     void restoreFont(TitleDraft draft) {
@@ -99,8 +107,33 @@ final class TitleProjectPanel {
 
     private void select(String id) {
         selected = 0;
-        for (int i = 0; i < library.entries.size(); i++)
-            if (library.entries.get(i).id.equals(id)) selected = i;
+        for (int i = 0; i < matches.size(); i++)
+            if (matches.get(i).id.equals(id)) selected = i;
+    }
+
+    private void resetSearch() {
+        searching = false;
+        search = new TitleInput("project_search", "", 80, this::filter);
+        matches.clear();
+        matches.addAll(library.entries);
+    }
+
+    // 筛选只查内存中的工程名称。保留同一工程的选择，重名检查与素材保护仍以整个工程库为准。
+    private void filter(String text) {
+        String id = selected < matches.size() ? matches.get(selected).id : null;
+        String query = text.trim().toLowerCase(Locale.ROOT);
+        matches.clear();
+        for (Entry entry : library.entries)
+            if (entry.name.toLowerCase(Locale.ROOT).contains(query)) matches.add(entry);
+        select(id);
+        status(null);
+    }
+
+    private void clearSearch() {
+        String id = selected < matches.size() ? matches.get(selected).id : null;
+        resetSearch();
+        select(id);
+        status(null);
     }
 
     void show() {
@@ -109,10 +142,26 @@ final class TitleProjectPanel {
         changed();
         try {
             library.refresh();
-            select(current == null ? activeId : current.id);
             if (library.unreadable > 0) error("project_unreadable");
         } catch (IOException | RuntimeException unavailable) {
             error("project_unreadable");
+        }
+        resetSearch();
+        select(current == null ? activeId : current.id);
+    }
+
+    // 快速保存仍走原有的文件锁和版本冲突检查。只有首次命名、另存或写入失败才打开文件页。
+    boolean quickSave() {
+        if (current == null) return false;
+        try {
+            if (panel.draft().fontId().isEmpty()) library.refresh();
+            save(current.doc.name, current);
+            close();
+            return true;
+        } catch (IOException | RuntimeException unavailable) {
+            show();
+            error("project_write_error");
+            return false;
         }
     }
 
@@ -283,6 +332,7 @@ final class TitleProjectPanel {
     }
 
     private Action saved(Saved saved) throws IOException {
+        resetSearch();
         select(saved.id);
         if (activeId.equals(saved.id)) activeName = saved.doc.name;
         page = Page.LIST;
@@ -343,6 +393,13 @@ final class TitleProjectPanel {
                 return Action.NONE;
             }
             switch (id) {
+                case "project_search":
+                    searching = true;
+                    search.selectAll();
+                    break;
+                case "project_search_clear":
+                    clearSearch();
+                    break;
                 case "project_presets":
                     openPresets(true);
                     break;
@@ -377,14 +434,17 @@ final class TitleProjectPanel {
                         return switchTo(doc, null);
                     });
                 case "project_open":
-                    String key = library.entries.get(selected).id;
+                    if (matches.isEmpty()) break;
+                    // 保存当前草稿会重排和重新筛选列表，确认前固定玩家实际选择的工程。
+                    String key = matches.get(selected).id;
                     return guard(() -> {
                         Saved saved = library.open(key);
                         return switchTo(saved.doc, saved);
                     });
                 case "project_copy":
                 case "project_rename":
-                    target = library.open(library.entries.get(selected).id);
+                    if (matches.isEmpty()) break;
+                    target = library.open(matches.get(selected).id);
                     if ("project_copy".equals(id)) ask(Operation.COPY, library.unique(target.doc.name));
                     else ask(Operation.RENAME, target.doc.name);
                     break;
@@ -421,7 +481,17 @@ final class TitleProjectPanel {
     }
 
     void key(int key, boolean ctrl, boolean shift) {
-        if (key == 256) back();
+        if (key == 256 && page == Page.LIST && !search.value().isEmpty()) clearSearch();
+        else if (key == 256) back();
+        else if (page == Page.LIST) {
+            if (ctrl && (key == 70 || key == 79)) press("project_search");
+            else if (ctrl && key == 78) press("project_new");
+            else if (key == 257 || key == 335) press("project_open");
+            else if (key >= 264 && key <= 267) {
+                int step = key == 264 ? 1 : key == 265 ? -1 : key == 266 ? -pageRows : pageRows;
+                if (!matches.isEmpty()) selectRow(false, Math.max(0, Math.min(matches.size() - 1, selected + step)));
+            } else if (searching) search.key(panel, key, ctrl, shift);
+        }
         else if (page == Page.PRESETS) presets.key(key);
         else if (page == Page.NAME) {
             if ((key == 257 || key == 335) && afterSave == null) press("project_confirm");
@@ -431,6 +501,10 @@ final class TitleProjectPanel {
 
     boolean type(int cp) {
         if (page == Page.NAME) input.type(cp);
+        else if (page == Page.LIST && !Character.isISOControl(cp)) {
+            searching = true;
+            search.type(cp);
+        }
         return true;
     }
 
@@ -490,9 +564,16 @@ final class TitleProjectPanel {
         } else {
             row(c, x, y + 19, w, "new", "project_new", "presets", "game_presets", "save", "save",
                     "save_as", "project_save_as", "defaults", "project_defaults");
-            panel.label(c, t("project_list"), x + 3, y + 44, w - 6, MUTED);
+            int field = x + w / 3;
+            String count = search.value().isEmpty() ? "" : " " + matches.size() + "/" + library.entries.size();
+            panel.label(c, t("project_list") + count, x + 3, y + 42, w / 3 - 6, MUTED);
+            int room = x + w - field - (search.value().isEmpty() ? 2 : 22);
+            if (searching) panel.editBox(c, search, field, y + 38, room, 16);
+            else panel.option(c, "project_search", t("search") + "  Ctrl+F", field, y + 38, room, 16, false, null);
+            if (!search.value().isEmpty())
+                panel.option(c, "project_search_clear", "×", x + w - 20, y + 38, 18, 16, false, null);
             list(c, x, y + 56, w, bottom - 58, false);
-            if (!library.entries.isEmpty())
+            if (!matches.isEmpty())
                 row(c, x, bottom - 57, w, "open", "project_open", "copy", "duplicate", "rename", "project_rename");
             row(c, x, bottom - 19, w, "back", "project_back", "import", "import_audio", "export", "project_export");
             if (hint == null) hint = t("project_hint");
@@ -501,16 +582,18 @@ final class TitleProjectPanel {
     }
 
     private void list(Canvas c, int x, int top, int w, int bottom, boolean assets) {
-        int count = assets ? files.size() + events.size() : library.entries.size();
+        int count = assets ? files.size() + events.size() : matches.size();
         c.box(x, top, x + w - 2, bottom, 0xff0b111b);
         if (count == 0) {
-            panel.label(c, assets ? "—" : t("project_empty"), x + 4, top + 6, w - 10, MUTED);
+            panel.label(c, assets ? "—" : t(library.entries.isEmpty() ? "project_empty" : "project_no_match"),
+                    x + 4, top + 6, w - 10, MUTED);
             return;
         }
         int index = Math.min(count - 1, assets ? resource : selected);
         panel.wheel("projects", x, top, w, bottom - top, delta ->
                 selectRow(assets, Math.max(0, Math.min(count - 1, (assets ? resource : selected) - delta))));
         int rows = Math.max(1, (bottom - top - 19) / 18);
+        if (!assets) pageRows = rows;
         int first = index / rows * rows;
         for (int i = 0; i < rows && first + i < count; i++) {
             int k = first + i;
@@ -520,7 +603,7 @@ final class TitleProjectPanel {
                 text = (missing.contains(id) ? "! " : excluded.contains(id) ? "[ ] " : "[x] ") + id;
             } else if (assets) text = t("sound") + " · " + events.get(k - files.size());
             else {
-                Entry item = library.entries.get(k);
+                Entry item = matches.get(k);
                 text = item.name + (activeMatches && item.id.equals(activeId) ? "  ·  " + t("project_active") : "");
                 String stats = "     " + t("preset") + " " + item.styles + "   " + t("rule") + " " + item.rules
                         + (item.tracks > 0 ? "   " + t("audio_track") + " " + item.tracks : "");
@@ -541,7 +624,7 @@ final class TitleProjectPanel {
 
     private void selectRow(boolean assets, int index) {
         if (assets) resource = index;
-        else selected = index;
+        else selected = Math.max(0, Math.min(matches.size() - 1, index));
         status(null);
     }
 }

@@ -140,6 +140,7 @@ final class TitleProjectCodec {
         for (Layer layer : items) {
             JsonObject row = new JsonObject();
             row.addProperty("source", layer.source.name());
+            if (!layer.label.isEmpty()) row.addProperty("label", layer.label);
             if (layer.art != null) {
                 row.addProperty("art", art.indexOf(layer.art));
                 row.addProperty("textureSpeed", layer.textureSpeed);
@@ -192,6 +193,7 @@ final class TitleProjectCodec {
         JsonArray tracks = new JsonArray();
         for (TitleAudio.Track track : style.audio) {
             JsonObject row = new JsonObject();
+            if (!track.label.isEmpty()) row.addProperty("label", track.label);
             row.addProperty("locked", track.locked);
             row.addProperty("muted", track.muted);
             row.addProperty("solo", track.solo);
@@ -365,6 +367,7 @@ final class TitleProjectCodec {
         for (JsonElement raw : array(styleData, "audio", TitleAudio.MAX_TRACKS)) {
             JsonObject row = raw.getAsJsonObject();
             TitleAudio.Track track = new TitleAudio.Track();
+            track.label = trackLabel(row);
             track.locked = flag(row, "locked");
             track.muted = flag(row, "muted");
             track.solo = flag(row, "solo");
@@ -398,8 +401,16 @@ final class TitleProjectCodec {
         }
     }
 
+    private static String trackLabel(JsonObject row) {
+        if (!row.has("label")) return "";
+        String label = string(row, "label");
+        if (!TitleProject.validTrackLabel(label)) throw new IllegalArgumentException("label");
+        return label;
+    }
+
     private static Layer readLayer(JsonObject row, boolean timeline) {
         Layer layer = new Layer(Source.valueOf(string(row, "source")));
+        layer.label = trackLabel(row);
         layer.n = integer(row, "n", 1, Integer.MAX_VALUE);
         layer.x = integer(row, "x", -4096, 4096);
         layer.y = integer(row, "y", -4096, 4096);

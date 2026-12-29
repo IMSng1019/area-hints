@@ -130,6 +130,75 @@ final class TitleTracksPanel {
     }
     void freeze(TitleTrackAxis axis) { dragSpan = axis.span; }
 
+    // 以工程绝对时间汇总，跨轨选择保留中间的空隙。区间不会裁切素材，也不改变选区。
+    static final class Span {
+        long first = Long.MAX_VALUE, last = -1;
+        void include(long ms) {
+            if (ms < 0) return;
+            first = Math.min(first, ms);
+            last = Math.max(last, ms);
+        }
+        void include(Style style, Clip clip) {
+            if (clip == null) return;
+            include(clip.start(style));
+            include(clip.end(style));
+        }
+        boolean valid() { return first < last; }
+    }
+
+    void markRange(boolean in, long at) {
+        if (!work.transport.mark(in, at, work.style())) work.panel.warn("range_empty");
+    }
+
+    void loopClip(Clip clip) {
+        Span range = new Span();
+        range.include(work.style(), clip);
+        playRange(range);
+    }
+
+    void loopSelection() {
+        Span range = new Span();
+        boolean audio = work.studio.audio();
+        if (jointVisible()) batch.span(range);
+        else if (audio ? work.audio.page != 0 : keysVisible()) (audio ? work.audio.keys : keys).span(range);
+        else if (clips.active()) clips.span(range);
+        else if (!audio) range.include(work.style(), work.clip());
+        else if (work.audio.clip() != null) range.include(work.style(), work.audio.clip().time);
+        playRange(range);
+    }
+
+    private void playRange(Span range) {
+        if (!range.valid() || !work.transport.loopRange(range.first, range.last, work.now, work.style())) {
+            work.panel.warn("range_empty");
+            return;
+        }
+        if (span > 0 && (range.first < start || range.first >= start + span))
+            start = Math.max(0, range.first - span / 8);
+    }
+
+    private static final int RANGE = 0xffbd9bff;
+
+    // 范围条与阶段条、标记分层。缩放后即使只剩区间的一小段也不在视口边缘伪造端点。
+    static void rangeBar(Canvas c, int left, int right, int y, int first, int last) {
+        int a = Math.max(left, first), b = Math.min(right, last);
+        if (a > b) return;
+        c.box(a, y, b + 1, y + 2, RANGE);
+        if (first >= left) c.box(a, y, Math.min(b + 1, a + 2), y + 5, RANGE);
+        if (last <= right) c.box(Math.max(a, b - 1), y, b + 1, y + 5, RANGE);
+    }
+
+    void rangeButton(Canvas c, int x, int y, int w, int h, String fallback) {
+        PreviewTransport head = work.transport;
+        String bounds = format(head.start()) + "–" + format(head.end(work.style().totalMs()));
+        String caption = fallback == null ? bounds + " ×" : fallback + "  ×";
+        if (fallback == null && c.width(caption) + 6 > w) caption = "I/O ×";
+        if (c.width(caption) + 4 > w && fallback == null) caption = "×";
+        work.button(c, "range_clear", caption, x, y, w, h, true, head::clearRange);
+        c.box(x, y + h - 2, x + w, y + h, RANGE);
+        if (work.mouseX >= x && work.mouseX < x + w && work.mouseY >= y && work.mouseY < y + h)
+            work.hint(bounds + " " + unit() + " · " + work.t("range_clear") + "  Alt+X");
+    }
+
     // 同一样式撤销只替换数据实例，保留玩家当前的缩放和平移。
     void restored(Style previous) {
         if (current == previous) {
@@ -156,6 +225,7 @@ final class TitleTracksPanel {
     }
 
     void draw(Canvas c, int x, int y, int w, int h) {
+        work.studio.fieldGroup();
         if (menu.visible()) c = menu.underlay(c, x, y, w, h);
         Style style = work.style();
         if (style != current) {
@@ -205,6 +275,8 @@ final class TitleTracksPanel {
 
     private void playhead(Canvas c, int y, int h, Style style, TitleTrackAxis axis) {
         int top = y + 46;
+        if (work.transport.ranged()) rangeBar(c, axis.x, axis.right, top - 15,
+                axis.pixel(work.transport.start()), axis.pixel(work.transport.end(style.totalMs())));
         // 标记和播放头最后覆盖，拖动时能直接看出多轨是否对齐。
         for (long mark : style.markers) {
             if (!axis.visible(mark)) continue;
@@ -277,7 +349,7 @@ final class TitleTracksPanel {
     }
 
     private void toolbar(Canvas c, int x, int y, int w, TitleTrackAxis axis) {
-        int tab = w * 11 / 100;
+        int tab = (w - 16) * 11 / 100;
         boolean audio = work.studio.audio();
         for (int i = 0; i < PAGES.length; i++) {
             final int value = i;
@@ -294,13 +366,23 @@ final class TitleTracksPanel {
                 focus = null;
             });
         }
-        int control = (w - tab * PAGES.length) / 6;
-        int at = x + tab * PAGES.length;
+        boolean ranged = work.transport.ranged();
+        int finder = x + tab * PAGES.length;
+        work.button(c, "find_track", "", finder, y, 15, 15, false, work.finder::open);
+        TitleWorkspace.icon(c, "find_track", finder + 3, y + 3, WHITE);
+        if (work.mouseX >= finder && work.mouseX < finder + 15 && work.mouseY >= y && work.mouseY < y + 15)
+            work.hint(work.t("find_track") + "  Ctrl+F");
+        int at = finder + 16;
+        int control = (x + w - at) / (ranged ? 7 : 6);
         work.button(c, "unit", unit(), at, y, control - 1, 15, false, () -> unit = (unit + 1) % UNITS.length);
         work.button(c, "snap", work.t("snap"), at + control, y, control - 1, 15, snap, () -> snap = !snap);
         if (!work.panel.editingComponent()) work.button(c, "marker", work.t("marker"), at + control * 2, y,
                 control - 1, 15, work.style().markers.contains(position()), this::marker);
         int tools = at + control * 3;
+        if (ranged) {
+            rangeButton(c, tools, y, control - 1, 15, null);
+            tools += control;
+        }
         int size = (x + w - tools) / 5;
         work.button(c, "pan_back", "<", tools, y, size - 1, 15, false, () -> start = Math.max(0, start - axis.span / 3));
         work.button(c, "zoom_out", "-", tools + size, y, size - 1, 15, false, () -> zoom(axis.span * 2));
@@ -366,6 +448,7 @@ final class TitleTracksPanel {
             work.button(c, "key_prev", "<", x, y, 17, 13, false, () -> keys.skip(-1));
             work.button(c, "key_next", ">", x + header - 17, y, 17, 13, false, () -> keys.skip(1));
         }
+        work.studio.fieldGroup();
         String time = format(position());
         work.field(c, "seek", time + " / " + format(work.style().totalMs()), time,
                 x + 18, y, header - 36, 13, raw -> seek(parse(raw)));
@@ -578,9 +661,9 @@ final class TitleTracksPanel {
         Layer layer = work.style().layers.get(index);
         int toolW = Math.max(25, Math.min(33, header / 5));
         int nameW = header - toolW * 3;
-        String label = (index + 1) + " " + work.t(TitleStudioPanel.SOURCES[layer.source.ordinal()]).replace("%s", Integer.toString(layer.n));
+        String label = (index + 1) + " " + work.layerLabel(layer);
         if (layer.group != 0) label = "#" + layer.group + " " + label;
-        work.button(c, "track_" + index, label, x, y, nameW - 1, h, work.selected.contains(layer), () -> {
+        work.panel.option(c, "track_" + index, label, x, y, nameW - 1, h, work.selected.contains(layer), () -> {
             work.select(layer, work.multi);
             if (layer.locked) return;
             int my = work.mouseY;
@@ -595,7 +678,7 @@ final class TitleTracksPanel {
                     work.studio.layerIndex(work.index());
                 }
             });
-        });
+        }, () -> work.finder.rename(layer, null));
         int at = x + nameW;
         work.button(c, "lock_" + index, work.t("lock"), at, y, toolW - 1, h, layer.locked, () -> layer.locked = !layer.locked);
         work.button(c, "hide_" + index, work.t("hide"), at + toolW, y, toolW - 1, h, layer.hidden, () -> layer.hidden = !layer.hidden);
@@ -833,8 +916,7 @@ final class TitleTracksPanel {
         int selected = layers.indexOf(clip.target);
         String label = work.t("layer") + (clip.linked ? " ?" : " ×");
         if (selected >= 0) {
-            String type = work.t(TitleStudioPanel.SOURCES[clip.target.source.ordinal()]);
-            label = "#" + (selected + 1) + " " + type.replace("%s", Integer.toString(clip.target.n));
+            label = "#" + (selected + 1) + " " + work.layerLabel(clip.target);
         }
         work.button(c, id, label, x, y, w, h, clip.linked, () -> {
             for (int i = selected + 1; i < layers.size(); i++) {
@@ -878,14 +960,12 @@ final class TitleTracksPanel {
                     if (next != Anchor.FIXED && next != Anchor.RATIO) clip.offsetMs = 0;
                 });
         follow(c, "clip_follow", clip, layer, x + w / 2, y + step, w - w / 2, row);
-        Clip snapshot = new Clip();
-        snapshot.restore(clip);
         String start = format(clip.start(style));
-        work.field(c, "clip_start", work.t("start") + " " + start + " " + unit(), start, x, y + 2 * step, w, row, raw -> {
+        work.studio.clipField(c, "clip_start", work.t("start") + " " + start + " " + unit(),
+                x, y + 2 * step, w, row, clip, () -> format(clip.start(style)), raw -> {
             long value = parse(raw);
             if (value > clip.latestStart(style)) throw new IllegalArgumentException();
-            if (raw.equals(start)) clip.restore(snapshot);
-            else clip.move(style, value);
+            clip.move(style, value);
         });
         TitleTiming original = clip.timing(style);
         long[] lengths = {original.enterMs(), original.holdMs(), original.exitMs()};
@@ -893,12 +973,15 @@ final class TitleTracksPanel {
             final int phase = i;
             String value = format(lengths[i]);
             int top = y + (3 + i) * step;
-            work.field(c, "clip_" + PHASES[i], work.t(PHASES[i]) + " " + value + " " + unit(), value,
-                    x, top, w, row, raw -> {
+            work.studio.clipField(c, "clip_" + PHASES[i], work.t(PHASES[i]) + " " + value + " " + unit(),
+                    x, top, w, row, clip, () -> {
+                        TitleTiming t = clip.timing(style);
+                        return format(phase == 0 ? t.enterMs() : phase == 1 ? t.holdMs() : t.exitMs());
+                    }, raw -> {
+                        TitleTiming t = clip.timing(style);
                         long ms = parse(raw);
-                        if (raw.equals(value)) clip.restore(snapshot);
-                        else clip.timing(new TitleTiming(phase == 0 ? ms : lengths[0],
-                                phase == 1 ? ms : lengths[1], phase == 2 ? ms : lengths[2]));
+                        clip.timing(new TitleTiming(phase == 0 ? ms : t.enterMs(),
+                                phase == 1 ? ms : t.holdMs(), phase == 2 ? ms : t.exitMs()));
                     });
         }
         String result = work.t("duration") + " " + format(clip.length(style)) + " · " + work.t("end") + " " + format(clip.end(style));

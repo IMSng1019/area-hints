@@ -82,6 +82,11 @@ final class TitleShortcuts {
 
     // 定位、切换工具和缩放都不需要深拷贝整个工程。
     boolean navigate(int key, boolean ctrl, boolean shift) {
+        if (ctrl && !shift && (key == 70 || key == 82) && (audio() || !work.studio.legacy())) {
+            if (key == 70) work.finder.open();
+            else work.tracks.clips.renameTrack();
+            return true;
+        }
         if (key == 256 && work.tracks.razor) {
             work.tracks.razor = false;
             return true;

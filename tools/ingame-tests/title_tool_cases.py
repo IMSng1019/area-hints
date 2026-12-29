@@ -16,6 +16,88 @@ def _press(ui, x, y, button, dx=0, dy=0):
     assert ui.call("drag-title-head", button=button, start=x, y=y, end=x + dx, endY=y + dy)
 
 
+def title_workflow(ctx):
+    """从快捷页改时长到重新打开工程，全程走游戏屏幕的输入回调。"""
+    settings = Game(ctx)
+    if settings.config().get("language") != "zh_cn":
+        settings.step("language")
+        settings.call_after("language select zh_cn", lambda: settings.config().get("language") == "zh_cn", "切换模组语言")
+    with session(ctx) as ui:
+        game = ui.game
+        assert not game.config().get("titleProject")
+        game.place(424.5, 16.5)
+        game.add(rectangle("QaWorkflow", 428, 12, 8, surfacename="鸣泉渡", color="#7EDBFF"))
+        game.place(431.5, 16.5)
+        game.wait(lambda: game.state().get("area") == "QaWorkflow", "命中预览域名")
+        _open_title_editor(ui)
+
+        def capture(state, control):
+            _title_control(ui, control)
+            view = ui.snapshot()
+            ui.validate(view)
+            ctx.record_player_state("workflow." + state, ui.capture(state, view))
+
+        _enter(ui, "main", "3")
+        _click(ui, "enter")
+        for value in ("8", "66"):
+            ui.call("text", text=value)
+            assert ui.call("title-key", key="TAB")
+        ui.call("text", text="4")
+        ui.call("enter")
+        ready = ui.snapshot()
+        assert [ready[k] for k in ("enterMs", "holdMs", "exitMs")] == [400, 3300, 200]
+        _click(ui, "tab_create")
+        track = _title_control(ui, "track_0")
+        _press(ui, track["clickX"], track["clickY"], 1)
+        _title_control(ui, "track_label")
+        ui.call("text", text="主行光晕")
+        _click(ui, "track_label_ok", "find_track")
+        _title_control(ui, "track_search")
+        ui.call("text", text="光晕")
+        capture("tracks", "track_result_0")
+        _click(ui, "track_go")
+
+        _enter(ui, "seek", "10")
+        assert ui.call("title-key", key="I")
+        _enter(ui, "seek", "22")
+        assert ui.call("title-key", key="O")
+        _click(ui, "loop", "play")
+        capture("range", "range_clear")
+        # 等待跨越一整轮以上，检查回绕后仍在 500–1100 毫秒内播放。
+        samples = []
+        for _ in range(9):
+            game.ticks(3)
+            view = ui.snapshot()
+            assert view["playing"] and 500 <= view["positionMs"] < 1100
+            samples.append(view["positionMs"])
+        assert any(a > b for a, b in zip(samples, samples[1:])), samples
+        ui.evidence["rangeSamplesMs"] = samples
+        _click(ui, "play", "range_clear", "loop")
+
+        _name(ui, "save_project", "渡口清晨")
+        _click(ui, "project_back")
+        _enter(ui, "style_start", "2")
+        _click(ui, "save_project")
+        _title_control(ui, "find_track")
+        saved = _library(game.folder)["渡口清晨"]["project"]
+        style = saved["styles"][0]
+        assert style["startMs"] == 100 and style["layers"][0]["label"] == "主行光晕"
+        assert not style["markers"] and "鸣泉渡" not in json.dumps(saved, ensure_ascii=False)
+        _click(ui, "projects")
+        _name(ui, "project_copy", "渡口黄昏")
+        _click(ui, "project_search")
+        ui.call("text", text="清晨")
+        capture("projects", "project_search_clear")
+        assert not game.config().get("titleProject"), "保存工程不应提前改变跳字"
+        ui.call("enter")
+        _click(ui, "apply")
+        ui.screen("AreasHintConfigScreen")
+        ui.leave()
+        config = game.config()
+        assert config["titleProject"] == saved and config["titleProjectName"] == "渡口清晨"
+        ui.evidence["checks"].append("三段时长、轨道备注、试播区间、原地保存、筛选重开并应用")
+
+
 def title_pointer(ctx):
     """用原生鼠标入口剪出三段，选择后两段共同微移，再在其中一段上设置缓动。"""
     settings = Game(ctx)

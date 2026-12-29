@@ -59,6 +59,8 @@ final class TitleAudioPanel {
         current = clip;
     }
 
+    void revealTrack() { reveal = true; }
+
     // 在混排轨道切开音频以后，Delete 和微移也应针对右段，不能落回当前视觉层。
     void focusOnTimeline() {
         if (work.studio.audio()) return;
@@ -224,7 +226,9 @@ final class TitleAudioPanel {
         int left = both || !inspector ? side + 3 : 0;
         int right = both || inspector ? side + 3 : 0;
         ribbon(c, w, both);
+        work.studio.fieldGroup();
         if (left > 0) library.draw(c, 3, top, side, room);
+        work.studio.fieldGroup();
         if (right > 0) properties(c, width - side - 3, top, side, room);
         int monitor = w - left - right;
         String status = failed || work.studio.invalid() ? t(failed ? "failed" : "invalid") : library.status();
@@ -306,8 +310,6 @@ final class TitleAudioPanel {
         level(c, "audio_volume", "clip_gain", clip.volume, x, y + 2 * row, half - 1, bh, n -> clip.volume = n);
         work.button(c, "clip_mute", t("mute"), x + half, y + 2 * row, half, bh, clip.muted, () -> clip.muted = !clip.muted);
         TitleTimeline.Clip time = clip.time;
-        TitleTimeline.Clip initial = new TitleTimeline.Clip();
-        initial.restore(time);
         String pitch = Float.toString(clip.pitch);
         work.field(c, "audio_pitch", t("pitch") + " " + pitch, pitch, x, y + row * 3, half - 1, bh, raw -> {
             float n = new BigDecimal(raw).floatValue();
@@ -315,10 +317,9 @@ final class TitleAudioPanel {
             clip.pitch = n;
         });
         String rate = Double.toString(Math.round(clip.speed(style()) * 1000) / 1000.0);
-        work.field(c, "audio_rate", t("rate") + " " + rate + "×", rate, x + half, y + row * 3, half, bh, raw -> {
-            time.restore(initial);
-            if (!raw.equals(rate)) clip.speed(style(), new BigDecimal(raw).doubleValue());
-        });
+        work.studio.clipField(c, "audio_rate", t("rate") + " " + rate + "×", x + half, y + row * 3, half, bh,
+                time, () -> Double.toString(Math.round(clip.speed(style()) * 1000) / 1000.0),
+                raw -> clip.speed(style(), new BigDecimal(raw).doubleValue()));
         for (int j = 0; j < 2; j++) {
             boolean in = j == 0;
             String id = in ? "fade_in" : "fade_out";
@@ -344,27 +345,24 @@ final class TitleAudioPanel {
                 });
         tracks.follow(c, "audio_follow", time, null, x + w / 3, y + row * 5, w / 3 - 1, bh);
         String start = tracks.format(time.start(style()));
-        work.field(c, "audio_start", t("start") + " " + start + " " + tracks.unit(), start,
-                x + w / 3 * 2, y + row * 5, w - w / 3 * 2, bh, raw -> {
+        work.studio.clipField(c, "audio_start", t("start") + " " + start + " " + tracks.unit(),
+                x + w / 3 * 2, y + row * 5, w - w / 3 * 2, bh, time, () -> tracks.format(time.start(style())), raw -> {
             long value = tracks.parse(raw);
             if (value > time.latestStart(style())) throw new IllegalArgumentException();
-            if (raw.equals(start)) time.restore(initial);
-            else time.move(style(), value);
+            time.move(style(), value);
         });
         if (!precise) return;
         for (int edge = 0; edge < 2; edge++) {
             boolean left = edge == 0;
             String label = tracks.format(left ? time.start(style()) : time.end(style()));
-            work.field(c, left ? "audio_trim_left" : "audio_trim_right",
-                    t("trim") + (left ? " [ " + label : " " + label + " ]"), label,
-                    x + edge * half, y + row * 6, half - 1, bh, raw -> {
-                        // 每次键入都从原始切点计算，避免中间值挤掉源素材，Esc 完整恢复。
-                        time.restore(initial);
-                        if (raw.equals(label)) return;
+            work.studio.clipField(c, left ? "audio_trim_left" : "audio_trim_right",
+                    t("trim") + (left ? " [ " + label : " " + label + " ]"),
+                    x + edge * half, y + row * 6, half - 1, bh, time,
+                    () -> tracks.format(left ? time.start(style()) : time.end(style())), raw -> {
                         long ms = tracks.parse(raw);
                         if (ms > TitleTimeline.MAX_END_MS) throw new IllegalArgumentException();
-                        if (left) time.trim(style(), ms, initial.end(style()));
-                        else time.trim(style(), initial.start(style()), ms);
+                        if (left) time.trim(style(), ms, time.end(style()));
+                        else time.trim(style(), time.start(style()), ms);
                         if ((left ? time.start(style()) : time.end(style())) != ms) throw new IllegalArgumentException();
                     });
         }
@@ -461,7 +459,8 @@ final class TitleAudioPanel {
         Track track = items().get(index);
         int item = Math.min(43, header / 5), label = header - 3 * item;
         boolean active = track == track();
-        work.button(c, "audio_track_" + index, "A" + (index + 1) + " · " + Math.round(track.volume * 100) + "%",
+        String trackName = track.label.isEmpty() ? Math.round(track.volume * 100) + "%" : track.label;
+        work.panel.option(c, "audio_track_" + index, "A" + (index + 1) + " · " + trackName,
                 x, y, label - 1, h, active, () -> {
                     select(track, null);
                     work.panel.openAudio();
@@ -474,7 +473,7 @@ final class TitleAudioPanel {
                         items().remove(track);
                         items().add(target, track);
                     });
-                });
+                }, () -> work.finder.rename(null, track));
         int l = x + label;
         work.button(c, "audio_lock_" + index, t("lock"), l, y, item - 1, h, track.locked, () -> track.locked = !track.locked);
         work.button(c, "audio_mute_" + index, t("mute"), l + item, y, item - 1, h, track.muted, () -> track.muted = !track.muted);

@@ -28,6 +28,7 @@ final class TitleWorkspace {
     final TitleAudioPanel audio;
     final TitleCanvas canvas;
     final TitleInspector inspector;
+    final TitleTrackFinder finder = new TitleTrackFinder(this);
     final TitleShortcuts shortcuts = new TitleShortcuts(this);
     final LinkedHashSet<Layer> selected = new LinkedHashSet<>();
     Property property = Property.X;
@@ -55,6 +56,10 @@ final class TitleWorkspace {
     }
 
     String t(String key) { return panel.t(key); }
+    String layerLabel(Layer layer) {
+        return layer.label.isEmpty() ? t(TitleStudioPanel.SOURCES[layer.source.ordinal()])
+                .replace("%s", Integer.toString(layer.n)) : layer.label;
+    }
     TitleProject project() { return panel.draft().project(); }
     Style style() { return panel.draft().style(); }
     Layer layer() { return primary; }
@@ -433,6 +438,7 @@ final class TitleWorkspace {
         int rail = width >= 540 && bottom - top >= 124 ? Math.min(108, width / 8) : 0;
         if (rail > 0) inspector.rail(c, 3, top, rail - 3, bottom - top);
         if (library) {
+            studio.fieldGroup();
             int shelf = Math.min(208, Math.min(w / 2, Math.max(138, w / 5)));
             audio.library.draw(c, 3 + rail, top, shelf - 3, bottom - top);
             rail += shelf;
@@ -440,6 +446,7 @@ final class TitleWorkspace {
         int monitor = w - sidebar - (side ? 3 : 0) - rail;
         canvas.draw(c, 3 + rail, top, monitor, bottom - top, width, height);
         if (side) {
+            studio.fieldGroup();
             int split = width - sidebar - 3;
             c.box(split - 3, (top + bottom) / 2 - 10, split - 1, (top + bottom) / 2 + 10, MUTED);
             region("inspector_width", split - 3, top, 3, bottom - top,
@@ -464,13 +471,13 @@ final class TitleWorkspace {
                 5, y + 4, name - 4, ACCENT);
         else if (tight) button(c, "projects", t("projects") + " · " + panel.projectHeading(), 3, y, name - 2, 16, false, null);
         else panel.label(c, panel.projectHeading(), 5, y + 4, name - 4, ACCENT);
-        String label = layer() == null ? "" : (index() + 1) + " · "
-                + t(TitleStudioPanel.SOURCES[layer().source.ordinal()]).replace("%s", String.valueOf(layer().n));
+        String label = layer() == null ? "" : (index() + 1) + " · " + layerLabel(layer());
         String message = library ? audio.library.status() : null;
         if (failed || studio.invalid()) message = t(failed ? "failed" : "invalid");
         panel.label(c, message == null ? label : message, 5 + name, y + 4, at - name - 7,
                 message == null ? MUTED : 0xffffb676);
-        if (panel.hasProjects()) button(c, "save_project", t("save"), at, y, part - 1, 16, false,
+        if (panel.hasProjects()) button(c, "save_project", t(panel.savedFlash() ? "saved" : "save"),
+                at, y, part - 1, 16, panel.savedFlash(),
                 () -> panel.key(83, now, true, false));
         button(c, "show_library", t("library"), at + part, y, part - 1, 16, library, this::toggleLibrary);
         button(c, "fold_ribbon", folded ? "v" : "^", at + 2 * part, y, fold, 16, folded, () -> folded = !folded);
@@ -532,6 +539,7 @@ final class TitleWorkspace {
             case "ungroup": rows = new int[]{455,325,455,0,124,0,455,325,455}; break;
             case "duplicate": rows = new int[]{127,65,509,261,261,261,263,260,508}; break;
             case "razor": rows = new int[]{130,68,40,16,40,198,297,297,198}; break;
+            case "find_track": rows = new int[]{28,34,65,65,65,34,92,128,256}; break;
             case "remove": rows = new int[]{56,511,0,130,170,170,170,130,254}; break;
             case "properties": rows = new int[]{4,511,4,64,511,64,8,511,8}; break;
             case "tracks": rows = new int[]{16,16,511,16,255,16,496,16,16}; break;
@@ -570,9 +578,11 @@ final class TitleWorkspace {
                 long ms = tracks.parse(text);
                 if (ms < 0 || ms > (part == 0 ? TitleTimeline.MAX_MS : TitleTiming.MAX_PHASE_MS))
                     throw new IllegalArgumentException();
+                // 同一帧内连续按 Tab 也要使用上一个输入框刚确认的阶段时长。
+                TitleTiming current = draft.timing();
                 if (part == 0) style().startMs = ms;
-                else draft.timing(new TitleTiming(part == 1 ? ms : timing.enterMs(),
-                        part == 2 ? ms : timing.holdMs(), part == 3 ? ms : timing.exitMs()));
+                else draft.timing(new TitleTiming(part == 1 ? ms : current.enterMs(),
+                        part == 2 ? ms : current.holdMs(), part == 3 ? ms : current.exitMs()));
             });
             if (mouseX >= x && mouseX < x + w / 6 && mouseY >= 38 && mouseY < 54)
                 hint(t(names[i]) + " " + raw + " " + tracks.unit());

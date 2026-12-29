@@ -344,6 +344,28 @@ class TitleSoundTest {
         assertEquals(6, calls.size());
     }
 
+    @Test void loopingInTheMiddleRefiresOnlyCuesInTheSelectedRange() {
+        var sound = session();
+        add("test:outside", 120);
+        add("test:inside", 250).time.move(style, 900);
+        var config = new ConfigData();
+        config.setTitleProject(project);
+        config.setSoundLevel(1);
+        var panel = new TitleEditorPanel(config, "", false, k -> k);
+        sound.attach(panel);
+        var head = panel.workspace.transport;
+        assertTrue(head.loopRange(900, 1100, 0, panel.draft().style()));
+        for (long now : new long[]{0, 50, 201, 240, 406}) {
+            head.advance(now, panel.draft().style());
+            sound.preview(panel.draft(), head, null, now);
+        }
+        head.toggle(410, panel.draft().style());
+        sound.preview(panel.draft(), head, null, 410);
+        assertEquals(List.of("test:inside 1.0 1.0", "stop test:inside", "test:inside 1.0 1.0",
+                "stop test:inside", "test:inside 1.0 1.0", "stop test:inside"), calls);
+        sound.clear();
+    }
+
     @Test void versionFivePreservesSourceCurvesThroughTrimSplitRateAndMasterVolume() {
         Clip clip = add("海风.wav", 2000);
         clip.volume = .7f;

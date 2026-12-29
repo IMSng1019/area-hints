@@ -9,6 +9,19 @@ import java.util.Objects;
 /** 工程只含创作数据。规则引用样式表，多个条件可共用同一套图层与时间轴。 */
 public final class TitleProject {
     public static final int MAX_STYLES = 128, MAX_RULES = 512, MAX_LAYERS = 128, MAX_LIBRARY = 64;
+    static final int MAX_TRACK_LABEL = 48;
+
+    // 轨道名是可分享的单行编辑备注，不允许格式代码、换行或不完整的代理对。
+    static boolean validTrackLabel(String value) {
+        if (value.codePointCount(0, value.length()) > MAX_TRACK_LABEL) return false;
+        for (int i = 0; i < value.length();) {
+            int cp = value.codePointAt(i);
+            if (cp == '§' || cp == 0x2028 || cp == 0x2029 || Character.isISOControl(cp)
+                    || cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE) return false;
+            i += Character.charCount(cp);
+        }
+        return true;
+    }
     public enum Mode { REPLACE, CROSSFADE, QUEUE, TEXT, PARALLEL }
     public enum Source { TITLE, CURRENT, UP, LEVEL, TOP, PATH, DIMENSION, SUBTITLE, TEXT, IMAGE, COMPONENT }
     public enum Motion { INHERIT, FADE, RISE, STATIC }
@@ -25,6 +38,7 @@ public final class TitleProject {
         public boolean real, decoration;
         public float scale = 1;
         public String color, text = "";
+        String label = "";
         public Motion motion = Motion.INHERIT;
         public int group;
         public boolean locked, hidden, solo, floating;
@@ -89,6 +103,7 @@ public final class TitleProject {
             copy.scale = scale;
             copy.color = color;
             copy.text = text;
+            copy.label = label;
             copy.motion = motion;
             copy.group = group;
             copy.locked = locked;
@@ -107,7 +122,7 @@ public final class TitleProject {
         }
 
         boolean usesTimeline() {
-            return !format.standard() || group != 0 || locked || hidden || solo || floating || rotation != 0 || opacity != 1
+            return !label.isEmpty() || !format.standard() || group != 0 || locked || hidden || solo || floating || rotation != 0 || opacity != 1
                     || stretch != 1 || clips.size() != 1 || !clips.get(0).inherited();
         }
 
@@ -126,7 +141,7 @@ public final class TitleProject {
         }
 
         boolean sameAs(Layer other) {
-            return group == other.group && locked == other.locked && format.font.equals(other.format.font)
+            return label.equals(other.label) && group == other.group && locked == other.locked && format.font.equals(other.format.font)
                     && sameAppearance(other);
         }
     }

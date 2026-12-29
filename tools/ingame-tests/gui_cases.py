@@ -1569,7 +1569,10 @@ def scenarios(target):
         cases.append(Scenario("gui.title-advanced-import", "全新客户端导入星港、同步编辑两侧嵌套组件与实播",
                               title_advanced_import, visual=True, fresh_client=True,
                               player_states=("linked.original", "linked.selected", "linked.edited", "linked.hud")))
-        from title_tool_cases import title_pointer, title_recolor, title_tools
+        from title_tool_cases import title_pointer, title_recolor, title_tools, title_workflow
+        cases.append(Scenario("gui.title-workflow", "跳字区间试播、连续输入、轨道命名查找与工程快速保存",
+                              title_workflow, visual=True, fresh_client=True,
+                              player_states=("workflow.tracks", "workflow.range", "workflow.projects")))
         cases.append(Scenario("gui.title-pointer", "跳字标记拖移、剃刀、右键菜单、片段框选与关键帧插值",
                               title_pointer, visual=True, fresh_client=True,
                               player_states=("pointer.menu", "pointer.group", "pointer.keys")))

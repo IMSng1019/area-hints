@@ -244,16 +244,25 @@ final class TitleBatchPanel {
 
     void release() { box = null; }
 
+    private void menu(Lane lane, TitleTrackAxis axis) {
+        if (lane.locked()) { work.panel.warn("lock"); return; }
+        Key hit = tracks.keys.nearest(axis, lane.clip, lane.property);
+        if (hit == null) { tracks.menu.ruler(tracks.cursorTime(axis)); return; }
+        long at = lane.time(style, hit);
+        tracks.menu.keys(at, hit.curve, selected.containsKey(hit) ? selected.size() : 1, () -> {
+            work.shortcuts.pressed("view_batch");
+            clicked = null;
+            if (!selected.containsKey(hit)) clear();
+            selected.put(hit, lane);
+            focus = hit;
+            focusClip(lane);
+            tracks.seek(at);
+        }, this::curve, () -> shortcut(68), () -> shortcut(261));
+    }
+
     private void press(Lane lane, int row, int top, int step, int visible, TitleTrackAxis axis) {
         int px = work.mouseX;
-        Key hit = null;
-        int distance = 6;
-        for (Key key : lane.keys()) {
-            long at = lane.time(style, key);
-            if (at < 0 || !axis.visible(at)) continue;
-            int d = Math.abs(axis.pixel(at) - px);
-            if (d < distance) { hit = key; distance = d; }
-        }
+        Key hit = tracks.keys.nearest(axis, lane.clip, lane.property);
         boolean toggle = work.ctrl || work.shift;
         if (hit == null) {
             clicked = null;
@@ -443,8 +452,8 @@ final class TitleBatchPanel {
                     work.hint(name + " · " + tracks.format(time) + " " + tracks.unit() + " · "
                             + (lane.property.color() ? TitleColor.hex((int) key.value, false) : String.valueOf(key.value)));
             }
-            work.region("batch_lane_" + id, axis.x - 3, ty, axis.right - axis.x + 7, step - 1,
-                    () -> press(lane, row, top, step, visible, axis));
+            work.panel.timelineRegion("batch_lane_" + id, axis.x - 3, ty, axis.right - axis.x + 7, step - 1,
+                    () -> press(lane, row, top, step, visible, axis), () -> menu(lane, axis));
         }
         if (box != null) box.draw(c);
     }

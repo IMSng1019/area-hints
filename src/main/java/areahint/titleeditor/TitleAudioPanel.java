@@ -59,6 +59,13 @@ final class TitleAudioPanel {
         current = clip;
     }
 
+    // 在混排轨道切开音频以后，Delete 和微移也应针对右段，不能落回当前视觉层。
+    void focusOnTimeline() {
+        if (work.studio.audio()) return;
+        work.shortcuts.pressed("audio_lane_" + items().indexOf(selected));
+        tracks.clips.focusAudio(selected, current);
+    }
+
     int[] selection() {
         Track track = track();
         return new int[]{items().indexOf(track), track == null ? -1 : track.clips.indexOf(clip())};
@@ -390,7 +397,8 @@ final class TitleAudioPanel {
 
     void timeline(Canvas c, int x, int y, int w, int h, int header, TitleTrackAxis axis) {
         this.axis = axis;
-        if (page == 0) tools(c, x, y + 16, w);
+        if (page == 0 && tracks.clips.hasPicks()) tracks.clips.tools(c, x, y + 16, w);
+        else if (page == 0) tools(c, x, y + 16, w);
         else {
             keys.tools(c, x, y + 16, w);
             if (page == 2) {
@@ -407,6 +415,7 @@ final class TitleAudioPanel {
         if (reveal && (focus < scroll || focus >= scroll + rows)) scroll = focus - rows / 2;
         reveal = false;
         scroll = Math.max(0, Math.min(scroll, count - rows));
+        scroll = tracks.clips.layout(firstY, step, Math.min(rows, count), scroll, count);
         tracks.ruler(c, x, y + 32, header, axis, count, rows);
         for (int i = 0; i < Math.min(rows, count); i++) {
             int index = scroll + i, top = firstY + i * step;
@@ -415,8 +424,8 @@ final class TitleAudioPanel {
                 work.button(c, "audio_lane_" + index, "+ " + t("audio_track"), x, top, header, step - 1, false, this::addTrack);
                 c.box(axis.x - 2, top, axis.right + 3, top + step - 1, 0xff172536);
                 work.panel.label(c, t("drop_audio"), axis.x + 6, top + (step - 9) / 2, axis.right - axis.x - 10, MUTED);
-                work.region("audio_empty", axis.x - 2, top, axis.right - axis.x + 5, step - 1, () ->
-                        library.place(null, axis.snap(axis.time(work.mouseX), null, true)));
+                if (!tracks.razor) work.region("audio_empty", axis.x - 2, top, axis.right - axis.x + 5, step - 1,
+                        () -> library.place(null, axis.snap(axis.time(work.mouseX), null, true)));
             }
         }
         if (dragging && work.mouseY >= firstY && work.mouseY < bottom && work.mouseX >= axis.x && work.mouseX <= axis.right) {
@@ -428,7 +437,8 @@ final class TitleAudioPanel {
     }
 
     private void tools(Canvas c, int x, int y, int w) {
-        int cell = w / 6;
+        int cell = w / 7;
+        tracks.razorButton(c, x + 6 * cell, y, w - 6 * cell);
         if (items().size() < TitleAudio.MAX_TRACKS)
             work.button(c, "add_track", "+ " + t("audio_track"), x, y, cell - 1, 15, false, this::addTrack);
         if (clip() == null || track().locked) return;
@@ -446,7 +456,7 @@ final class TitleAudioPanel {
         });
     }
 
-    // 创作与音频两页共用同一行波形。在视觉时间轴点击音轨直接定位到该片段。
+    // 两页共用同一行波形。创作页允许水平剪辑，普通单击松手时才跳转到音频页。
     void lane(Canvas c, int x, int y, int header, int h, TitleTrackAxis axis, int index) {
         Track track = items().get(index);
         int item = Math.min(43, header / 5), label = header - 3 * item;
@@ -474,8 +484,22 @@ final class TitleAudioPanel {
         Clip focus = active ? clip() : null;
         for (Clip itemClip : track.clips) if (itemClip != focus) waveform(c, itemClip, axis, y, h, false, dim);
         if (focus != null) waveform(c, focus, axis, y, h, true, dim);
-        work.region("audio_lane_" + index, axis.x - 2, y, axis.right - axis.x + 5, h,
-                () -> press(track, axis, y, h));
+        if ((!work.studio.audio() || page == 0) && tracks.hovered(axis, y, h)) {
+            Clip target = hit(track, axis);
+            tracks.previewClip(c, axis, y, h, target == null ? null : target.time, track.locked, true);
+        }
+        work.panel.timelineRegion("audio_lane_" + index, axis.x - 2, y, axis.right - axis.x + 5, h,
+                () -> press(track, axis, y, h), () -> {
+                    Clip target = hit(track, axis);
+                    if (target == null) { tracks.menu.ruler(tracks.cursorTime(axis)); return; }
+                    Runnable select = () -> select(track, target);
+                    if (work.studio.audio() && page == 1 && !track.locked) {
+                        keys.menu(axis, target.time, Property.OPACITY, select);
+                        return;
+                    }
+                    String name = "A" + (index + 1) + " / " + (track.clips.indexOf(target) + 1);
+                    tracks.menu.clip(name, tracks.cursorTime(axis), target.time, track.locked, true, select);
+                });
     }
 
     private int pointY(int y, int h, float value) { return y + h - 4 - Math.round((h - 8) * value); }
@@ -512,7 +536,8 @@ final class TitleAudioPanel {
         }
         if (!samples && r - l > 35)
             work.panel.label(c, clip.id, l + 4, mid - 4, r - l - 8, WHITE);
-        if (focus) c.box(l, y + h - 1, r, y + h, ACCENT);
+        if (tracks.clips.chosen(clip.time)) tracks.clips.highlight(c, l, y, r, h);
+        else if (focus && !tracks.clips.active()) c.box(l, y + h - 1, r, y + h, ACCENT);
         if (a == l) c.box(l, y + 2, Math.min(r, l + 2), y + h - 2, MUTED);
         if (b == r) c.box(Math.max(l, r - 2), y + 2, r, y + h - 2, MUTED);
         if (!envelope && work.studio.audio()) return;
@@ -525,7 +550,7 @@ final class TitleAudioPanel {
         }
     }
 
-    private void press(Track track, TitleTrackAxis axis, int y, int h) {
+    private Clip hit(Track track, TitleTrackAxis axis) {
         int px = work.mouseX;
         Clip hit = null;
         for (Clip candidate : track.clips) {
@@ -534,37 +559,58 @@ final class TitleAudioPanel {
                 if (candidate == current) break;
             }
         }
+        return hit;
+    }
+
+    private void press(Track track, TitleTrackAxis axis, int y, int h) {
+        int px = work.mouseX;
+        Clip hit = hit(track, axis);
+        if (tracks.razor) {
+            if (hit != null) select(track, hit);
+            tracks.cut(axis, hit == null ? null : hit.time, track.locked, this::split);
+            if (hit != null) focusOnTimeline();
+            return;
+        }
         boolean visual = !work.studio.audio();
-        work.panel.openAudio();
+        if ((visual || page == 0) && tracks.clips.press(axis, track, hit)) return;
+        if (!visual || hit == null || track.locked) work.panel.openAudio();
         select(track, hit);
-        if (hit == null || visual) {
+        if (hit == null || visual && track.locked) {
             tracks.seek(axis.snap(axis.time(px), null, true));
             return;
         }
-        tracks.seek(position());
+        work.transport.seek(position(), style());
         if (track.locked) return;
         tracks.freeze(axis);
-        if (page == 1) {
+        if (!visual && page == 1) {
             gainPoint(hit, axis, y, h);
             return;
         }
         TitleTimeline.Clip time = hit.time;
         long a = time.start(style()), b = time.end(style());
-        int left = axis.pixel(a), right = axis.pixel(b);
-        int grip = Math.min(4, (right - left) / 4);
-        int edge = px - left < grip ? -1 : right - px < grip ? 1 : 0;
+        int edge = tracks.edge(axis, a, b);
         TitleTimeline.Clip snapshot = new TitleTimeline.Clip();
         snapshot.restore(time);
         int index = items().indexOf(track), original = track.clips.indexOf(hit);
         Clip moving = hit;
+        long head = position();
         work.drag((mx, my) -> {
             time.restore(snapshot);
+            // 竖向换轨时忽略一个逻辑像素的横向抖动，Alt 精调仍允许单像素移动。
+            int dx = !work.alt && Math.abs(mx - px) < 2 ? 0 : mx - px;
+            if (visual) {
+                if (dx == 0 && !tracks.clips.active()) return;
+                tracks.clips.keepAudioFocus();
+            }
             long origin = edge == 1 ? b : a;
-            long target = mx == px ? origin : axis.snap(origin + axis.delta(mx - px), time, true);
+            TitleTrackAxis.Alignment match = axis.align(origin + axis.delta(dx), edge == 0 ? b - a : 0,
+                    head, java.util.Collections.singleton(time), -1);
+            long target = dx == 0 ? origin : match.time;
             if (edge == -1) time.trim(style(), Math.min(b - 1, target), b);
             else if (edge == 1) time.trim(style(), a, Math.max(a + 1, target));
-            else {
-                time.move(style(), target);
+            else if (dx != 0) time.move(style(), target);
+            tracks.feedback(match, time, edge);
+            if (edge == 0 && !visual) {
                 int destination = index + Math.floorDiv(my - y, h + 1);
                 if (destination < 0 || destination >= items().size()) return;
                 Track next = items().get(destination);
@@ -573,22 +619,17 @@ final class TitleAudioPanel {
                 next.clips.add(next == track ? original : next.clips.size(), moving);
                 select(next, moving);
             }
+        }, () -> {
+            if (visual && !tracks.clips.active()) {
+                work.panel.openAudio();
+                tracks.seek(axis.snap(axis.time(px), null, true));
+            }
         });
     }
 
     private void gainPoint(Clip clip, TitleTrackAxis axis, int y, int h) {
         TitleTimeline.Clip time = clip.time;
-        Key nearest = null;
-        int distance = 6;
-        for (Key key : time.animation.channel(Property.OPACITY)) {
-            long ms = time.keyTime(style(), key);
-            if (ms < 0 || !axis.visible(ms)) continue;
-            int delta = Math.abs(axis.pixel(ms) - work.mouseX);
-            if (delta < distance) {
-                distance = delta;
-                nearest = key;
-            }
-        }
+        Key nearest = keys.nearest(axis, time, Property.OPACITY);
         if (nearest != null && keys.pressPoint(nearest, Property.OPACITY, axis, h - 8)) return;
         if (nearest == null) {
             if (work.ctrl || work.shift) { keys.audioBox(axis, y, h); return; }

@@ -42,6 +42,7 @@ final class TitleWorkspace {
     private Style owner;
     private Clip current;
     private BiConsumer<Integer, Integer> gesture;
+    private Runnable onDrop;
 
     TitleWorkspace(TitleEditorPanel panel, TitleStudioPanel studio, PreviewTransport transport) {
         this.panel = panel;
@@ -223,6 +224,11 @@ final class TitleWorkspace {
         tracks.filterKeys();
     }
 
+    void clipTool(int tool) {
+        hideTracks = false;
+        tracks.tool(tool);
+    }
+
     void jointKeys() {
         hideTracks = false;
         tracks.joint();
@@ -297,6 +303,8 @@ final class TitleWorkspace {
 
     void abort() {
         audio.abort();
+        onDrop = null;
+        tracks.endDrag();
         gesture = null;
         tracks.keys.release();
         tracks.batch.release();
@@ -317,7 +325,13 @@ final class TitleWorkspace {
         multi = additive || latch;
     }
 
-    void drag(BiConsumer<Integer, Integer> action) { gesture = action; }
+    void drag(BiConsumer<Integer, Integer> action) { drag(action, null); }
+
+    // 区分松手提交和 Esc 取消；拖移开始后替换手势也会撤掉原来的单击动作。
+    void drag(BiConsumer<Integer, Integer> action, Runnable finish) {
+        gesture = action;
+        onDrop = finish;
+    }
     boolean dragging() { return gesture != null; }
     void move(int x, int y) {
         mouseX = x;
@@ -325,8 +339,12 @@ final class TitleWorkspace {
         if (gesture != null) gesture.accept(x, y);
     }
     void release() {
+        Runnable finish = onDrop;
+        onDrop = null;
+        if (finish != null) finish.run();
         audio.library.release();
         audio.release();
+        tracks.endDrag();
         gesture = null;
         tracks.keys.release();
         tracks.batch.release();
@@ -503,7 +521,7 @@ final class TitleWorkspace {
     }
 
     // 小窗按逻辑像素绘制九宫格工具图标，避免依赖特定字体的符号覆盖。
-    private static void icon(Canvas c, String tool, int x, int y, int color) {
+    static void icon(Canvas c, String tool, int x, int y, int color) {
         int[] rows;
         switch (tool) {
             case "undo": rows = new int[]{0,4,2,253,258,260,256,248,0}; break;
@@ -513,6 +531,7 @@ final class TitleWorkspace {
             case "group": rows = new int[]{455,325,455,16,124,16,455,325,455}; break;
             case "ungroup": rows = new int[]{455,325,455,0,124,0,455,325,455}; break;
             case "duplicate": rows = new int[]{127,65,509,261,261,261,263,260,508}; break;
+            case "razor": rows = new int[]{130,68,40,16,40,198,297,297,198}; break;
             case "remove": rows = new int[]{56,511,0,130,170,170,170,130,254}; break;
             case "properties": rows = new int[]{4,511,4,64,511,64,8,511,8}; break;
             case "tracks": rows = new int[]{16,16,511,16,255,16,496,16,16}; break;

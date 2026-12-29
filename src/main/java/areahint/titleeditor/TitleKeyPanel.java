@@ -340,11 +340,15 @@ final class TitleKeyPanel {
     }
 
     void ease() {
+        curve(Curve.EASE);
+    }
+
+    private void curve(Curve curve) {
         if (!editable()) return;
-        if (multiple()) chosen.keySet().forEach(key -> key.curve = Curve.EASE);
+        if (multiple()) chosen.keySet().forEach(key -> key.curve = curve);
         else {
             Key key = current();
-            if (key != null) key.curve = Curve.EASE;
+            if (key != null) key.curve = curve;
         }
     }
 
@@ -679,28 +683,72 @@ final class TitleKeyPanel {
                 work.hint(name(property) + " = " + display(property, key.value) + " · " + tracks.format(ms) + " " + tracks.unit());
             }
         }
-        work.region("key_lane_" + property, axis.x - 3, y, axis.right - axis.x + 7, h, () -> {
-            Key nearest = null;
-            int best = 6;
-            for (Key key : clip.animation.channel(property)) {
-                long ms = time(key);
-                if (ms < 0 || !axis.visible(ms)) continue;
-                int distance = Math.abs(axis.pixel(ms) - work.mouseX);
-                if (distance < best) {
-                    nearest = key;
-                    best = distance;
-                }
-            }
+        work.panel.timelineRegion("key_lane_" + property, axis.x - 3, y, axis.right - axis.x + 7, h, () -> {
+            Key nearest = nearest(axis, clip, property);
             if (nearest == null) {
                 if (!work.ctrl && !work.shift) tracks.seek(axis.snap(axis.time(work.mouseX), null, true));
                 if (editable()) boxSelect(axis, new ArrayList<>(marks));
             } else if (!pressPoint(nearest, property, axis, 0)) {
                 work.property = property;
-                Key target = nearest;
-                select(target);
-                if (editable()) work.drag((mx, my) -> move(target, axis.snap(axis.time(mx), null, true)));
+                select(nearest);
+                if (!editable()) return;
+                int x0 = work.mouseX;
+                long source = nearest.source(timing()), start = time(nearest);
+                // 保留抓取点和菱形中心的偏移，纯竖向拖动不把变速片段中的源时刻重新取整。
+                work.drag((mx, my) -> {
+                    if (mx == x0) moveSource(nearest, source);
+                    else move(nearest, axis.snap(start + axis.delta(mx - x0), null, true));
+                });
             }
+        }, () -> {
+            if (editable()) menu(axis, clip, property, () -> work.shortcuts.pressed("view_keys"));
+            else work.panel.warn("lock");
         });
+    }
+
+    // 右击未选中的音频片段时也按该片段的裁切范围命中，不能读取上一条音轨的点。
+    Key nearest(TitleTrackAxis axis, Clip target, Property property) {
+        Key nearest = null;
+        int best = 6;
+        for (Key key : target.animation.channel(property)) {
+            long ms = target.keyTime(work.style(), key);
+            if (ms < 0 || !axis.visible(ms)) continue;
+            int distance = Math.abs(axis.pixel(ms) - work.mouseX);
+            if (distance < best) {
+                nearest = key;
+                best = distance;
+            }
+        }
+        return nearest;
+    }
+
+    void menu(TitleTrackAxis axis, Clip target, Property property, Runnable focus) {
+        Key hit = nearest(axis, target, property);
+        TitleTimelineMenu menu = tracks.menu;
+        if (hit == null) {
+            long at = tracks.cursorTime(axis);
+            if (at < target.start(work.style()) || at > target.end(work.style())) { menu.ruler(at); return; }
+            menu.open(audio == null ? name(property) : work.t("volume"), at);
+            if (target.animation.channel(property).size() < TitleAnimation.MAX_KEYS)
+                menu.add("add_key", "+ " + work.t("keys"), () -> {
+                    focus.run();
+                    tracks.seek(at);
+                    if (audio == null) insert(property);
+                    else insert();
+                });
+            else work.panel.warn("key_conflict");
+            return;
+        }
+        int count = chosen.containsKey(hit) ? chosen.size() : 1;
+        menu.keys(target.keyTime(work.style(), hit), hit.curve, count, () -> {
+            focus.run();
+            if (audio == null) work.property = property;
+            if (count == 1) select(hit);
+            else {
+                selected = hit;
+                tracks.seek(time(hit));
+            }
+        }, this::curve, this::duplicate, this::delete);
     }
 
     boolean pressPoint(Key key, Property property, TitleTrackAxis axis, int gainHeight) {

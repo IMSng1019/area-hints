@@ -16,6 +16,84 @@ def _press(ui, x, y, button, dx=0, dy=0):
     assert ui.call("drag-title-head", button=button, start=x, y=y, end=x + dx, endY=y + dy)
 
 
+def title_pointer(ctx):
+    """用原生鼠标入口剪出三段，选择后两段共同微移，再在其中一段上设置缓动。"""
+    settings = Game(ctx)
+    if settings.config().get("language") != "zh_cn":
+        settings.step("language")
+        settings.call_after("language select zh_cn", lambda: settings.config().get("language") == "zh_cn", "切换模组语言")
+    with session(ctx) as ui:
+        game = ui.game
+        assert not game.config().get("titleProject")
+        game.place(424.5, 16.5)
+        game.add(rectangle("QaPointer", 428, 12, 8, surfacename="雾港", color="#8CF0DC"))
+        game.place(431.5, 16.5)
+        game.wait(lambda: game.state().get("area") == "QaPointer", "预览鼠标测试域名")
+        _open_title_editor(ui)
+        _enter(ui, "main", "3")
+        _click(ui, "tab_create")
+        ruler = _title_control(ui, "ruler")
+        lane = _title_control(ui, "lane_0")
+        # 标尺命中区两侧各有两像素余量，以下时刻均为默认 76 刻时间轴上的绝对毫秒。
+        def x(ms):
+            return ruler["x"] + 2 + round(ms * (ruler["width"] - 5) / 3800)
+
+        def capture(state, control):
+            _title_control(ui, control)
+            view = ui.snapshot()
+            ui.validate(view)
+            ctx.record_player_state("pointer." + state, ui.capture(state, view))
+
+        _press(ui, x(1000), ruler["clickY"], 1)
+        _click(ui, "context_marker")
+        ui.wait_view(lambda v: v["positionMs"] == 1000, "右键在标尺上设置标记")
+        _press(ui, x(1000), ruler["y"] + 5, 0, x(1400) - x(1000))
+        ui.wait_view(lambda v: v["positionMs"] == 1400, "拖动标记至第 28 刻")
+        assert ui.call("title-key", key="C")
+        _press(ui, x(1400), lane["clickY"], 0)
+        assert ui.call("title-key", key="V")
+        _press(ui, x(2200), lane["clickY"], 1)
+        capture("menu", "context_split")
+        _click(ui, "context_split")
+        ui.wait_view(lambda v: v["positionMs"] == 2200, "右键按光标位置分割")
+        _press(ui, x(600), lane["clickY"], 1)
+        _click(ui, "context_remove")
+        _title_control(ui, "lane_0")
+        _press(ui, x(1100), lane["clickY"], 0, x(2500) - x(1100))
+        _click(ui, "clips_back", "undo", "redo")
+        _enter(ui, "seek", "32")
+        capture("group", "clips_clear")
+        _click(ui, "clips_clear")
+        _title_control(ui, "lane_0")
+        # 切换到尾段，再从空白处仅框中前一段，验证关键帧页接手的是金框所指的片段。
+        _press(ui, x(2600), lane["clickY"], 0)
+        _press(ui, x(1100), lane["clickY"], 0, x(1800) - x(1100))
+        _title_control(ui, "clips_clear")
+        assert ui.call("title-key", key="F1")
+        _click(ui, "help_close")
+        _click(ui, "view_keys")
+        for at in (1600, 1900):
+            row = _title_control(ui, "key_lane_X")
+            _press(ui, x(at), row["clickY"], 1)
+            _click(ui, "context_add_key")
+        row = _title_control(ui, "key_lane_X")
+        _press(ui, x(1600), row["clickY"], 1)
+        capture("keys", "context_ease")
+        _click(ui, "context_ease")
+        assert not game.config().get("titleProject"), "鼠标编辑提前写入生效设置"
+        _click(ui, "apply")
+        ui.screen("AreasHintConfigScreen")
+        ui.leave()
+        style = game.config()["titleProject"]["styles"][0]
+        assert style["markers"] == [1400], style["markers"]
+        clips = style["layers"][0]["clips"]
+        assert [(c["offsetMs"], c["durationMs"]) for c in clips] == [(1350, 800), (2150, 1600)], clips
+        points = clips[0]["animation"]["X"]
+        assert [(p["ms"], p["curve"]) for p in points] == [(1650, "EASE"), (1950, "LINEAR")], points
+        assert len(style["layers"][1]["clips"]) == 1
+        ui.evidence["checks"].append("鼠标分割、删除、跨片段微移及撤销重做，缓动点按原素材时刻保存")
+
+
 def _color_count(ctx, frame, rgb):
     import numpy as np
     view = ctx.viewport

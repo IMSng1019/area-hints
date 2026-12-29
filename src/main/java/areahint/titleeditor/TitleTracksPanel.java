@@ -8,6 +8,7 @@ import areahint.titleeditor.TitleTimeline.Anchor;
 import areahint.titleeditor.TitleTimeline.Clip;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,6 +21,7 @@ final class TitleTracksPanel {
     private static final String[] PAGES = {"tracks", "keys", "curve", "batch"};
     private static final int JOINT = 3;
     private static final String[] TOOLS = {"trim", "ripple", "roll", "stretch_time"};
+    static final int RAZOR = 4;
     static final String[] BINDINGS = {"fixed_time", "start", "enter_end", "exit_start", "end", "ratio"};
     private static final String[] PHASES = {"enter", "hold", "exit"};
     private static final int[] COLORS = {0xff74baff, ACCENT, 0xffffb676};
@@ -27,26 +29,35 @@ final class TitleTracksPanel {
     private final TitleWorkspace work;
     final TitleKeyPanel keys;
     final TitleBatchPanel batch;
+    final TitleTimelineMenu menu;
+    final TitleClipSelection clips;
     private int page, tool, unit, scroll;
     private long start, span, dragSpan;
+    private long guide = -1;
+    private String dragLabel;
     private Layer focus;
     private Style current;
     private int laneHeight = 15, dropY, dropBottom, dropStep, viewportBottom;
     private TitleTrackAxis dropAxis, viewport;
     boolean snap = true;
+    boolean razor;
 
     TitleTracksPanel(TitleWorkspace work) {
         this.work = work;
         keys = new TitleKeyPanel(work, this);
         batch = new TitleBatchPanel(work, this);
+        menu = new TitleTimelineMenu(work);
+        clips = new TitleClipSelection(work, this);
     }
 
     void keys(Property property) {
+        razor = false;
         page = 1;
         keys.insert(property);
     }
 
     void filterKeys() {
+        razor = false;
         page = 1;
         keys.animated = !keys.animated;
         work.property = keys.channel(0);
@@ -63,6 +74,7 @@ final class TitleTracksPanel {
     boolean jointVisible() { return (work.studio.audio() ? work.audio.page : page) == JOINT; }
 
     void joint() {
+        razor = false;
         if (work.studio.audio()) work.audio.page = JOINT;
         else page = JOINT;
     }
@@ -83,9 +95,12 @@ final class TitleTracksPanel {
     }
 
     void tool(int next) {
-        page = 0;
+        clips.reset();
+        if (work.studio.audio()) work.audio.page = 0;
+        else page = 0;
         focus = null;
-        tool = next;
+        razor = next == RAZOR;
+        tool = razor ? 0 : next;
     }
 
     void zoomKey(int direction) {
@@ -115,7 +130,33 @@ final class TitleTracksPanel {
     }
     void freeze(TitleTrackAxis axis) { dragSpan = axis.span; }
 
+    // 同一样式撤销只替换数据实例，保留玩家当前的缩放和平移。
+    void restored(Style previous) {
+        if (current == previous) {
+            current = work.style();
+            focus = work.layer();
+        }
+    }
+
+    void endDrag() {
+        clips.release();
+        guide = -1;
+        dragLabel = null;
+        dragSpan = 0;
+    }
+
+    // 先完成裁切、源区间及组边界限制，再显示真正落到的时间，碰到上限时不画虚假的吸附线。
+    void feedback(TitleTrackAxis.Alignment match, Clip clip, int edge) {
+        feedback(match, clip.start(work.style()), clip.end(work.style()), edge, "");
+    }
+
+    void feedback(TitleTrackAxis.Alignment match, long left, long right, int edge, String prefix) {
+        guide = (edge <= 0 && match.guide == left || edge >= 0 && match.guide == right) ? match.guide : -1;
+        dragLabel = prefix + format(left) + " → " + format(right) + " · " + format(right - left) + " " + unit();
+    }
+
     void draw(Canvas c, int x, int y, int w, int h) {
+        if (menu.visible()) c = menu.underlay(c, x, y, w, h);
         Style style = work.style();
         if (style != current) {
             current = style;
@@ -133,6 +174,7 @@ final class TitleTracksPanel {
         toolbar(c, x, y, w, axis);
         TitleAudioPanel audio = work.audio;
         boolean sound = work.studio.audio();
+        clips.prepare((sound ? audio.page : page) == 0);
         dropAxis = null;
         if (jointVisible()) {
             batch.draw(c, x, y, w, h, header, axis);
@@ -143,7 +185,10 @@ final class TitleTracksPanel {
         if (sound) {
             audio.timeline(c, x, y, w, h, header, axis);
             if (audio.page == 2) return;
-        } else if (page == 0) clipTools(c, x, y + 16, w);
+        } else if (page == 0) {
+            if (clips.hasPicks() && !razor) clips.tools(c, x, y + 16, w);
+            else clipTools(c, x, y + 16, w);
+        }
         else {
             keys.tools(c, x, y + 16, w);
             if (page == 2) {
@@ -154,6 +199,7 @@ final class TitleTracksPanel {
         if (!sound) lanes(c, x, y, h, header, axis, style);
         int top = y + 46;
         (sound ? audio.keys : keys).overlay(c, top, y + h);
+        clips.overlay(c);
         playhead(c, y, h, style, axis);
     }
 
@@ -163,13 +209,22 @@ final class TitleTracksPanel {
         for (long mark : style.markers) {
             if (!axis.visible(mark)) continue;
             int px = axis.pixel(mark);
-            c.box(px - 2, top - 5, px + 3, top - 1, 0xffffc574);
+            // 标记与三色阶段条分开，和阶段边界重合时仍可分别抓取。
+            c.box(px - 3, top - 11, px + 4, top - 7, 0xffffc574);
+            c.box(px - 1, top - 7, px + 2, top - 5, 0xffffc574);
             c.box(px, top, px + 1, y + h, 0x99ffc574);
         }
         if (axis.visible(position())) {
             int px = axis.pixel(position());
             c.box(px - 2, top - 14, px + 3, top - 11, WHITE);
             c.box(px, top - 11, px + 1, y + h, WHITE);
+        }
+        if (dragLabel != null) {
+            if (axis.visible(guide)) {
+                int px = axis.pixel(guide);
+                c.box(px - 1, top - 14, px + 1, y + h, ACCENT);
+            }
+            work.hint((guide < 0 ? "" : work.t("snap") + " · " + format(guide) + "  ") + dragLabel);
         }
     }
 
@@ -182,15 +237,16 @@ final class TitleTracksPanel {
             if (index < scroll || index >= scroll + rows) scroll = Math.max(0, index - rows / 2);
         }
         scroll = Math.max(0, Math.min(scroll, count - rows));
-        ruler(c, x, y + 32, header, axis, count, rows);
         int top = y + 46;
         int step = Math.min(Math.max(23, laneHeight), (h - 46) / Math.max(1, Math.min(rows, count)));
         if (page == 0) {
+            scroll = clips.layout(top, step, Math.min(count, rows), scroll, count);
             dropAxis = axis;
             dropY = top;
             dropStep = step;
             dropBottom = y + h;
         }
+        ruler(c, x, y + 32, header, axis, count, rows);
         for (int i = 0; i < Math.min(count, rows); i++) {
             int ty = top + i * step;
             if (page == 0) {
@@ -342,11 +398,54 @@ final class TitleTracksPanel {
             if (px + 2 + c.width(label) < axis.right) c.text(label, px + 2, y + 1, MUTED);
         }
         if (work.mouseX >= axis.x && work.mouseX <= axis.right && work.mouseY >= y && work.mouseY < y + 14) {
+            long mark = markerAt(axis, y);
             int handle = work.mouseY < y + 9 ? -1 : nearest(axis, phases, work.mouseX);
-            String name = handle < 0 ? work.t("timeline_hint") : work.t(handle == 0 ? "start" : PHASES[handle - 1]);
-            work.hint(name + " · " + format(handle < 0 ? axis.time(work.mouseX) : phases[handle]) + " " + unit());
+            String name = mark >= 0 ? work.t("marker_drag")
+                    : handle < 0 ? work.t("timeline_hint") : work.t(handle == 0 ? "start" : PHASES[handle - 1]);
+            work.hint(name + " · " + format(mark >= 0 ? mark : handle < 0 ? axis.time(work.mouseX) : phases[handle]) + " " + unit());
         }
-        work.region("ruler", axis.x - 2, y, axis.right - axis.x + 5, 14, () -> rulerPress(axis, phases, y));
+        work.panel.timelineRegion("ruler", axis.x - 2, y, axis.right - axis.x + 5, 14,
+                () -> rulerPress(axis, phases, y), () -> {
+                    long mark = markerAt(axis, y);
+                    menu.ruler(mark >= 0 ? mark : cursorTime(axis));
+                });
+    }
+
+    private long markerAt(TitleTrackAxis axis, int y) {
+        if (work.panel.editingComponent() || work.mouseY < y + 2 || work.mouseY >= y + 9) return -1;
+        long best = -1;
+        int distance = 5;
+        for (long mark : work.style().markers) {
+            int d = Math.abs(axis.pixel(mark) - work.mouseX);
+            if (axis.visible(mark) && d < distance) {
+                best = mark;
+                distance = d;
+            }
+        }
+        return best;
+    }
+
+    private void moveMarker(TitleTrackAxis axis, long origin) {
+        int x = work.mouseX;
+        Style style = work.style();
+        long head = position() == origin ? -1 : position();
+        List<Long> markers = style.markers;
+        long[] current = {origin};
+        seek(origin);
+        work.drag((mx, my) -> {
+            // 按原始偏移计算，来回拖过其他标记不交换身份，重合时保留两个原始位置。
+            TitleTrackAxis.Alignment match = axis.align(origin + axis.delta(mx - x), 0, head, Collections.emptySet(), current[0]);
+            long target = Math.abs(mx - x) < 2 ? origin : Math.min(style.totalMs(), match.time);
+            if (target != current[0] && markers.contains(target)) target = origin;
+            if (target != current[0]) {
+                markers.set(markers.indexOf(current[0]), target);
+                Collections.sort(markers);
+                current[0] = target;
+            }
+            seek(target);
+            guide = match.guide == target ? target : -1;
+            dragLabel = work.t("marker") + " · " + format(target) + " " + unit();
+        });
     }
 
     private int nearest(TitleTrackAxis axis, long[] phases, int x) {
@@ -364,6 +463,11 @@ final class TitleTracksPanel {
     // 标尺数字区定位；颜色条边界可拖动对应阶段，其余阶段时长保持不变。
     private void rulerPress(TitleTrackAxis axis, long[] phases, int y) {
         int x = work.mouseX;
+        long mark = markerAt(axis, y);
+        if (mark >= 0) {
+            moveMarker(axis, mark);
+            return;
+        }
         int edge = work.panel.editingComponent() || work.mouseY < y + 9 ? -1 : nearest(axis, phases, x);
         if (edge < 0) {
             seek(axis.snap(axis.time(x), null, true));
@@ -396,16 +500,28 @@ final class TitleTracksPanel {
         if (l < r) c.box(l, y, r, y + 3, color);
     }
 
+    void razorButton(Canvas c, int x, int y, int w) {
+        String label = work.t("razor");
+        boolean icon = c.width(label) + 5 > w;
+        work.button(c, "razor", icon ? "" : label, x, y, w, 15, razor,
+                () -> work.clipTool(razor ? 0 : RAZOR));
+        if (icon) TitleWorkspace.icon(c, "razor", x + w / 2 - 4, y + 3, razor ? ACCENT : WHITE);
+        if (work.mouseX >= x && work.mouseX < x + w && work.mouseY >= y && work.mouseY < y + 15)
+            work.hint(label + " (C) · " + work.t("razor_hint"));
+    }
+
     private void clipTools(Canvas c, int x, int y, int w) {
         int size = w / 7;
         int button = Math.min(85, size);
         work.button(c, "track_height", work.t("track_height") + " " + laneHeight, x + w - button, y, button, 15,
                 laneHeight > 15, () -> laneHeight = laneHeight == 15 ? 24 : laneHeight == 24 ? 40 : 15);
-        work.button(c, "tool", work.t(TOOLS[tool]), x, y, size + size / 3 - 1, 15,
-                tool != 0, () -> tool = (tool + 1) % TOOLS.length);
+        int at = x + size + size / 3;
+        int blade = Math.min(53, (at - x) * 2 / 5);
+        work.button(c, "tool", work.t(TOOLS[tool]), x, y, at - x - blade - 1, 15,
+                tool != 0, () -> tool(razor ? 0 : (tool + 1) % TOOLS.length));
+        razorButton(c, at - blade, y, blade - 1);
         Layer layer = work.layer();
         if (layer == null) return;
-        int at = x + size + size / 3;
         if (layer.locked) {
             work.panel.label(c, work.t("lock"), at + 3, y + 3, size, MUTED);
             return;
@@ -489,7 +605,17 @@ final class TitleTracksPanel {
         boolean dim = layer.locked || !work.style().visible(layer);
         for (Clip clip : layer.clips) if (clip != selected) bar(c, y, h, axis, clip, false, dim);
         if (selected != null && layer.clips.contains(selected)) bar(c, y, h, axis, selected, true, dim);
-        work.region("lane_" + index, axis.x - 2, y, axis.right - axis.x + 5, h, () -> press(axis, layer));
+        if (hovered(axis, y, h)) previewClip(c, axis, y, h, hit(axis, layer), layer.locked, false);
+        work.panel.timelineRegion("lane_" + index, axis.x - 2, y, axis.right - axis.x + 5, h,
+                () -> press(axis, layer), () -> {
+                    Clip target = hit(axis, layer);
+                    if (target == null) { menu.ruler(cursorTime(axis)); return; }
+                    String name = "V" + (index + 1) + " / " + (layer.clips.indexOf(target) + 1);
+                    menu.clip(name, cursorTime(axis), target, layer.locked, false, () -> {
+                        work.shortcuts.pressed("lane_" + index);
+                        work.selectClip(target);
+                    });
+                });
     }
 
     private void bar(Canvas c, int y, int h, TitleTrackAxis axis, Clip clip, boolean selected, boolean dim) {
@@ -506,7 +632,8 @@ final class TitleTracksPanel {
         stripe(c, axis, a, enter, y, COLORS[0]);
         stripe(c, axis, enter, exit, y, COLORS[1]);
         stripe(c, axis, exit, b, y, COLORS[2]);
-        if (selected) c.box(l, y + h - 1, r, y + h, ACCENT);
+        if (clips.chosen(clip)) clips.highlight(c, l, y, r, h);
+        else if (selected && !clips.active()) c.box(l, y + h - 1, r, y + h, ACCENT);
         if (r - l > 31) {
             String text = format(a) + " → " + format(b) + " · " + format(b - a);
             work.panel.label(c, text, l + 6, y + (h - 8) / 2 + 1, r - l - 11, dim ? MUTED : WHITE);
@@ -515,16 +642,83 @@ final class TitleTracksPanel {
         if (right == r) c.box(Math.max(l, r - 2), y + 3, r, y + h - 2, selected ? WHITE : MUTED);
     }
 
-    private void press(TitleTrackAxis axis, Layer layer) {
-        Style s = work.style();
-        int px = work.mouseX;
+    boolean hovered(TitleTrackAxis axis, int y, int h) {
+        return !work.dragging() && work.mouseY >= y && work.mouseY < y + h
+                && work.mouseX >= axis.x - 2 && work.mouseX <= axis.right + 2;
+    }
+
+    // 与绘制顺序相同，重叠片段优先选中最上方的片段。
+    private Clip hit(TitleTrackAxis axis, Layer layer) {
         Clip hit = null;
         for (Clip candidate : layer.clips) {
-            if (axis.pixel(candidate.start(s)) <= px && axis.pixel(candidate.end(s)) >= px) {
+            if (axis.pixel(candidate.start(work.style())) <= work.mouseX && axis.pixel(candidate.end(work.style())) >= work.mouseX) {
                 hit = candidate;
                 if (candidate == work.clip()) break;
             }
         }
+        return hit;
+    }
+
+    long cursorTime(TitleTrackAxis axis) {
+        long at = axis.align(axis.time(work.mouseX), 0, position(), Collections.emptySet(), -1).time;
+        return Math.min(work.style().totalMs(), at);
+    }
+
+    private boolean inside(Clip clip, long ms) {
+        return clip != null && clip.start(work.style()) < ms && ms < clip.end(work.style());
+    }
+
+    // 悬停提示与按下时共用边缘判定，短片段中间仍留出可拖移的范围。
+    int edge(TitleTrackAxis axis, long start, long end) {
+        int left = axis.pixel(start), right = axis.pixel(end);
+        int grip = Math.min(4, (right - left) / 4);
+        return work.mouseX - left < grip ? -1 : right - work.mouseX < grip ? 1 : 0;
+    }
+
+    void previewClip(Canvas c, TitleTrackAxis axis, int y, int h, Clip clip, boolean locked, boolean sound) {
+        if (clip == null) return;
+        if (locked) { work.hint(work.t("lock")); return; }
+        if (!razor) {
+            long a = clip.start(work.style()), b = clip.end(work.style());
+            int edge = clips.groupMove(clip) ? 0 : edge(axis, a, b);
+            if (edge == 0) work.hint(format(a) + " → " + format(b) + " " + unit() + " · " + work.t("clip_pick"));
+            else {
+                long ms = edge < 0 ? a : b;
+                int px = axis.pixel(ms);
+                c.box(px - 1, y, px + 2, y + h, 0xffffb676);
+                work.hint(work.t(TOOLS[sound ? 0 : tool]) + " · " + work.t(edge < 0 ? "start" : "end")
+                        + " " + format(ms) + " " + unit());
+            }
+            return;
+        }
+        long at = cursorTime(axis);
+        if (!inside(clip, at) || !axis.visible(at)) return;
+        int x = axis.pixel(at);
+        c.box(x - 1, y, x + 1, y + h, 0xffffb676);
+        work.hint(work.t("razor") + " · " + format(at) + " " + unit() + " · " + work.t("razor_hint"));
+    }
+
+    // 只响应片段内部的点击，空白处、已有切点和锁定轨道都不会意外切开其他轨道。
+    void cut(TitleTrackAxis axis, Clip clip, boolean locked, Runnable split) {
+        if (locked) { work.panel.warn("lock"); return; }
+        long at = cursorTime(axis);
+        if (!inside(clip, at)) return;
+        seek(at);
+        if (work.shift) work.shortcuts.splitAll();
+        else split.run();
+    }
+
+    private void press(TitleTrackAxis axis, Layer layer) {
+        Style s = work.style();
+        int px = work.mouseX;
+        Clip hit = hit(axis, layer);
+        if (razor) {
+            clips.reset();
+            if (hit != null) work.selectClip(hit);
+            cut(axis, hit, layer.locked, this::split);
+            return;
+        }
+        if (clips.press(axis, layer, hit)) return;
         if (!work.selected.contains(layer)) work.select(layer, work.multi);
         if (hit == null) {
             seek(axis.snap(axis.time(px), null, true));
@@ -532,12 +726,18 @@ final class TitleTracksPanel {
         }
         work.selectClip(hit);
         if (layer.locked) return;
-        int left = axis.pixel(hit.start(s)), right = axis.pixel(hit.end(s));
-        int grip = Math.min(4, (right - left) / 4);
-        int edge = px - left < grip ? -1 : right - px < grip ? 1 : 0;
-        seek(position());
+        int edge = edge(axis, hit.start(s), hit.end(s));
+        work.transport.seek(position(), s);
         dragSpan = axis.span;
         new Edit(layer, hit, edge).begin(axis, px);
+    }
+
+    void moveSelection(TitleTrackAxis axis, Clip hit, Collection<Clip> selection) {
+        work.transport.seek(position(), work.style());
+        freeze(axis);
+        Edit edit = new Edit(hit, 0);
+        for (Clip item : selection) if (item != hit) edit.save(item);
+        edit.begin(axis, work.mouseX);
     }
 
     // 每次拖动只记录会变动的片段时间，不复制字形、关键帧和动效。
@@ -548,14 +748,19 @@ final class TitleTracksPanel {
         final Clip clip;
         final long a, b;
         final int edge;
+        boolean moved;
         Clip neighbor;
 
-        Edit(Layer layer, Clip clip, int edge) {
+        Edit(Clip clip, int edge) {
             this.clip = clip;
             this.edge = edge;
             a = clip.start(style);
             b = clip.end(style);
             save(clip);
+        }
+
+        Edit(Layer layer, Clip clip, int edge) {
+            this(clip, edge);
             if (tool == 1) {
                 for (Layer track : style.layers) {
                     if (track.locked) continue;
@@ -589,11 +794,18 @@ final class TitleTracksPanel {
         }
 
         void begin(TitleTrackAxis axis, int px) {
+            long head = position();
             work.drag((mx, my) -> {
+                if (!moved && !work.alt && Math.abs(mx - px) < 2) return;
+                moved = true;
                 before.forEach(Clip::restore);
+                guide = -1;
+                dragLabel = null;
                 if (px == mx || a == b) return;
                 long origin = edge > 0 ? b : a;
-                long target = axis.snap(origin + axis.delta(mx - px), clip, before.size() == 1);
+                TitleTrackAxis.Alignment match = axis.align(origin + axis.delta(mx - px),
+                        edge == 0 ? b - a : 0, head, before.keySet(), -1);
+                long target = match.time;
                 if (edge == 0) {
                     TitleTimeline.moveTogether(style, origins, target - a);
                 } else if (tool == 2) {
@@ -609,6 +821,7 @@ final class TitleTracksPanel {
                         TitleTimeline.moveTogether(style, origins, clip.end(style) - b);
                     }
                 }
+                feedback(match, clip, edge);
             });
         }
     }

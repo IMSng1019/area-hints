@@ -781,6 +781,8 @@ Custom layouts appear as **Custom** in title style settings. Choosing an origina
 
 #### Create with the canvas and timeline
 
+Right-click the ruler, a clip or a keyframe to see actions at the pointer time. Press Esc, right-click again or click outside to close the menu. Click a clip and press F1 for timeline shortcuts. The [illustrated guide in Chinese](docs/area-title-pointer/README.md) walks through a complete edit.
+
 **Create**, **Quick** and **Layers** share a draft. Use the left toolbar or the arrows above the inspector to switch tools. Hover over compact icons for labels. Drag the dividers or hide either panel to make more space.
 
 1. Click a title or track and drag it into position. Drag a white handle to resize or the orange handle to rotate. Drag on empty space for a marquee, or use Ctrl, Shift or **Multi-select**. **Arrange** aligns and distributes objects. **View** controls zoom, panning, guides, backgrounds and safe areas for editing only.
@@ -794,12 +796,15 @@ Custom layouts appear as **Custom** in title style settings. Choosing an origina
 
 | Workspace | Shortcuts |
 | --- | --- |
-| Canvas | Zoom at the pointer with the wheel. Pan by dragging the middle button. Right-click an object for **Content** or empty space for **View**. Ctrl-drag to duplicate in place using free positioning. |
+| Canvas | Zoom at the pointer with the wheel. Pan by dragging the middle button. Alt-click to cycle through overlapping unlocked layers, then drag the one you want. Right-click an object for **Content** or empty space for **View**. Ctrl-drag to duplicate in place using free positioning. |
 | Selection | Nudge by one pixel with arrows or ten with Shift. Shift-drag to constrain the axis, scale corners proportionally or rotate in 15° steps. Hold Alt to suspend snapping. Ctrl+Shift+C/V copies and pastes text appearance without changing bindings or timing. |
 | Timeline | Scroll tracks or zoom over the ruler. Ctrl+wheel zooms at the pointer. Shift+wheel or middle drag pans. M toggles a marker, Ctrl+Left/Right jumps between markers, and Up/Down jumps between edits. |
-| Clips | V, B, N and R select trim, ripple, roll and rate stretch. S toggles snapping. Ctrl+K splits the selected clip. Ctrl+Shift+K splits unlocked clips at the playhead. Shift+Delete ripple deletes a selected clip. |
+| Markers and snapping | Right-click the ruler to add or remove a marker. Drag the gold handle to move it. Use the colored strip below it to edit phase lengths. Either end of a moving clip can snap to the playhead, markers and other clip edges. A line shows the alignment. S toggles snapping. Hold Alt to suspend it. |
+| Cutting | Click **Razor** or press C, then click a clip to split it. Shift-click to cut across unlocked tracks. Exit with V or Esc. V, B, N and R select trim, ripple, roll and rate stretch. Ctrl+K splits selected clips at the playhead. Ctrl+Shift+K splits unlocked clips there. Right-click a single clip for ripple delete. |
+| Clip selection | Drag from a gap to select clips. Shift-click or Shift-drag to toggle them, including clips on the same track or across visual and audio tracks. Drag to the top or bottom to scroll. Drag a gold-outlined clip to move the group. Ctrl-drag selected clips to copy, release to place or press Esc to cancel. |
+| Clip timing | Alt+Left/Right nudges clips by one tick or 1 ms with snapping off. Shift multiplies the step by ten. Ctrl+D appends copies after the last clip on the affected tracks. Ctrl+X/C/V preserves group timing on the original tracks. Drag a waveform in **Create** to move or trim it. Click to open **Audio**. |
 | Multi-clip | Shift+U opens the page. Filter all, visual, audio or selected layers. Ctrl-click or Shift-click to toggle points or rows. Drag to the top or bottom to scroll. J/K jumps across matching rows. Ctrl+C/X/V pastes on the original tracks at the playhead. Ambiguous targets or conflicts block the entire paste. |
-| Keys | U filters animated properties. J/K jumps to adjacent keys in the current channel. F9 eases the selected keys. Alt+Left/Right nudges them one tick, or 1 ms with snapping off. Add Shift for ten steps. Esc clears a multi-key selection. |
+| Keys | Right-click an empty spot on a property row to add a key. Right-click a key to choose interpolation, duplicate or delete. A selected key acts on its group. U filters animated properties. J/K jumps to adjacent keys in the current channel. F9 eases selected keys. Alt+Left/Right nudges them one tick, or 1 ms with snapping off. Add Shift for ten steps. Esc clears a multi-key selection. |
 
 #### Animate a title of any length
 

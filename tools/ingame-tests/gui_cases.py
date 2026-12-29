@@ -1569,7 +1569,10 @@ def scenarios(target):
         cases.append(Scenario("gui.title-advanced-import", "全新客户端导入星港、同步编辑两侧嵌套组件与实播",
                               title_advanced_import, visual=True, fresh_client=True,
                               player_states=("linked.original", "linked.selected", "linked.edited", "linked.hud")))
-        from title_tool_cases import title_recolor, title_tools
+        from title_tool_cases import title_pointer, title_recolor, title_tools
+        cases.append(Scenario("gui.title-pointer", "跳字标记拖移、剃刀、右键菜单、片段框选与关键帧插值",
+                              title_pointer, visual=True, fresh_client=True,
+                              player_states=("pointer.menu", "pointer.group", "pointer.keys")))
         cases.append(Scenario("gui.title-recolor", "干净客户端导入暮潮、改色、重新导出与实播",
                               title_recolor, visual=True, fresh_client=True,
                               player_states=("recolor.from-package", "recolor.edited", "recolor.playback")))

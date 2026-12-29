@@ -20,7 +20,7 @@ final class TitleInspector {
     private static final String[] PAGES = {"transform", "content", "clip", "effects", "component", "arrange", "view",
             "units", "typography", "appearance", "relative", "visual"};
     private static final String[] ALIGN = {"left", "center", "right", "distribute_x", "top", "middle", "bottom", "distribute_y"};
-    static final int CONTENT = 1, UNITS = 7, TYPOGRAPHY = 8, APPEARANCE = 9, RELATIVE = 10, VISUAL = 11;
+    static final int CONTENT = 1, CLIP = 2, UNITS = 7, TYPOGRAPHY = 8, APPEARANCE = 9, RELATIVE = 10, VISUAL = 11;
     private final TitleWorkspace work;
     private final TitleTextInspector text;
     int page;

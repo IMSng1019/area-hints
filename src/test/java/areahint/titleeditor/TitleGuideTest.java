@@ -16,6 +16,22 @@ class TitleGuideTest extends TitleControls {
         labels.add(s);
     }
 
+    @Test void helpOpensOnTimelineGesturesAfterUsingAClipOrKey() {
+        click("tab_create", "lane_0");
+        assertTrue(panel.key(290, ++now));
+        labels.clear();
+        point("help_close");
+        assertTrue(labels.contains("timeline_menu"));
+        assertTrue(labels.contains("razor_hint"));
+        assertTrue(labels.contains("clip_pick"));
+        assertTrue(labels.contains("clip_copy_drag"));
+        click("help_close", "view_keys");
+        assertTrue(panel.key(290, ++now));
+        labels.clear();
+        point("help_close");
+        assertTrue(labels.contains("timeline_menu"));
+    }
+
     @Test void helpIsContextualScrollableAndDoesNotPassCommandsOrWheelThrough(@TempDir Path dir) {
         panel.projects(dir, () -> {});
         for (int[] size : new int[][]{{320,180},{427,240},{720,450}}) {

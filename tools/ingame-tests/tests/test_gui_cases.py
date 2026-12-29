@@ -69,6 +69,10 @@ class GuiContractTest(unittest.TestCase):
             tools = by_id(loader, mc)["gui.title-tools"]
             self.assertTrue(tools.visual and tools.fresh_client)
             self.assertEqual(tools.player_states, ("tools.help", "tools.picker", "tools.paint", "tools.mid", "tools.hud"))
+            self.assertIn("gui.title-pointer", by_id(loader, mc).keys())
+            pointer = by_id(loader, mc)["gui.title-pointer"]
+            self.assertTrue(pointer.visual and pointer.fresh_client)
+            self.assertEqual(pointer.player_states, ("pointer.menu", "pointer.group", "pointer.keys"))
             workspace = by_id(loader, mc)["gui.title-workspace"]
             self.assertEqual(workspace.player_states, ("title.canvas", "title.curve", "title.transformed"))
             typography = by_id(loader, mc)["gui.title-typography"]
@@ -88,6 +92,7 @@ class GuiContractTest(unittest.TestCase):
         self.assertNotIn("gui.title-editor-rules", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-workspace", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-tools", by_id("forge", "1.7.10"))
+        self.assertNotIn("gui.title-pointer", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-recolor", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-advanced", by_id("forge", "1.7.10"))
         self.assertNotIn("gui.title-advanced-import", by_id("forge", "1.7.10"))

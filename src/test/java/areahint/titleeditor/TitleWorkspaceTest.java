@@ -161,6 +161,43 @@ class TitleWorkspaceTest implements TitleEditorPanel.Canvas {
         assertFalse(panel.canUndo());
     }
 
+    @Test void altClickCyclesVisibleLayerStackWithoutActivatingDoubleClickOrMovingTheFront() {
+        click("create");
+        layer(0).floating = true;
+        layer(1).hidden = true;
+        var layers = panel.draft().style().layers;
+        layers.add(layer(0).copy());
+        layers.add(layer(0).copy());
+        layers.add(layer(0).copy());
+        layer(3).locked = true;
+        panel.workspace.select(layer(4), false);
+        draw();
+        var box = bounds.get(layer(0));
+        int mx = x((box.left + box.right) / 2), my = y((box.top + box.bottom) / 2);
+        for (int i : new int[]{0, 2, 3, 4}) assertEquals(box.top, bounds.get(layer(i)).top, .01);
+        for (int index : new int[]{2, 0, 4, 2}) {
+            draw();
+            panel.press(mx, my, 0, ++time, false, false, true);
+            panel.release();
+            assertEquals(index, panel.workspace.index());
+            assertFalse(panel.workspace.studio.editing());
+            assertFalse(panel.canUndo());
+        }
+        draw();
+        drag(mx, my, 25, 10);
+        assertNotEquals(0, layer(2).x);
+        assertEquals(0, layer(0).x);
+        assertEquals(0, layer(4).x);
+        click("undo");
+        draw();
+        panel.workspace.select(layer(4), false);
+        panel.press(mx, my, 0, ++time, false, false, true);
+        panel.drag(mx + 25, my + 10);
+        panel.release();
+        assertNotEquals(0, layer(4).x);
+        assertEquals(0, layer(2).x);
+    }
+
     @Test void pointerZoomMiddleDragAndReleasingAnotherButtonDoNotAccidentallyMoveALayer() {
         click("create");
         draw();

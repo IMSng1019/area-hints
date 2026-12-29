@@ -60,6 +60,8 @@ Fabric 1.20.4 和 26.3 的 OpenGL 用例还会在进入编辑器前保留游戏�
 & $testPython tools/ingame-tests/run.py --loader fabric --mc 1.20.4 --no-build --minecraft-dir L:\cs --cache L:\cs\agent-compat\cache --output L:\cs\agent-compat\runs --case gui.title-editor
 ```
 
+用 `--case gui.title-pointer` 检查跳字时间轴。脚本右击标尺添加标记，拖到第 28 刻，再用剃刀和右键把主行分成三段。删除首段，框选后两段并微移、撤销、重做，在第一段留下两个位置关键帧。报告保留片段菜单、选框与插值菜单截图。应用后核对原素材时刻、片段边界、标记和未改的副字幕。
+
 用 `--case gui.title-tools` 检查调色和输入。用例使用独立客户端，通过模组指令切换到简体中文。F1 打开速查，滚轮缩放、中键平移、右键选择内容。画对称图案并取色，再测试未保存确认。第 10 和 30 刻分别设为 `#FF3355`、`#33DDFF`，用 J / K 跳转，取消中间试色。检查预览插值和实际 HUD 末色，另检查色板暗区没有底层文字。报告的 `visual.exported` 指向本轮导出的《暮潮》。
 
 用 `--case gui.title-recolor` 在全新客户端导入[已保存的《暮潮》](../../docs/area-title-tools/暮潮.areahints)。接收端以自己的域名“青石渡口北岸”预览，收藏新色、放大查看，改名为“新岸”后重新导出。脚本逐字段比对两个包，允许改动工程名和第二个颜色关键帧。对照原预览、改色后预览及实播笔画像素数，核实本地色板没有进入工程。

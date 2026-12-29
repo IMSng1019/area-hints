@@ -25,6 +25,7 @@ final class TitleCanvas {
     private int[] marquee;
     private long clickAt;
     private Layer clicked;
+    private Layer pickedBelow;
     boolean guides = true, safe;
     boolean pan;
     float zoom = 1, viewX, viewY;
@@ -206,14 +207,30 @@ final class TitleCanvas {
 
     void inspect(int sx, int sy) {
         clicked = null;
-        for (int i = lines.size() - 1; i >= 0; i--) {
-            Bounds box = lines.get(i);
-            if (box.layer.locked || !box.contains(u(sx), v(sy))) continue;
-            work.select(box.layer, false);
+        List<Layer> stack = stack(sx, sy);
+        if (!stack.isEmpty()) {
+            work.select(target(stack), false);
             work.showProperties(TitleInspector.CONTENT);
             return;
         }
         work.showProperties(6);
+    }
+
+    // 同一图层可有多行、多个片段或字形框。按实际绘制顺序去重，只在鼠标命中处轮选。
+    private List<Layer> stack(int sx, int sy) {
+        LinkedHashSet<Layer> hits = new LinkedHashSet<>();
+        float x = u(sx), y = v(sy);
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            Bounds box = lines.get(i);
+            if (!box.layer.locked && box.contains(x, y)) hits.add(box.layer);
+        }
+        return new ArrayList<>(hits);
+    }
+
+    private Layer target(List<Layer> stack) {
+        if (pickedBelow == work.layer() && stack.contains(pickedBelow)) return pickedBelow;
+        pickedBelow = null;
+        return stack.get(0);
     }
 
     private void press() {
@@ -232,40 +249,57 @@ final class TitleCanvas {
                 }
             }
         }
-        // 后画的图层遮住前面的层，锁定项允许穿透点选。
-        for (int i = lines.size() - 1; i >= 0; i--) {
-            Bounds box = lines.get(i);
-            if (box.layer.locked || !box.contains(u(sx), v(sy))) continue;
-            if (work.multi) {
-                int[] prior = work.selection();
-                work.select(box.layer, true);
+        List<Layer> stack = stack(sx, sy);
+        if (!stack.isEmpty()) {
+            Layer hit = target(stack);
+            // Alt 单击松手才换层，开始拖动则仍然移动原对象且暂时关闭吸附。
+            if (work.alt && !work.multi && stack.size() > 1) {
                 clicked = null;
-                if (work.ctrl || work.shift) modifiedDrag(box.layer, prior, sx, sy, work.ctrl);
+                int current = stack.indexOf(work.layer());
+                Layer next = stack.get((current + 1) % stack.size());
+                work.drag((mx, my) -> {
+                    if (Math.max(Math.abs(mx - sx), Math.abs(my - sy)) < 2) return;
+                    if (!work.selected.contains(hit)) work.select(hit, false);
+                    if (union() == null) return;
+                    transform(-1, sx, sy);
+                    work.move(mx, my);
+                }, () -> {
+                    pickedBelow = next;
+                    work.select(next, false);
+                });
                 return;
             }
-            if (!work.selected.contains(box.layer)) work.select(box.layer, false);
-            else work.focus(box.layer);
-            if (clicked == box.layer && work.now - clickAt < 320) {
-                if (box.layer.source == TitleProject.Source.COMPONENT) {
+            if (work.multi) {
+                int[] prior = work.selection();
+                work.select(hit, true);
+                clicked = null;
+                if (work.ctrl || work.shift) modifiedDrag(hit, prior, sx, sy, work.ctrl);
+                return;
+            }
+            if (!work.selected.contains(hit)) work.select(hit, false);
+            else work.focus(hit);
+            if (clicked == hit && work.now - clickAt < 320) {
+                if (hit.source == TitleProject.Source.COMPONENT) {
                     clicked = null;
-                    work.panel.openComponent(box.layer.n - 1);
+                    work.panel.openComponent(hit.n - 1);
                     return;
                 }
-                if (box.layer.art != null && work.panel.canPaint()) {
+                if (hit.art != null && work.panel.canPaint()) {
                     clicked = null;
                     work.panel.paint(null, true);
                     return;
                 }
                 work.showProperties(TitleInspector.CONTENT);
-                if (box.layer.source == TitleProject.Source.TEXT) work.studio.editFixed(box.layer);
+                if (hit.source == TitleProject.Source.TEXT) work.studio.editFixed(hit);
                 clicked = null;
             } else {
-                clicked = box.layer;
+                clicked = hit;
                 clickAt = work.now;
                 transform(-1, sx, sy);
             }
             return;
         }
+        pickedBelow = null;
         clicked = null;
         if (!work.multi) work.select(null, false);
         LinkedHashSet<Layer> prior = new LinkedHashSet<>(work.selected);

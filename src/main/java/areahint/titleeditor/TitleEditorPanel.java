@@ -258,6 +258,7 @@ public final class TitleEditorPanel {
         studio.restored(before.layer);
         workspace.restore(before.selection);
         workspace.audio.restore(before.audioSelection);
+        workspace.tracks.clips.restore(before.clips);
         workspace.tracks.keys.restore(before.visualKeys);
         workspace.audio.keys.restore(before.audioKeys);
         workspace.tracks.batch.restore(before.jointKeys);
@@ -364,6 +365,7 @@ public final class TitleEditorPanel {
     }
     public void importFiles(List<Path> paths) {
         if (help.visible || colors.active() || gradient != null || discardComponent || !draft.canEditTiming() || paths.isEmpty()) return;
+        if (workspace.tracks.menu.visible()) menuAction(null);
         release();
         endEdit();
         if (scene.visible) {
@@ -535,7 +537,12 @@ public final class TitleEditorPanel {
         }
         if (studio.creating() && !expanded) {
             workspace.draw(c, width, height, mouseX, mouseY, nowMs, hasLive, failed);
-            if (workspaceError != null && nowMs < warningUntil) hint(workspaceError);
+            if (workspace.tracks.menu.visible()) {
+                hits.clear();
+                wheelTargets.clear();
+                tooltip = null;
+                workspace.tracks.menu.draw(c);
+            } else if (workspaceError != null && nowMs < warningUntil) hint(workspaceError);
             showTooltip(c, width);
             return;
         }
@@ -790,6 +797,12 @@ public final class TitleEditorPanel {
         hit(id, x, y, w, h).action = action;
     }
 
+    void timelineRegion(String id, int x, int y, int w, int h, Runnable action, Runnable menu) {
+        Hit target = hit(id, x, y, w, h);
+        target.action = action;
+        target.menu = menu;
+    }
+
     private Hit hit(String id, int x, int y, int w, int h) {
         Hit hit = new Hit(id, x, y, w, h);
         hits.add(hit);
@@ -800,7 +813,7 @@ public final class TitleEditorPanel {
     private static final class Hit {
         final String id;
         final int x, y, w, h;
-        Runnable action;
+        Runnable action, menu;
         TitleInput input;
         IntConsumer wheel;
         Hit(String id, int x, int y, int w, int h) {
@@ -824,6 +837,7 @@ public final class TitleEditorPanel {
 
     // 高精度滚轮在同一控件内累计，跨面板移动时不把余量带入下一个控件。
     public boolean scroll(int x, int y, double amount, boolean ctrl, boolean shift) {
+        if (workspace.tracks.menu.visible()) return true;
         if (!Double.isFinite(amount) || amount == 0 || workspace.dragging() || dragging != null) return true;
         if (!help.visible && (editing >= 0 || studio.editing())) return true;
         for (Hit target : colors.active() && !help.visible ? hits : wheelTargets) {
@@ -861,6 +875,12 @@ public final class TitleEditorPanel {
         pressedButton = button;
         workspace.modifiers(ctrl, shift, alt);
         workspace.pointer(x, y, ctrl || shift, nowMs);
+        if (workspace.tracks.menu.visible()) {
+            Runnable command = null;
+            if (button == 0) for (Hit hit : hits) if (hit.contains(x, y)) { command = hit.action; break; }
+            menuAction(command);
+            return Action.NONE;
+        }
         if (help.visible || discardComponent) {
             if (button == 0) for (Hit hit : hits) {
                 if (!hit.contains(x, y)) continue;
@@ -882,7 +902,16 @@ public final class TitleEditorPanel {
             } else if (studio.creating() && (!studio.legacy() || studio.audio())) {
                 for (Hit hit : hits) {
                     if (!hit.contains(x, y)) continue;
-                    if ("canvas".equals(hit.id)) {
+                    if (button == 1 && hit.menu != null) {
+                        if (studio.invalid()) return Action.NONE;
+                        endEdit();
+                        workspace.audio.stopAudition();
+                        hit.menu.run();
+                        if (workspace.tracks.menu.visible()) {
+                            hits.clear();
+                            wheelTargets.clear();
+                        }
+                    } else if ("canvas".equals(hit.id)) {
                         endEdit();
                         if (button == 1) {
                             workspace.shortcuts.pressed(hit.id);
@@ -1045,6 +1074,12 @@ public final class TitleEditorPanel {
     }
 
     public boolean key(int key, long nowMs, boolean ctrl, boolean shift, boolean alt) {
+        TitleTimelineMenu menu = workspace.tracks.menu;
+        if (menu.visible()) {
+            Runnable command = menu.key(key);
+            if (command != null || !menu.visible()) menuAction(command);
+            return true;
+        }
         if (discardComponent) {
             if (key == 256) { discardComponent = false; hits.clear(); }
             return true;
@@ -1186,12 +1221,24 @@ public final class TitleEditorPanel {
     }
 
     public boolean type(int cp) {
-        if (help.visible || discardComponent) return true;
+        if (help.visible || discardComponent || workspace.tracks.menu.visible()) return true;
         if (colors.active()) return colors.type(cp);
         if (gradient != null) return gradient.type(cp);
         if (hasProjects() && projects.visible()) return projects.type(cp);
         if (studio.editing()) return studio.type(cp);
         return editing >= 0 && input.type(cp);
+    }
+
+    // 一次菜单命令共享普通点击的撤销和校验；关闭菜单不生成快照，也不把点击传到其下的控件。
+    private void menuAction(Runnable command) {
+        workspace.tracks.menu.close();
+        hits.clear();
+        wheelTargets.clear();
+        if (command == null) return;
+        workspaceError = null;
+        pending = new State();
+        command.run();
+        finishStep();
     }
 
     private void endEdit() {
@@ -1230,6 +1277,7 @@ public final class TitleEditorPanel {
         final int layer = studio.layerIndex();
         final int[] selection = workspace.selection();
         final int[] audioSelection = workspace.audio.selection();
+        final int[] clips = workspace.tracks.clips.snapshot();
         final int[] visualKeys = workspace.tracks.keys.snapshot();
         final int[] audioKeys = workspace.audio.keys.snapshot();
         final int[] jointKeys = workspace.tracks.batch.snapshot();
@@ -1243,6 +1291,7 @@ public final class TitleEditorPanel {
     }
 
     private void restoreState(State saved, boolean changed) {
+        TitleProject.Style previous = draft.styleIndex() == saved.data.styleIndex() ? draft.style() : null;
         saved.data.identify(draft.projectId(), draft.projectName());
         if (hasProjects()) projects.restoreFont(saved.data);
         draft = saved.data;
@@ -1250,7 +1299,9 @@ public final class TitleEditorPanel {
         if (changed && hasProjects()) projects.changed();
         studio.restored(saved.layer);
         workspace.restore(saved.selection);
+        if (previous != null) workspace.tracks.restored(previous);
         workspace.audio.restore(saved.audioSelection);
+        workspace.tracks.clips.restore(saved.clips);
         workspace.tracks.keys.restore(saved.visualKeys);
         workspace.audio.keys.restore(saved.audioKeys);
         workspace.tracks.batch.restore(saved.jointKeys);

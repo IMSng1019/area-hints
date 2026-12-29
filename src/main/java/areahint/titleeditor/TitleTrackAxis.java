@@ -3,6 +3,8 @@ package areahint.titleeditor;
 import areahint.titleeditor.TitleProject.Layer;
 import areahint.titleeditor.TitleProject.Style;
 import areahint.titleeditor.TitleTimeline.Clip;
+import java.util.Collection;
+import java.util.Collections;
 
 /** 单次绘制或拖动的时间视口。拖长片段改变工程总长时，鼠标下的时间保持稳定。 */
 final class TitleTrackAxis {
@@ -43,49 +45,66 @@ final class TitleTrackAxis {
         return start + delta(px - x);
     }
 
-    // 先找附近的精确边界，再按刻取整。关掉吸附后保留毫秒精度。
-    long snap(long ms, Clip exclude, boolean clips) {
-        if (!snap.getAsBoolean()) return Math.max(0, ms);
-        long best = Math.round(ms / (double) TitleTiming.TICK_MS) * TitleTiming.TICK_MS;
-        long distance = Math.max(1, delta(4)) + 1;
-        long origin = style.startMs;
-        for (long point : new long[]{0, origin, origin + style.timing.enterMs(),
-                origin + style.timing.exitStartMs(), origin + style.timing.totalMs()}) {
-            if (Math.abs(point - ms) < distance) {
-                distance = Math.abs(point - ms);
-                best = point;
-            }
+    // 整段移动时两头竞争同一条辅助线。只有没有命中精确目标时才把左端按刻取整。
+    static final class Alignment {
+        private final long raw, length;
+        private long distance;
+        long time, guide = -1;
+
+        Alignment(long raw, long length, long distance, boolean snap) {
+            this.raw = raw;
+            this.length = length;
+            this.distance = distance;
+            time = Math.max(0, snap ? Math.round(raw / (double) TitleTiming.TICK_MS) * TitleTiming.TICK_MS : raw);
         }
-        if (clips) {
+
+        void consider(long point) {
+            long left = Math.abs(point - raw);
+            long right = Math.abs(point - (raw + length));
+            boolean tail = right < left && point >= length;
+            long delta = tail ? right : left;
+            if (delta >= distance) return;
+            distance = delta;
+            time = tail ? point - length : point;
+            guide = point;
+        }
+    }
+
+    long snap(long ms, Clip exclude, boolean clips) {
+        return align(ms, 0, -1, clips ? Collections.singleton(exclude) : null, -1).time;
+    }
+
+    // 拖动标记时排除自身，移动一组片段时排除全部随行片段，避免吸回上一帧的位置。
+    Alignment align(long ms, long length, long head, Collection<Clip> moving, long movingMarker) {
+        boolean active = snap.getAsBoolean();
+        Alignment result = new Alignment(ms, length, Math.max(1, delta(4)) + 1, active);
+        if (!active) return result;
+        if (head >= 0) result.consider(head);
+        long origin = style.startMs;
+        result.consider(0);
+        result.consider(origin);
+        result.consider(origin + style.timing.enterMs());
+        result.consider(origin + style.timing.exitStartMs());
+        result.consider(origin + style.timing.totalMs());
+        if (moving != null) {
             for (TitleAudio.Track track : style.audio) {
                 for (TitleAudio.Clip item : track.clips) {
-                    if (item.time == exclude) continue;
-                    long a = item.time.start(style), b = item.time.end(style);
-                    long point = Math.abs(a - ms) < Math.abs(b - ms) ? a : b;
-                    if (Math.abs(point - ms) < distance) {
-                        distance = Math.abs(point - ms);
-                        best = point;
-                    }
+                    if (moving.contains(item.time)) continue;
+                    long start = item.time.start(style);
+                    result.consider(start);
+                    result.consider(start + item.time.length(style));
                 }
             }
             for (Layer layer : style.layers) {
                 for (Clip clip : layer.clips) {
-                    if (clip == exclude) continue;
-                    long a = clip.start(style), b = clip.end(style);
-                    long point = Math.abs(a - ms) < Math.abs(b - ms) ? a : b;
-                    if (Math.abs(point - ms) < distance) {
-                        distance = Math.abs(point - ms);
-                        best = point;
-                    }
+                    if (moving.contains(clip)) continue;
+                    long start = clip.start(style);
+                    result.consider(start);
+                    result.consider(start + clip.length(style));
                 }
             }
         }
-        for (long marker : style.markers) {
-            if (Math.abs(marker - ms) < distance) {
-                distance = Math.abs(marker - ms);
-                best = marker;
-            }
-        }
-        return Math.max(0, best);
+        for (long marker : style.markers) if (marker != movingMarker) result.consider(marker);
+        return result;
     }
 }

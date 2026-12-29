@@ -21,19 +21,28 @@ final class TitleShortcuts {
     void clearLayerClipboard() { layers = Collections.emptyList(); }
 
     void pressed(String id) {
-        if (id.equals("canvas") || id.startsWith("track_") && !id.equals("track_height")
+        boolean page = id.startsWith("tab_") || id.startsWith("view_");
+        boolean canvas = id.equals("canvas") || id.startsWith("track_") && !id.equals("track_height")
                 || id.equals("select_all") || id.equals("add_layer") || id.equals("insert_component")
                 || id.equals("duplicate") || id.equals("group") || id.equals("ungroup")
                 || id.equals("show_component") || id.equals("jump_component") || id.equals("save_component")
-                || id.equals("save_motion") || id.equals("link_component") || id.equals("show_arrange") || id.equals("jump_arrange")) focus = Focus.CANVAS;
-        else if (id.startsWith("lane_") || id.startsWith("clip_") || id.equals("new_clip") || id.equals("copy_clip")
-                || id.equals("delete_clip") || id.equals("split")) focus = Focus.CLIP;
+                || id.equals("save_motion") || id.equals("link_component") || id.equals("show_arrange") || id.equals("jump_arrange");
+        boolean clipControl = id.startsWith("clip_") || id.equals("new_clip") || id.equals("copy_clip")
+                || id.equals("delete_clip") || id.equals("split") || id.equals("audio_clip");
+        if (page) work.tracks.razor = false;
+        if (page || canvas || clipControl || id.startsWith("audio_track_") || id.equals("style") || id.startsWith("key_"))
+            work.tracks.clips.reset();
+        if (canvas) focus = Focus.CANVAS;
+        else if (id.startsWith("lane_") || id.startsWith("audio_lane_") || clipControl
+                || id.equals("tool") || id.equals("razor")) focus = Focus.CLIP;
         else if (id.startsWith("key_") || id.startsWith("channel_") || id.startsWith("point_")
                 || id.equals("view_keys") || id.equals("view_curve") || id.equals("view_batch")
                 || id.startsWith("batch_")) focus = Focus.KEYS;
         else if (id.equals("view_tracks") || id.equals("tab_create") || id.equals("style")) focus = Focus.LAYERS;
         else if ((id.equals("seek") || id.equals("ruler")) && focus == Focus.CANVAS) focus = Focus.LAYERS;
     }
+
+    boolean timelineFocus() { return focus == Focus.CLIP || focus == Focus.KEYS; }
 
     private boolean audio() { return work.studio.audio(); }
     private boolean joint() {
@@ -73,6 +82,18 @@ final class TitleShortcuts {
 
     // 定位、切换工具和缩放都不需要深拷贝整个工程。
     boolean navigate(int key, boolean ctrl, boolean shift) {
+        if (key == 256 && work.tracks.razor) {
+            work.tracks.razor = false;
+            return true;
+        }
+        if (key == 256 && work.tracks.clips.active()) {
+            work.tracks.clips.reset();
+            return true;
+        }
+        if (ctrl && key == 65 && clipFocus()) {
+            work.tracks.clips.selectAll();
+            return true;
+        }
         if (shift && !ctrl && key == 85 && (audio() || !work.studio.legacy())) {
             work.jointKeys();
             focus = Focus.KEYS;
@@ -101,12 +122,16 @@ final class TitleShortcuts {
         } else if (key == 83) work.tracks.snap = !work.tracks.snap;
         else if (key == 61 || key == 334 || key == 45 || key == 333 || key == 92) {
             work.tracks.zoomKey(key == 92 ? 0 : key == 45 || key == 333 ? -1 : 1);
-        } else if (key == 86 || key == 66 || key == 78 || key == 82) {
-            if (audio() || work.studio.legacy()) return false;
-            work.tracks.tool(key == 86 ? 0 : key == 66 ? 1 : key == 78 ? 2 : 3);
+        } else if (key == 67 || key == 86 || key == 66 || key == 78 || key == 82) {
+            if (audio() ? key != 67 && key != 86 : work.studio.legacy()) return false;
+            work.clipTool(key == 67 ? TitleTracksPanel.RAZOR : key == 86 ? 0 : key == 66 ? 1 : key == 78 ? 2 : 3);
             focus = Focus.CLIP;
         } else return false;
         return true;
+    }
+
+    private boolean clipFocus() {
+        return audio() ? work.audio.page == 0 : focus == Focus.CLIP && !work.tracks.keysVisible();
     }
 
     // 返回一次完整的编辑操作，交给面板统一记录历史并更新未保存标志。
@@ -122,6 +147,18 @@ final class TitleShortcuts {
         if (alt && !ctrl && (key == 263 || key == 262) && keys()) {
             int delta = (key == 263 ? -1 : 1) * (shift ? 10 : 1);
             return () -> (audio() ? work.audio.keys : work.tracks.keys).nudge(delta);
+        }
+        if (ctrl && shift && !audio() && (key == 67 || key == 86)) return () -> format(key == 67);
+        if (clipFocus()) {
+            TitleClipSelection clips = work.tracks.clips;
+            if (ctrl && !shift && key == 75 && clips.active()) return clips::split;
+            if (alt && !ctrl && (key == 263 || key == 262))
+                return () -> clips.nudge((key == 263 ? -1 : 1) * (shift ? 10 : 1));
+            if (ctrl && key == 86 && clips.canPaste()) return () -> clips.edit(key);
+            if (clips.active() && (key == 261 || ctrl && (key == 67 || key == 68 || key == 88)))
+                return () -> clips.edit(key);
+            if (ctrl && (key == 67 || key == 88)) clips.clearClipboard();
+            if (ctrl && key == 86) clips.reset();
         }
         if (!ctrl && key == 77 && !work.panel.editingComponent()) return work.tracks::marker;
         if (!ctrl && key == 298 && keys()) return () -> (audio() ? work.audio.keys : work.tracks.keys).ease();
@@ -143,7 +180,6 @@ final class TitleShortcuts {
             work.shortcut(key, shift);
             focus = Focus.CANVAS;
         };
-        if (ctrl && shift && !audio() && (key == 67 || key == 86)) return () -> format(key == 67);
         if (key != 261 && !(ctrl && (key == 67 || key == 68 || key == 86 || key == 88))) return null;
         if (keys()) return () -> (audio() ? work.audio.keys : work.tracks.keys).shortcut(key);
         if (audio()) return () -> work.audio.shortcut(key);
@@ -160,7 +196,7 @@ final class TitleShortcuts {
     }
 
     // 倒序遍历原片段，避免再次分割刚插入的右段，所有操作只占一步历史。
-    private void splitAll() {
+    void splitAll() {
         Style style = work.style();
         long cut = work.transport.position();
         Clip selected = work.clip();

@@ -14,11 +14,16 @@ final class TitleHelp {
                     {"@drag", "help_numeric"}, {"↑ ↓ / Shift", "help_step"}, {"Esc", "help_cancel"}
             }, {
                     {"Ctrl + @drag", "duplicate"}, {"Ctrl / Shift", "multi"}, {"Shift + @drag", "help_constrain"},
-                    {"Alt + @drag", "help_free"}, {"← ↑ ↓ →", "help_nudge"}, {"Shift + ← ↑ ↓ →", "help_nudge10"},
+                    {"Alt", "pick_below"}, {"Alt + @drag", "help_free"},
+                    {"← ↑ ↓ →", "help_nudge"}, {"Shift + ← ↑ ↓ →", "help_nudge10"},
                     {"@wheel", "zoom"}, {"@middle", "help_pan"}, {"@right", "content", "view"},
                     {"Ctrl+G / Ctrl+Shift+G", "group", "ungroup"}, {"Ctrl+D", "duplicate"},
                     {"Ctrl+Shift+C / V", "help_format"}, {"Ctrl+X/C/V", "help_clipboard"}, {"Esc", "help_cancel"}
             }, {
+                    {"@right", "timeline_menu"}, {"C / V", "razor", "trim"},
+                    {"C", "razor_hint"}, {"Shift + @drag", "clip_pick"}, {"Ctrl + @drag", "clip_copy_drag"},
+                    {"Alt + ← / →", "clip_nudge"},
+                    {"@drag", "marker_drag"},
                     {"Ctrl+K", "split", "clip"}, {"Ctrl+Shift+K", "help_split_all"}, {"M", "marker"},
                     {"Ctrl+← / →", "help_markers"}, {"J / K", "help_keys"}, {"↑ / ↓", "help_edges"},
                     {"Shift / Ctrl + @drag", "key_marquee"}, {"Alt + @drag", "key_stretch"},
@@ -59,7 +64,8 @@ final class TitleHelp {
 
     void open(boolean paint, boolean color, TitleStudioPanel studio) {
         visible = true;
-        select(color ? 4 : paint ? 3 : studio.audio() ? 2 : studio.creating() ? 1 : 0);
+        boolean timeline = studio.audio() || studio.creating() && panel.workspace.shortcuts.timelineFocus();
+        select(color ? 4 : paint ? 3 : timeline ? 2 : studio.creating() ? 1 : 0);
     }
 
     private void select(int page) {

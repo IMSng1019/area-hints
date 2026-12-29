@@ -1,5 +1,6 @@
 package areahint.recolor;
 
+import areahint.util.ChatColorPicker;
 import areahint.util.TextEventCompat;
 
 import areahint.data.AreaData;
@@ -70,55 +71,8 @@ public class RecolorUI {
         client.player.sendMessage(Text.of(I18nManager.translate("gui.prompt.color")), false);
         client.player.sendMessage(Text.of(""), false);
 
-        // 第一行颜色按钮
-        MutableText row1 = Text.empty()
-            .append(createColorButton(I18nManager.translate("gui.message.general_24"), "#FFFFFF", "§f"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_23"), "#808080", "§7"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_18"), "#555555", "§8"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_31"), "#000000", "§0"));
-
-        // 第二行颜色按钮
-        MutableText row2 = Text.empty()
-            .append(createColorButton(I18nManager.translate("gui.message.general_19"), "#AA0000", "§4"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_27"), "#FF5555", "§c"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_25"), "#FF55FF", "§d"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_17"), "#FFAA00", "§6"));
-
-        // 第三行颜色按钮
-        MutableText row3 = Text.empty()
-            .append(createColorButton(I18nManager.translate("gui.message.general_30"), "#FFFF55", "§e"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_28"), "#55FF55", "§a"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_20"), "#00AA00", "§2"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_13"), "#55FFFF", "§b"));
-
-        // 第四行颜色按钮
-        MutableText row4 = Text.empty()
-            .append(createColorButton(I18nManager.translate("gui.message.general_22"), "#00AAAA", "§3"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_29"), "#5555FF", "§9"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_21"), "#0000AA", "§1"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_26"), "#AA00AA", "§5"));
-
-        // 闪烁效果按钮行
-        MutableText row5 = Text.empty()
-            .append(createColorButton(I18nManager.translate("gui.message.general_15"), "FLASH_BW_ALL", "§7"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_14"), "FLASH_RAINBOW_ALL", "§b"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_12"), "FLASH_BW_CHAR", "§8"))
-            .append(Text.of("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_11"), "FLASH_RAINBOW_CHAR", "§d"));
+        ChatColorPicker.show(client, "/areahint recolor ",
+            name -> I18nManager.translate("addhint.prompt.general") + name + I18nManager.translate("gui.message.color"));
 
         // 取消按钮
         MutableText cancelButton = Text.literal(I18nManager.translate("command.error.cancel"))
@@ -127,13 +81,6 @@ public class RecolorUI {
                 .withHoverEvent(TextEventCompat.showText(Text.of(I18nManager.translate("gui.message.cancel_2"))))
                 .withColor(Formatting.RED));
 
-        client.player.sendMessage(row1, false);
-        client.player.sendMessage(row2, false);
-        client.player.sendMessage(row3, false);
-        client.player.sendMessage(row4, false);
-        client.player.sendMessage(Text.of(""), false);
-        client.player.sendMessage(Text.of(I18nManager.translate("gui.message.general_4")), false);
-        client.player.sendMessage(row5, false);
         client.player.sendMessage(Text.of(""), false);
         client.player.sendMessage(cancelButton, false);
     }
@@ -173,18 +120,6 @@ public class RecolorUI {
 
         client.player.sendMessage(buttonRow, false);
         client.player.sendMessage(Text.of(I18nManager.translate("gui.prompt.confirm")), false);
-    }
-
-    /**
-     * 创建颜色选择按钮
-     */
-    private static MutableText createColorButton(String colorName, String colorValue, String minecraftColor) {
-        return Text.literal(minecraftColor + "[" + colorName + "]")
-            .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand(
-                    "/areahint recolor color " + colorValue))
-                .withHoverEvent(TextEventCompat.showText(
-                    Text.of(I18nManager.translate("addhint.prompt.general") + colorName + I18nManager.translate("gui.message.color")))));
     }
 
     /**

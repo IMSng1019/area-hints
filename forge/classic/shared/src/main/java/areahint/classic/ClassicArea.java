@@ -1,6 +1,7 @@
 package areahint.classic;
 
 import areahint.classic.ClassicPenPath.Vertex;
+import areahint.util.ColorUtil;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -95,10 +96,13 @@ final class ClassicArea {
         return text.trim().isEmpty() ? null : text;
     }
 
-    // 旧版原版标题支持十六色，加载时将 RGB 投影到最近的原版颜色。
-    private static final int[] PALETTE = {0x000000, 0x0000aa, 0x00aa00, 0x00aaaa,
-            0xaa0000, 0xaa00aa, 0xffaa00, 0xaaaaaa, 0x555555, 0x5555ff, 0x55ff55,
-            0x55ffff, 0xff5555, 0xff55ff, 0xffff55, 0xffffff};
+    // 按原版 §0～§f 排列，保留自定义色与多个色号距离相同时的旧版选择顺序。
+    private static final int[] PALETTE = new int[16];
+    static {
+        for (ColorUtil.Preset preset : ColorUtil.PRESETS) {
+            if (preset.rgb() >= 0) PALETTE[Character.digit(preset.code().charAt(1),16)] = preset.rgb();
+        }
+    }
 
     static String colored(String text, String color) {
         if (text == null || color == null || !color.matches("#[0-9a-fA-F]{6}")) return text;

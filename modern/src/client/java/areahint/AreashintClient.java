@@ -26,6 +26,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -615,20 +616,21 @@ public class AreashintClient implements ClientModInitializer {
 		}
 		lastTitleText = areaName;
 		TitleContent title = titleContent(area, areaName);
-		renderManager.showAreaTitle(title.text(), title.color(), title.subtitle(), title.subtitleColor());
+		renderManager.showAreaParts(title.text(), title.parts(), title.subtitle(), title.subtitleColor());
 	}
 
-	// 原主字幕保留旧版格式码与颜色映射，确保未改排版时预览和 HUD 相同。
-	public record TitleContent(String text, String color, String subtitle, String subtitleColor) {}
+	// 去重仍使用原格式化文本，预览和 HUD 共享同一份域名颜色分段。
+	public record TitleContent(String text, List<TitleContext.Part> parts, String subtitle, String subtitleColor) {}
 
 	private static TitleContent titleContent(AreaData area, String areaName) {
 		if (areaName != null) {
-			return new TitleContent(areaName, area.getColor(), getAreaSubtitle(area), getAreaSubtitleColor(area));
+			return new TitleContent(areaName, areaDetector.titleParts(area, areaName),
+					getAreaSubtitle(area), getAreaSubtitleColor(area));
 		}
 		String id = currentDimension.toString();
 		String name = areahint.dimensional.ClientDimensionalNameManager.getDimensionalName(id);
 		String color = areahint.dimensional.ClientDimensionalNameManager.getDimensionalColor(id);
-		return new TitleContent(name, color != null ? color : "#FFFFFF", null, null);
+		return new TitleContent(name, List.of(new TitleContext.Part(name, color)), null, null);
 	}
 
 	private static TitleContext titleContext(AreaData area) {

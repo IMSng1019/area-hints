@@ -39,6 +39,9 @@ abstract class BaseEasyAddScreen extends Screen implements ClassicEasyAddPage.Wi
     @Override public void text(String value,int x,int y,int w) {
         labels.add(() -> label(font.trimStringToWidth(value,w),x,y,0xffeeeeee));
     }
+    @Override public void sample(String color,int x,int y) {
+        labels.add(() -> ClassicEasyAddPage.drawSample(color,x,y,System.currentTimeMillis(),this::label));
+    }
     @Override public void execute(String... args) { ClientEditor.easy(args); }
     void drawLabels() {
         for (Runnable label : labels) label.run();

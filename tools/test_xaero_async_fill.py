@@ -476,6 +476,8 @@ def main() -> int:
             ]
             for relative in production:
                 content = source_text(branch / relative, args.source_ref)
+                if content is None and relative == "main/java/areahint/util/ColorUtil.java":
+                    content = source_text(Path("src") / relative, args.source_ref)
                 if content is not None:
                     sources[relative.split("/java/", 1)[1]] = content
             for relative, content in sources.items():

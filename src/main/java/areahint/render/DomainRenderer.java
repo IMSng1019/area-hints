@@ -1,6 +1,7 @@
 package areahint.render;
 
 import areahint.data.AreaData;
+import areahint.titleeditor.TitleContext.Part;
 import areahint.util.ColorUtil;
 import areahint.util.AreaDataConverter;
 
@@ -44,6 +45,28 @@ public class DomainRenderer {
         return buildColoredDisplayText(domainChain);
     }
     
+    // 旧版格式化字符串与实际绘制必须按同一规则选择要显示的层级。
+    public static boolean showsPath(AreaData area, String style) {
+        return "full".equals(style) || ("mixed".equals(style) && area.getLevel() == 2);
+    }
+
+    // 仅在开始播放或打开预览时取一次分段，避免白色分隔符覆盖下一级的闪烁色。
+    public static List<Part> titleParts(AreaData area, Map<String, AreaData> areaIndex, String style, String formatted) {
+        if (showsPath(area, style)) {
+            List<AreaData> chain = buildDomainChain(area, areaIndex);
+            if (chain.stream().anyMatch(node -> ColorUtil.isFlashColor(node.getColor()))) {
+                List<Part> parts = new ArrayList<>();
+                for (AreaData item : chain) {
+                    if (!parts.isEmpty()) parts.add(new Part("·", "#FFFFFF"));
+                    parts.add(new Part(AreaDataConverter.getDisplayName(item), item.getColor()));
+                }
+                return List.copyOf(parts);
+            }
+        }
+        // 静态路径保留原版格式码与原有字体测宽规则，单独的闪烁域名直接使用自身模式。
+        return List.of(new Part(formatted, area.getColor()));
+    }
+
     /**
      * 构建name到AreaData的索引（供需要反复构建显示文本的调用方复用）
      * @param allAreas 所有区域数据
@@ -230,4 +253,4 @@ public class DomainRenderer {
             return String.join("\n", errors);
         }
     }
-} 
+}

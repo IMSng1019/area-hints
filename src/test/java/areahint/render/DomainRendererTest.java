@@ -1,6 +1,7 @@
 package areahint.render;
 
 import areahint.data.AreaData;
+import areahint.titleeditor.TitleContext.Part;
 import areahint.util.ColorUtil;
 import org.junit.jupiter.api.Test;
 
@@ -19,6 +20,34 @@ class DomainRendererTest {
 
         // 联合域名保留原有空格，空白联合域名回退实际名称，闪烁颜色不写入静态颜色代码。
         assertBothOverloads("§c根域§r§f·§a 联合域 §r§f·叶域", leaf, List.of(root, child, leaf));
+    }
+
+    @Test
+    void animatedPathKeepsEachModeAndSeparatorsIndependent() {
+        AreaData root = area("根域", 1, null, null, ColorUtil.FLASH_BW_ALL);
+        AreaData child = area("实际子域", 2, "根域", "联合域", "#55FF55");
+        AreaData leaf = area("叶域", 3, "实际子域", null, ColorUtil.FLASH_RAINBOW_CHAR);
+        Map<String, AreaData> index = DomainRenderer.buildAreaIndex(List.of(root, child, leaf));
+        Part dot = new Part("·", "#FFFFFF");
+
+        assertEquals(List.of(new Part("根域", ColorUtil.FLASH_BW_ALL), dot, new Part("联合域", "#55FF55"),
+                        dot, new Part("叶域", ColorUtil.FLASH_RAINBOW_CHAR)),
+                DomainRenderer.titleParts(leaf, index, "full", DomainRenderer.buildDomainDisplayText(leaf, index)));
+        assertEquals(List.of(new Part("根域", ColorUtil.FLASH_BW_ALL), dot, new Part("联合域", "#55FF55")),
+                DomainRenderer.titleParts(child, index, "mixed", DomainRenderer.buildDomainDisplayText(child, index)));
+        for (String style : List.of("mixed", "simple")) {
+            assertEquals(List.of(new Part("叶域", ColorUtil.FLASH_RAINBOW_CHAR)),
+                    DomainRenderer.titleParts(leaf, index, style, DomainRenderer.getSimpleDomainText(leaf)));
+        }
+    }
+
+    @Test
+    void staticPathRetainsLegacyFormatting() {
+        AreaData root = area("根域", 1, null, null, "#FF5555");
+        AreaData child = area("子域", 2, "根域", null, "#55FF55");
+        Map<String, AreaData> index = DomainRenderer.buildAreaIndex(List.of(root, child));
+        String formatted = DomainRenderer.buildDomainDisplayText(child, index);
+        assertEquals(List.of(new Part(formatted, "#55FF55")), DomainRenderer.titleParts(child, index, "full", formatted));
     }
 
     @Test

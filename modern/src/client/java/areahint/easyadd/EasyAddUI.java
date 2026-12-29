@@ -1,5 +1,6 @@
 package areahint.easyadd;
 
+import areahint.util.ChatColorPicker;
 import areahint.util.TextEventCompat;
 
 import areahint.data.AreaData;
@@ -328,54 +329,8 @@ public class EasyAddUI {
         client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate("easyadd.message.area.color")));
         client.player.sendSystemMessage(Component.nullToEmpty(""));
         
-        // 第一行颜色按钮
-        MutableComponent row1 = Component.empty()
-            .append(createColorButton(I18nManager.translate("gui.message.general_24"), "#FFFFFF", "§f"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_23"), "#808080", "§7"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_18"), "#555555", "§8"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_31"), "#000000", "§0"));
-        
-        // 第二行颜色按钮
-        MutableComponent row2 = Component.empty()
-            .append(createColorButton(I18nManager.translate("gui.message.general_19"), "#AA0000", "§4"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_27"), "#FF0000", "§c"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_25"), "#FF55FF", "§d"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_17"), "#FFAA00", "§6"));
-        
-        // 第三行颜色按钮
-        MutableComponent row3 = Component.empty()
-            .append(createColorButton(I18nManager.translate("gui.message.general_30"), "#FFFF55", "§e"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_28"), "#55FF55", "§a"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_20"), "#00AA00", "§2"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_13"), "#55FFFF", "§b"));
-        
-        // 第四行颜色按钮
-        MutableComponent row4 = Component.empty()
-            .append(createColorButton(I18nManager.translate("gui.message.general_22"), "#00AAAA", "§3"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_29"), "#5555FF", "§9"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_21"), "#0000AA", "§1"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_26"), "#AA00AA", "§5"));
-        // 闪烁效果按钮行
-        MutableComponent row5 = Component.empty()
-            .append(createColorButton(I18nManager.translate("gui.message.general_15"), "FLASH_BW_ALL", "§7"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_14"), "FLASH_RAINBOW_ALL", "§b"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_12"), "FLASH_BW_CHAR", "§8"))
-            .append(Component.nullToEmpty("  "))
-            .append(createColorButton(I18nManager.translate("gui.message.general_11"), "FLASH_RAINBOW_CHAR", "§d"));
+        ChatColorPicker.show(client, commandRoot(),
+            name -> I18nManager.translate("addhint.prompt.general") + name + I18nManager.translate("dividearea.message.area.color"));
 
         // 取消按钮
         MutableComponent cancelButton = Component.literal(I18nManager.translate("command.error.cancel"))
@@ -384,28 +339,8 @@ public class EasyAddUI {
                 .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(cancelHint())))
                 .withColor(ChatFormatting.RED));
 
-        client.player.sendSystemMessage(row1);
-        client.player.sendSystemMessage(row2);
-        client.player.sendSystemMessage(row3);
-        client.player.sendSystemMessage(row4);
-        client.player.sendSystemMessage(Component.nullToEmpty(""));
-        client.player.sendSystemMessage(Component.nullToEmpty(I18nManager.translate("gui.message.general_4")));
-        client.player.sendSystemMessage(row5);
         client.player.sendSystemMessage(Component.nullToEmpty(""));
         client.player.sendSystemMessage(cancelButton);
-    }
-    
-    /**
-     * 创建颜色选择按钮
-     */
-    private static MutableComponent createColorButton(String colorName, String colorValue, String minecraftColor) {
-        String command = commandRoot() + "color " + colorValue;
-        
-        return Component.literal(minecraftColor + "[" + colorName + "]")
-            .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand(command))
-                .withHoverEvent(TextEventCompat.showText(
-                    Component.nullToEmpty(I18nManager.translate("addhint.prompt.general") + colorName + I18nManager.translate("dividearea.message.area.color")))));
     }
     
     /**

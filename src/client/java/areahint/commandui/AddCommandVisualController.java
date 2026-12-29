@@ -214,7 +214,7 @@ public final class AddCommandVisualController {
     private static void openCustomColor(Screen parent, AddAreaDraft draft, String errorKey) {
         setScreen(new WizardTextInputScreen(parent, titleKey(),
             List.of(new WizardTextInputScreen.FieldSpec("commandui.color.custom.label",
-                "commandui.color.custom.placeholder", draft.color, 16)),
+                "commandui.color.custom.placeholder", draft.color, 32)),
             "commandui.color.custom.prompt",
             "commandui.color.custom.detail",
             errorKey,

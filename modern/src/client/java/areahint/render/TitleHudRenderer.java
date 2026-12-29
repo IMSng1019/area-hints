@@ -8,6 +8,7 @@ import areahint.titleeditor.TitleProject;
 import areahint.titleeditor.TitleContext;
 import areahint.titleeditor.TitleSequence;
 import areahint.titleeditor.TitleTiming;
+import java.util.List;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -20,7 +21,7 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
     private boolean audio;
     private long pausedAt = -1, pausedMs;
     private int generation;
-    private String currentColor;
+    private List<TitleContext.Part> currentParts;
     private String currentSubtitleColor;
 
     TitleHudRenderer(Minecraft client, boolean cpu, String id) {
@@ -85,13 +86,17 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
 
     @Override
     public final void renderTitle(String title, String color, String subtitle, String subtitleColor) {
+        renderParts(title, List.of(new TitleContext.Part(title, color)), subtitle, subtitleColor);
+    }
+
+    final void renderParts(String title, List<TitleContext.Part> parts, String subtitle, String subtitleColor) {
         // 只在触发时读取工程，打开草稿或应用新时长不会重置正在播放的时间轴。
         if (audio) clearTitle();
         sequence.clear();
         TitleProject project = ClientConfig.getTitleProject();
         TitleTiming timing = project == null ? null : project.timing();
         if (!start(title, subtitle, timing, clockMs(timing))) return;
-        currentColor = color == null ? "#FFFFFF" : color;
+        currentParts = parts;
         currentSubtitleColor = subtitleColor == null ? "#FFFFFF" : subtitleColor;
         AreashintClient.LOGGER.info("{}: 开始显示区域标题: {}", getClass().getSimpleName(), title);
     }
@@ -110,7 +115,7 @@ abstract class TitleHudRenderer extends TitlePlayback implements RenderManager.I
             return;
         }
         if (!sample(clockMs())) return;
-        TitlePreviewRenderer.drawFrame(context, width, height, currentText, currentColor, currentSubtitle,
+        TitlePreviewRenderer.drawFrame(context, width, height, currentParts, currentSubtitle,
                 currentSubtitleColor, ClientConfig.getTitleSize(), ClientConfig.getSubtitleSize(),
                 cpu, lastAlpha, lastYOffset, colorTimeMs, ClientConfig.titleFont(), false);
     }

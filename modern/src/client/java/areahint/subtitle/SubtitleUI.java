@@ -1,5 +1,6 @@
 package areahint.subtitle;
 
+import areahint.util.ChatColorPicker;
 import areahint.util.TextEventCompat;
 
 import areahint.data.AreaData;
@@ -133,22 +134,8 @@ public class SubtitleUI {
         client.player.sendSystemMessage(Component.literal(tr("subtitle.ui.field.current_color", area.getSubtitleColor())));
         client.player.sendSystemMessage(Component.nullToEmpty(""));
 
-        client.player.sendSystemMessage(colorRow(
-            colorButton(commandPrefix, "subtitle.ui.color.white", "#FFFFFF", "§f"), colorButton(commandPrefix, "subtitle.ui.color.gray", "#808080", "§7"),
-            colorButton(commandPrefix, "subtitle.ui.color.dark_gray", "#555555", "§8"), colorButton(commandPrefix, "subtitle.ui.color.black", "#000000", "§0")));
-        client.player.sendSystemMessage(colorRow(
-            colorButton(commandPrefix, "subtitle.ui.color.dark_red", "#AA0000", "§4"), colorButton(commandPrefix, "subtitle.ui.color.red", "#FF5555", "§c"),
-            colorButton(commandPrefix, "subtitle.ui.color.pink", "#FF55FF", "§d"), colorButton(commandPrefix, "subtitle.ui.color.gold", "#FFAA00", "§6")));
-        client.player.sendSystemMessage(colorRow(
-            colorButton(commandPrefix, "subtitle.ui.color.yellow", "#FFFF55", "§e"), colorButton(commandPrefix, "subtitle.ui.color.green", "#55FF55", "§a"),
-            colorButton(commandPrefix, "subtitle.ui.color.dark_green", "#00AA00", "§2"), colorButton(commandPrefix, "subtitle.ui.color.aqua", "#55FFFF", "§b")));
-        client.player.sendSystemMessage(colorRow(
-            colorButton(commandPrefix, "subtitle.ui.color.dark_aqua", "#00AAAA", "§3"), colorButton(commandPrefix, "subtitle.ui.color.blue", "#5555FF", "§9"),
-            colorButton(commandPrefix, "subtitle.ui.color.dark_blue", "#0000AA", "§1"), colorButton(commandPrefix, "subtitle.ui.color.purple", "#AA00AA", "§5")));
-        client.player.sendSystemMessage(Component.nullToEmpty(""));
-        client.player.sendSystemMessage(colorRow(
-            colorButton(commandPrefix, "subtitle.ui.color.flash_bw_all", "FLASH_BW_ALL", "§7"), colorButton(commandPrefix, "subtitle.ui.color.flash_rainbow_all", "FLASH_RAINBOW_ALL", "§b"),
-            colorButton(commandPrefix, "subtitle.ui.color.flash_bw_char", "FLASH_BW_CHAR", "§8"), colorButton(commandPrefix, "subtitle.ui.color.flash_rainbow_char", "FLASH_RAINBOW_CHAR", "§d")));
+        ChatColorPicker.show(client, "/areahint " + commandPrefix + " ",
+            name -> tr("subtitle.ui.hover.select_color", name));
         client.player.sendSystemMessage(Component.nullToEmpty(""));
         client.player.sendSystemMessage(createCancelButton(commandPrefix));
     }
@@ -246,23 +233,6 @@ public class SubtitleUI {
             default:
                 return size;
         }
-    }
-
-    private static MutableComponent colorRow(MutableComponent first, MutableComponent second, MutableComponent third, MutableComponent fourth) {
-        return Component.empty()
-            .append(first).append(Component.nullToEmpty("  "))
-            .append(second).append(Component.nullToEmpty("  "))
-            .append(third).append(Component.nullToEmpty("  "))
-            .append(fourth);
-    }
-
-    private static MutableComponent colorButton(String commandPrefix, String displayNameKey, String colorValue, String colorCode) {
-        String displayName = tr(displayNameKey);
-        return Component.literal(colorCode + "[" + displayName + "]")
-            .setStyle(Style.EMPTY
-                .withClickEvent(TextEventCompat.runCommand(
-                    "/areahint " + commandPrefix + " color " + colorValue))
-                .withHoverEvent(TextEventCompat.showText(Component.literal(tr("subtitle.ui.hover.select_color", displayName)))));
     }
 
     private static MutableComponent sizeButton(String commandPrefix, String sizeValue, String colorCode) {

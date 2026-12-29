@@ -1,6 +1,7 @@
 package areahint.render;
 
 import areahint.util.ColorUtil;
+import areahint.util.ColorUtil.Preset;
 
 /**
  * 闪烁颜色动画辅助类
@@ -10,13 +11,13 @@ public class FlashColorHelper {
 
     // 黑白灰颜色序列 (黑→深灰→灰→白)
     private static final int[] BW_COLORS = {
-        0x000000, 0x555555, 0xAAAAAA, 0xFFFFFF
+        Preset.BLACK.rgb(), Preset.DARK_GRAY.rgb(), Preset.GRAY.rgb(), Preset.WHITE.rgb()
     };
 
     // 彩虹颜色序列 (红→橙→黄→绿→青→蓝→紫→粉)
     private static final int[] RAINBOW_COLORS = {
-        0xFF5555, 0xFFAA00, 0xFFFF55, 0x55FF55,
-        0x55FFFF, 0x5555FF, 0xAA00AA, 0xFF55FF
+        Preset.RED.rgb(), Preset.GOLD.rgb(), Preset.YELLOW.rgb(), Preset.GREEN.rgb(),
+        Preset.AQUA.rgb(), Preset.BLUE.rgb(), Preset.PURPLE.rgb(), Preset.PINK.rgb()
     };
 
     // 渐变周期（毫秒）
@@ -36,6 +37,11 @@ public class FlashColorHelper {
     public static boolean isPerCharMode(String color) {
         return ColorUtil.FLASH_BW_CHAR.equals(color)
             || ColorUtil.FLASH_RAINBOW_CHAR.equals(color);
+    }
+
+    // 选色预览和标题使用同一时刻、同一字符索引，整体模式忽略索引。
+    public static int getFlashColor(String mode, long timeMs, int charIndex) {
+        return isPerCharMode(mode) ? getCharColor(mode, timeMs, charIndex) : getWholeColor(mode, timeMs);
     }
 
     /**
@@ -71,7 +77,7 @@ public class FlashColorHelper {
         // ping-pong: 正向走完再反向走回
         int segments = colors.length - 1;
         long fullCycle = cycleMs * 2; // 正向+反向
-        float pos = (float) (timeMs % fullCycle) / cycleMs;
+        float pos = (float) Math.floorMod(timeMs, fullCycle) / cycleMs;
         if (pos > 1.0f) {
             pos = 2.0f - pos; // 反向
         }

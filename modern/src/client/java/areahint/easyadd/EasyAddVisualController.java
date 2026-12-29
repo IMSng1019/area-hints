@@ -1,13 +1,13 @@
 package areahint.easyadd;
 
 import areahint.commandui.CommandUiActions;
+import areahint.commandui.CommandUiData;
 import areahint.commandui.WizardOptionScreen;
 import areahint.commandui.WizardSelectionListScreen;
 import areahint.commandui.WizardTextInputScreen;
 import areahint.data.AreaData;
 import areahint.i18n.I18nManager;
 import areahint.util.AreaDataConverter;
-import areahint.util.ColorUtil;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -201,7 +201,8 @@ public final class EasyAddVisualController {
             EasyAddManager.getInstance().titleKey("color"),
             "commandui.easyadd.color.prompt",
             "commandui.easyadd.color.detail",
-            colorOptions(),
+            CommandUiData.colorOptions(EasyAddManager.getInstance()::handleColorSelection,
+                () -> showCustomColorScreen(null)),
             () -> EasyAddManager.getInstance().cancelEasyAdd()));
     }
 
@@ -213,7 +214,7 @@ public final class EasyAddVisualController {
         areahint.util.ClientScreenCompat.setScreen(client, new WizardTextInputScreen(parentScreen,
             EasyAddManager.getInstance().titleKey("color.custom"),
             List.of(new WizardTextInputScreen.FieldSpec("commandui.easyadd.color.custom.label",
-                "commandui.easyadd.color.custom.placeholder", "#FFFFFF", 16)),
+                "commandui.easyadd.color.custom.placeholder", "#FFFFFF", 32)),
             "commandui.easyadd.color.custom.prompt",
             "commandui.easyadd.color.custom.detail",
             errorKey,
@@ -237,43 +238,4 @@ public final class EasyAddVisualController {
         int maxY = points.stream().mapToInt(BlockPos::getY).max().orElse(0);
         return I18nManager.translate("commandui.easyadd.altitude.prompt.range", minY, maxY);
     }
-
-    private static List<WizardOptionScreen.OptionSpec> colorOptions() {
-        List<WizardOptionScreen.OptionSpec> options = new ArrayList<>();
-        addColor(options, "commandui.easyadd.color.white", "#FFFFFF");
-        addColor(options, "commandui.easyadd.color.gray", "#808080");
-        addColor(options, "commandui.easyadd.color.dark_gray", "#555555");
-        addColor(options, "commandui.easyadd.color.black", "#000000");
-        addColor(options, "commandui.easyadd.color.dark_red", "#AA0000");
-        addColor(options, "commandui.easyadd.color.red", "#FF0000");
-        addColor(options, "commandui.easyadd.color.pink", "#FF55FF");
-        addColor(options, "commandui.easyadd.color.gold", "#FFAA00");
-        addColor(options, "commandui.easyadd.color.yellow", "#FFFF00");
-        addColor(options, "commandui.easyadd.color.green", "#00FF00");
-        addColor(options, "commandui.easyadd.color.dark_green", "#00AA00");
-        addColor(options, "commandui.easyadd.color.aqua", "#55FFFF");
-        addColor(options, "commandui.easyadd.color.dark_aqua", "#00AAAA");
-        addColor(options, "commandui.easyadd.color.blue", "#5555FF");
-        addColor(options, "commandui.easyadd.color.dark_blue", "#0000AA");
-        addColor(options, "commandui.easyadd.color.purple", "#AA00AA");
-        addFlash(options, "commandui.easyadd.color.flash_bw_all", ColorUtil.FLASH_BW_ALL);
-        addFlash(options, "commandui.easyadd.color.flash_rainbow_all", ColorUtil.FLASH_RAINBOW_ALL);
-        addFlash(options, "commandui.easyadd.color.flash_bw_char", ColorUtil.FLASH_BW_CHAR);
-        addFlash(options, "commandui.easyadd.color.flash_rainbow_char", ColorUtil.FLASH_RAINBOW_CHAR);
-        options.add(new WizardOptionScreen.OptionSpec("commandui.easyadd.color.custom",
-            "commandui.easyadd.color.custom.detail", -1, () -> showCustomColorScreen(null)));
-        return options;
-    }
-
-    private static void addColor(List<WizardOptionScreen.OptionSpec> options, String labelKey, String color) {
-        int rgb = Integer.parseInt(color.substring(1), 16);
-        options.add(new WizardOptionScreen.OptionSpec(labelKey, "", rgb,
-            () -> EasyAddManager.getInstance().handleColorSelection(color)));
-    }
-
-    private static void addFlash(List<WizardOptionScreen.OptionSpec> options, String labelKey, String color) {
-        options.add(new WizardOptionScreen.OptionSpec(labelKey, "", 0xFFFFFF,
-            () -> EasyAddManager.getInstance().handleColorSelection(color)));
-    }
-
 }

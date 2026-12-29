@@ -1,5 +1,7 @@
 package areahint.classic;
 
+import areahint.render.FlashColorHelper;
+import areahint.util.ColorUtil;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -9,20 +11,29 @@ public final class ClassicEasyAddPage {
     public interface Widgets {
         String tr(String key);
         void text(String value, int x, int y, int width);
+        void sample(String color, int x, int y);
         void button(String label, int x, int y, int width, boolean enabled, Runnable action);
         Supplier<String> input(String initial, int x, int y, int width, boolean focus);
         void execute(String... args);
         void refresh();
     }
 
-    private static final String[][] PALETTE = {
-        {"white","#FFFFFF"},{"gray","#808080"},{"dark_gray","#555555"},{"black","#000000"},
-        {"dark_red","#AA0000"},{"red","#FF0000"},{"pink","#FF55FF"},{"gold","#FFAA00"},
-        {"yellow","#FFFF00"},{"green","#00FF00"},{"dark_green","#00AA00"},{"aqua","#55FFFF"},
-        {"dark_aqua","#00AAAA"},{"blue","#5555FF"},{"dark_blue","#0000AA"},{"purple","#AA00AA"},
-        {"flash_bw_all","FLASH_BW_ALL"},{"flash_rainbow_all","FLASH_RAINBOW_ALL"},
-        {"flash_bw_char","FLASH_BW_CHAR"},{"flash_rainbow_char","FLASH_RAINBOW_CHAR"},{"custom","custom"}
-    };
+    public interface Label {
+        void draw(String text, int x, int y, int argb);
+    }
+
+    private static final int SAMPLE_WIDTH = 26;
+
+    // 每帧沿用 HUD 的变色算法和逐字相位，按钮文字保持可读。
+    public static void drawSample(String color, int x, int y, long millis, Label label) {
+        int rgb = ClassicClientSettings.rgb(color,millis,0);
+        boolean perChar = FlashColorHelper.isPerCharMode(color);
+        for (int i = 0; i < 3; i++) {
+            if (perChar && i>0) rgb = ClassicClientSettings.rgb(color,millis,i);
+            label.draw("■",x+i*8,y,0xff000000 | rgb);
+        }
+    }
+
     private final ClassicEditor model;
     private int page;
     private Runnable submit;
@@ -69,7 +80,9 @@ public final class ClassicEasyAddPage {
                 int row = 49;
                 for (String line : ClassicEasyAdd.summary(model)) {
                     if (row + 10 >= y) break;
-                    gui.text(line,x,row,w);
+                    boolean color = line.startsWith("color: ");
+                    gui.text(line,x,row,color ? w-SAMPLE_WIDTH : w);
+                    if (color) gui.sample(ClassicArea.string(model.draft(),"color"),x+w-SAMPLE_WIDTH,row);
                     row += 13;
                 }
                 gui.button(gui.tr("commandui.button.save"),x,y,w/2-2,true,() -> gui.execute("save"));
@@ -89,7 +102,9 @@ public final class ClassicEasyAddPage {
                 break;
             case COLOR:
                 command = "color";
-                for (String[] color : PALETTE) options.add(new String[]{gui.tr(prefix+"."+color[0]),color[1]});
+                for (ColorUtil.Preset preset : ColorUtil.PRESETS)
+                    options.add(new String[]{gui.tr(prefix+"."+preset.key()),preset.value()});
+                options.add(new String[]{gui.tr(prefix+".custom"),"custom"});
                 break;
             default: return;
         }
@@ -103,7 +118,10 @@ public final class ClassicEasyAddPage {
         for (int i=0;i<perPage && page*perPage+i<options.size();i++) {
             String[] option = options.get(page*perPage+i);
             int cell = w/columns;
-            gui.button(option[0],x+(i%columns)*cell,49+(i/columns)*22,cell-2,true,() -> gui.execute(command,option[1]));
+            int left = x+(i%columns)*cell, top = 49+(i/columns)*22;
+            int inset = step == ClassicEasyAdd.Step.COLOR && !"custom".equals(option[1]) ? SAMPLE_WIDTH : 0;
+            if (inset>0) gui.sample(option[1],left,top+6);
+            gui.button(option[0],left+inset,top,cell-2-inset,true,() -> gui.execute(command,option[1]));
         }
         if (options.size()>perPage) {
             gui.button("<",x,y,w/4-2,page>0,() -> { page--; gui.refresh(); });

@@ -379,39 +379,14 @@ public class AreaDetector {
             return null;
         }
         
-        String result;
-        
-        // 显示索引随域名快照一次构建，格式化时不再遍历全部域名重新分配HashMap。
-        Map<String, AreaData> displayIndex = index.displayAreasByName;
-        
-        switch (style) {
-            case "full":
-                // 显示完整路径（带颜色）
-                result = DomainRenderer.buildDomainDisplayText(area, displayIndex);
-                break;
-            case "simple":
-                // 仅显示当前级别（带颜色）
-                result = DomainRenderer.getSimpleDomainText(area);
-                break;
-            case "mixed":
-                // 混合模式（带颜色）
-                if (area.getLevel() == 1) {
-                    // 一级域名只显示自身
-                    result = DomainRenderer.getSimpleDomainText(area);
-                } else if (area.getLevel() == 2) {
-                    // 二级域名显示一级+二级
-                    result = DomainRenderer.buildDomainDisplayText(area, displayIndex);
-                } else {
-                    // 三级及以上只显示当前级别
-                    result = DomainRenderer.getSimpleDomainText(area);
-                }
-                break;
-            default:
-                result = DomainRenderer.getSimpleDomainText(area);
-                break;
-        }
-        
-        return result;
+        return DomainRenderer.showsPath(area, style)
+                ? DomainRenderer.buildDomainDisplayText(area, index.displayAreasByName)
+                : DomainRenderer.getSimpleDomainText(area);
+    }
+
+    // 普通标题沿用显示索引，同名域名的取值与格式化字符串保持一致。
+    public List<TitleContext.Part> titleParts(AreaData area, String formatted) {
+        return DomainRenderer.titleParts(area, index.displayAreasByName, ClientConfig.getTitleStyle(), formatted);
     }
     
     // 一次触发固定同一份名称索引，父链查找与实际检测共用真实名称。

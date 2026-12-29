@@ -1,10 +1,13 @@
 package areahint.util;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.Arrays;
-import java.util.HashSet;
 
 /**
  * 颜色工具类
@@ -18,9 +21,71 @@ public class ColorUtil {
     public static final String FLASH_BW_CHAR = "FLASH_BW_CHAR";         // 单字黑白闪烁
     public static final String FLASH_RAINBOW_CHAR = "FLASH_RAINBOW_CHAR"; // 单字彩虹闪烁
 
-    private static final Set<String> FLASH_MODES = new HashSet<>(Arrays.asList(
-        FLASH_BW_ALL, FLASH_RAINBOW_ALL, FLASH_BW_CHAR, FLASH_RAINBOW_CHAR
-    ));
+    // 顺序沿用 EasyAdd 的四列布局，单色取原版文字 §0～§f，动态色保存模式名而非某一帧的 RGB。
+    public enum Preset {
+        WHITE("白色", "#FFFFFF", "§f"),
+        GRAY("灰色", "#AAAAAA", "§7"),
+        DARK_GRAY("深灰色", "#555555", "§8"),
+        BLACK("黑色", "#000000", "§0"),
+        DARK_RED("深红色", "#AA0000", "§4"),
+        RED("红色", "#FF5555", "§c"),
+        PINK("粉红色", "#FF55FF", "§d"),
+        GOLD("金色", "#FFAA00", "§6"),
+        YELLOW("黄色", "#FFFF55", "§e"),
+        GREEN("绿色", "#55FF55", "§a"),
+        DARK_GREEN("深绿色", "#00AA00", "§2"),
+        AQUA("青色", "#55FFFF", "§b"),
+        DARK_AQUA("深青色", "#00AAAA", "§3"),
+        BLUE("蓝色", "#5555FF", "§9"),
+        DARK_BLUE("深蓝色", "#0000AA", "§1"),
+        PURPLE("紫色", "#AA00AA", "§5"),
+        FLASH_BW_ALL(null, ColorUtil.FLASH_BW_ALL, "§7"),
+        FLASH_RAINBOW_ALL(null, ColorUtil.FLASH_RAINBOW_ALL, "§b"),
+        FLASH_BW_CHAR(null, ColorUtil.FLASH_BW_CHAR, "§8"),
+        FLASH_RAINBOW_CHAR(null, ColorUtil.FLASH_RAINBOW_CHAR, "§d");
+
+        private final String key = name().toLowerCase(Locale.ROOT);
+        private final String inputName;
+        private final String value;
+        private final String code;
+        private final int rgb;
+
+        Preset(String inputName, String value, String code) {
+            this.inputName = inputName;
+            this.value = value;
+            this.code = code;
+            this.rgb = value.startsWith("#") ? Integer.parseInt(value.substring(1), 16) : -1;
+        }
+
+        public String key() { return key; }
+        public String value() { return value; }
+        public String code() { return code; }
+        public int rgb() { return rgb; }
+    }
+
+    public static final List<Preset> PRESETS = Collections.unmodifiableList(Arrays.asList(Preset.values()));
+    private static final Set<String> FLASH_MODES = new HashSet<>();
+    private static final Map<String, String> COLOR_MAP = new HashMap<>();
+    private static final Map<String, String> MINECRAFT_CODES = new HashMap<>();
+
+    static {
+        for (Preset preset : PRESETS) {
+            if (preset.rgb < 0) {
+                FLASH_MODES.add(preset.value);
+            } else {
+                COLOR_MAP.put(preset.inputName, preset.value);
+                MINECRAFT_CODES.put(preset.value, preset.code);
+            }
+        }
+        // 兼容旧版的中文输入名称，棕色没有对应的原版文字色，保留其自定义 RGB。
+        COLOR_MAP.put("橙色", Preset.GOLD.value);
+        COLOR_MAP.put("浅绿色", Preset.GREEN.value);
+        COLOR_MAP.put("浅蓝色", Preset.AQUA.value);
+        COLOR_MAP.put("天蓝色", Preset.AQUA.value);
+        COLOR_MAP.put("湖蓝色", Preset.DARK_AQUA.value);
+        COLOR_MAP.put("浅紫色", Preset.PINK.value);
+        COLOR_MAP.put("棕色", "#8B4513");
+    }
 
     /**
      * 判断是否为特殊闪烁颜色模式
@@ -29,26 +94,6 @@ public class ColorUtil {
         return color != null && FLASH_MODES.contains(color);
     }
 
-    // 预定义颜色映射
-    private static final Map<String, String> COLOR_MAP = new HashMap<>();
-    
-    static {
-        COLOR_MAP.put("白色", "#FFFFFF");
-        COLOR_MAP.put("红色", "#FF0000");
-        COLOR_MAP.put("粉红色", "#FF69B4");
-        COLOR_MAP.put("橙色", "#FFA500");
-        COLOR_MAP.put("黄色", "#FFFF00");
-        COLOR_MAP.put("棕色", "#8B4513");
-        COLOR_MAP.put("浅绿色", "#90EE90");
-        COLOR_MAP.put("深绿色", "#006400");
-        COLOR_MAP.put("浅蓝色", "#87CEEB");
-        COLOR_MAP.put("深蓝色", "#000080");
-        COLOR_MAP.put("浅紫色", "#DDA0DD");
-        COLOR_MAP.put("紫色", "#800080");
-        COLOR_MAP.put("灰色", "#808080");
-        COLOR_MAP.put("黑色", "#000000");
-    }
-    
     /**
      * 验证颜色格式是否正确
      * @param color 颜色字符串
@@ -95,7 +140,7 @@ public class ColorUtil {
      * @return 颜色名称集合
      */
     public static Set<String> getAvailableColorNames() {
-        return COLOR_MAP.keySet();
+        return Collections.unmodifiableSet(COLOR_MAP.keySet());
     }
     
     /**
@@ -108,6 +153,7 @@ public class ColorUtil {
             return "#FFFFFF";
         }
 
+        color = color.trim();
         // 如果是闪烁颜色模式，直接返回
         if (isFlashColor(color)) {
             return color;
@@ -120,7 +166,7 @@ public class ColorUtil {
         }
 
         // 如果是十六进制代码，验证格式
-        String trimmedColor = color.trim().toUpperCase();
+        String trimmedColor = color.toUpperCase(Locale.ROOT);
         if (!trimmedColor.startsWith("#")) {
             trimmedColor = "#" + trimmedColor;
         }
@@ -139,7 +185,7 @@ public class ColorUtil {
      * @return Minecraft颜色代码
      */
     public static String hexToMinecraftColor(String hexColor) {
-        if (!isValidColor(hexColor)) {
+        if (!isHexColor(hexColor)) {
             return "§f"; // 默认白色
         }
         return mapToMinecraftColorCode(hexColor);
@@ -151,28 +197,8 @@ public class ColorUtil {
      * @return Minecraft颜色代码
      */
     private static String mapToMinecraftColorCode(String hexColor) {
-        // 简化的颜色映射（可以根据需要扩展）
-        switch (hexColor.toUpperCase()) {
-            case "#000000": return "§0"; // 黑色
-            case "#0000AA": return "§1"; // 深蓝色
-            case "#00AA00": return "§2"; // 深绿色
-            case "#00AAAA": return "§3"; // 深青色
-            case "#AA0000": return "§4"; // 深红色
-            case "#AA00AA": return "§5"; // 紫色
-            case "#FFAA00": return "§6"; // 金色
-            case "#AAAAAA": return "§7"; // 灰色
-            case "#555555": return "§8"; // 深灰色
-            case "#5555FF": return "§9"; // 蓝色
-            case "#55FF55": return "§a"; // 绿色
-            case "#55FFFF": return "§b"; // 青色
-            case "#FF5555": return "§c"; // 红色
-            case "#FF55FF": return "§d"; // 粉红色
-            case "#FFFF55": return "§e"; // 黄色
-            case "#FFFFFF": return "§f"; // 白色
-            default:
-                // 对于自定义颜色，尝试找到最接近的Minecraft颜色
-                return findClosestMinecraftColor(hexColor);
-        }
+        String code = MINECRAFT_CODES.get(hexColor.toUpperCase(Locale.ROOT));
+        return code != null ? code : findClosestMinecraftColor(hexColor);
     }
     
     /**
@@ -244,7 +270,7 @@ public class ColorUtil {
      * @return RGB数组 [r, g, b]，范围0-255
      */
     public static int[] parseColor(String hexColor) {
-        if (!isValidColor(hexColor)) {
+        if (!isHexColor(hexColor)) {
             return new int[]{255, 255, 255}; // 默认白色
         }
 

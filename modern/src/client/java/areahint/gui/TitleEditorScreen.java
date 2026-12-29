@@ -160,7 +160,7 @@ public final class TitleEditorScreen extends Screen {
                     TitleFont titleFont = ClientConfig.titleFonts().resolve(panel.draft().fontId(), ClientConfig.titleFonts().current());
                     if (live != null && panel.standardPreview()) {
                         var content = live.standard();
-                        TitlePreviewRenderer.draw(context, width, height, content.text(), content.color(),
+                        TitlePreviewRenderer.draw(context, width, height, content.parts(),
                                 content.subtitle(), content.subtitleColor(), titleSize, subtitleSize, cpu,
                                 frame, elapsedMs, titleFont);
                     } else {

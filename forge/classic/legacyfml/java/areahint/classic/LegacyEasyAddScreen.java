@@ -27,6 +27,9 @@ final class LegacyEasyAddScreen extends GuiScreen implements ClassicEasyAddPage.
     @Override public void text(String value,int x,int y,int w) {
         labels.add(() -> LegacyClientEvents.font().drawStringWithShadow(LegacyClientEvents.font().trimStringToWidth(value,w),x,y,0xffeeeeee));
     }
+    @Override public void sample(String color,int x,int y) {
+        labels.add(() -> ClassicEasyAddPage.drawSample(color,x,y,System.currentTimeMillis(),LegacyClientEvents.font()::drawStringWithShadow));
+    }
     @Override public Supplier<String> input(String initial,int x,int y,int w,boolean focus) {
         GuiTextField field = LegacyClientEvents.field(fields.size(),x,y,w);
         field.setMaxStringLength(256);

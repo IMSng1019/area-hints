@@ -6,13 +6,17 @@ import com.google.gson.JsonParser;
 import java.awt.geom.Area;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** 通过经典版向导、提交和审批入口验证同一条实际边界。 */
 final class ClassicEasyAddTest {
     private static final String DIM = "minecraft:overworld";
 
     static void verify(Path game) throws IOException {
+        verifyColors();
         verifyCrosshair();
         ClassicAreas areas = ClassicAreas.open(game.resolve("config").toFile(), "easyadd-fit");
         JsonObject parent = rectangle("Parent", 1, null, 0, 0, 15, 10);
@@ -51,6 +55,42 @@ final class ClassicEasyAddTest {
         verifyMissingParent();
         verifyApproval(game);
         ClassicEasyAdd.reset();
+    }
+
+    private static void verifyColors() {
+        List<String> colors = ClassicCompletions.suggest(null,DIM,new String[]{"recolor","color",""},cmd -> true);
+        check(colors.size()==20 && colors.contains("#AAAAAA") && colors.contains("#FF5555")
+                && colors.contains("#FFFF55") && colors.contains("#55FF55"), "聊天补全应包含全部原版色号和四种动态色");
+        check(colors.equals(ClassicCompletions.suggest(null,DIM,new String[]{"dividearea","color","1",""},cmd -> true)),
+                "指定分割区域后应能补全同一套颜色");
+        ClassicEditor editor = recording("[]","Color",null,0,0,10,10);
+        ClassicEasyAdd.apply(editor,new String[]{"finish"},60);
+        ClassicEasyAdd.apply(editor,new String[]{"altitude","auto"},60);
+        List<String> samples = new ArrayList<>(), selected = new ArrayList<>();
+        new ClassicEasyAddPage(editor).build(new ClassicEasyAddPage.Widgets() {
+            public String tr(String key) { return key; }
+            public void text(String value,int x,int y,int w) {}
+            public void sample(String color,int x,int y) { samples.add(color); }
+            public void button(String label,int x,int y,int w,boolean enabled,Runnable action) {
+                if (label.startsWith("commandui.easyadd.color.")) action.run();
+            }
+            public Supplier<String> input(String initial,int x,int y,int w,boolean focus) { return () -> initial; }
+            public void execute(String... args) { selected.add(args[1]); }
+            public void refresh() {}
+        },400,360);
+        check(samples.equals(colors) && selected.remove("custom") && selected.equals(colors),
+                "向导色样、选择值和聊天补全应一致，并保留自定义选项");
+        ClassicEasyAdd.reset();
+        for (String color : colors) {
+            List<Integer> frame = new ArrayList<>();
+            ClassicEasyAddPage.drawSample(color,0,0,0,(glyph,x,y,argb) -> frame.add(argb));
+            check(frame.size()>1 && frame.get(0)==(0xff000000 | ClassicClientSettings.rgb(color,0,0)),
+                    "色样应使用 HUD 的实际颜色 " + color);
+            check(color.endsWith("_CHAR") == !frame.get(0).equals(frame.get(1)), "逐字模式才应有相位差 " + color);
+            List<Integer> later = new ArrayList<>();
+            ClassicEasyAddPage.drawSample(color,0,0,700,(glyph,x,y,argb) -> later.add(argb));
+            check(color.startsWith("FLASH_") == !frame.equals(later), "只有动态色样应随时间变化 " + color);
+        }
     }
 
     private static void verifyMissingParent() {

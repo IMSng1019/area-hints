@@ -1,6 +1,7 @@
 package areahint.commandui;
 
 import areahint.gui.CompatEntryListWidget;
+import areahint.render.FlashColorHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.Element;
@@ -17,7 +18,14 @@ import java.util.List;
  * 通用选项按钮页，用于等级、高度模式、颜色预设等固定选项。
  */
 public class WizardOptionScreen extends CommandWizardScreen {
-    public record OptionSpec(String labelKey, String detailKey, int swatchColor, Runnable action) {
+    public record OptionSpec(String labelKey, String detailKey, int swatchColor, String flashMode, Runnable action) {
+        public OptionSpec(String labelKey, String detailKey, int swatchColor, Runnable action) {
+            this(labelKey, detailKey, swatchColor, null, action);
+        }
+
+        int previewColor(long timeMs, int column) {
+            return flashMode == null ? swatchColor : FlashColorHelper.getFlashColor(flashMode, timeMs, column);
+        }
     }
 
     private static final int BUTTON_WIDTH = 170;
@@ -185,12 +193,20 @@ public class WizardOptionScreen extends CommandWizardScreen {
             }
 
             private void drawSwatchForButton(DrawContext context, ButtonWidget button, OptionSpec option) {
-                if (option.swatchColor() < 0) {
+                String mode = option.flashMode();
+                if (option.swatchColor() < 0 && mode == null) {
                     return;
                 }
                 int swatchX = button.getX() + 6;
                 int swatchY = button.getY() + (button.getHeight() - SWATCH_SIZE) / 2;
-                context.fill(swatchX, swatchY, swatchX + SWATCH_SIZE, swatchY + SWATCH_SIZE, 0xFF000000 | option.swatchColor());
+                // 逐字色把色块内的每一列当成一个字，整体色则整块同步变色。
+                long now = System.currentTimeMillis();
+                int width = FlashColorHelper.isPerCharMode(mode) ? 1 : SWATCH_SIZE - 2;
+                for (int i = 0; i < SWATCH_SIZE - 2; i += width) {
+                    int rgb = option.previewColor(now, i);
+                    int left = swatchX + 1 + i;
+                    context.fill(left, swatchY + 1, left + width, swatchY + SWATCH_SIZE - 1, 0xFF000000 | rgb);
+                }
                 areahint.util.GuiDrawCompat.drawBorder(context, swatchX, swatchY, SWATCH_SIZE, SWATCH_SIZE, 0xFFFFFFFF);
             }
         }

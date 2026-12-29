@@ -124,16 +124,16 @@ public final class TitlePreviewRenderer {
     }
 
     // 画布缩放交给外层矩阵，模拟屏幕内的字号和自动换行宽度不受面板宽度影响。
-    public static void draw(DrawContext context, int width, int height, String title, String color,
+    public static void draw(DrawContext context, int width, int height, List<Part> parts,
                             String subtitle, String subtitleColor, String titleSize, String subtitleSize,
                             boolean cpu, TitleTiming.Frame frame, long elapsedMs, TitleFont font) {
         if (!TitlePlayback.visible(frame)) return;
-        drawFrame(context, width, height, title, color, TitleRenderHelper.normalizeSubtitleText(subtitle),
+        drawFrame(context, width, height, parts, TitleRenderHelper.normalizeSubtitleText(subtitle),
                 subtitleColor, titleSize, subtitleSize, cpu, frame.alpha, frame.offsetY, elapsedMs, font, true);
     }
 
     // 实播只在切换域名时规范化副字幕；预览使用独立字形纹理槽，避免覆盖同帧 HUD。
-    static void drawFrame(DrawContext context, int width, int height, String title, String color,
+    static void drawFrame(DrawContext context, int width, int height, List<Part> parts,
                           String subtitle, String subtitleColor, String titleSize, String subtitleSize,
                           boolean cpu, float alpha, float offsetY, long colorTimeMs, TitleFont font, boolean preview) {
         var renderer = MinecraftClient.getInstance().textRenderer;
@@ -141,7 +141,7 @@ public final class TitlePreviewRenderer {
         try (TitleFont.Batch ignored = new TitleFont.Batch()) {
             GuiMatrixCompat.translate(context, width / 2, height / 4 + offsetY);
             float titleScale = ConfigData.getSizeScale(titleSize);
-            TitleRenderHelper.drawCenteredLine(context, renderer, title, color, alpha, titleScale, 0,
+            TitleRenderHelper.drawParts(context, renderer, parts, titleScale, alpha,
                     cpu, font, colorTimeMs, preview);
             if (!TitleRenderHelper.hasNormalizedSubtitle(subtitle)) return;
             float scale = TitleRenderHelper.getSubtitleScale(titleSize, subtitleSize);

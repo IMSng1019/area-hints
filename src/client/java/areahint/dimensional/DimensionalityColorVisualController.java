@@ -96,7 +96,7 @@ public final class DimensionalityColorVisualController {
         setScreen(new WizardTextInputScreen(parentScreen,
             "commandui.dimensionalitycolor.title",
             List.of(new WizardTextInputScreen.FieldSpec("commandui.color.custom.label",
-                "commandui.color.custom.placeholder", dimensionalColor(dimensionId), 16)),
+                "commandui.color.custom.placeholder", dimensionalColor(dimensionId), 32)),
             "commandui.color.custom.prompt",
             "commandui.color.custom.detail",
             errorKey,

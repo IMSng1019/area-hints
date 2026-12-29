@@ -90,26 +90,11 @@ public final class CommandUiData {
     public static List<WizardOptionScreen.OptionSpec> colorOptions(java.util.function.Consumer<String> colorAction,
                                                                    Runnable customAction) {
         List<WizardOptionScreen.OptionSpec> options = new ArrayList<>();
-        addColor(options, "commandui.easyadd.color.white", "#FFFFFF", colorAction);
-        addColor(options, "commandui.easyadd.color.gray", "#808080", colorAction);
-        addColor(options, "commandui.easyadd.color.dark_gray", "#555555", colorAction);
-        addColor(options, "commandui.easyadd.color.black", "#000000", colorAction);
-        addColor(options, "commandui.easyadd.color.dark_red", "#AA0000", colorAction);
-        addColor(options, "commandui.easyadd.color.red", "#FF0000", colorAction);
-        addColor(options, "commandui.easyadd.color.pink", "#FF55FF", colorAction);
-        addColor(options, "commandui.easyadd.color.gold", "#FFAA00", colorAction);
-        addColor(options, "commandui.easyadd.color.yellow", "#FFFF00", colorAction);
-        addColor(options, "commandui.easyadd.color.green", "#00FF00", colorAction);
-        addColor(options, "commandui.easyadd.color.dark_green", "#00AA00", colorAction);
-        addColor(options, "commandui.easyadd.color.aqua", "#55FFFF", colorAction);
-        addColor(options, "commandui.easyadd.color.dark_aqua", "#00AAAA", colorAction);
-        addColor(options, "commandui.easyadd.color.blue", "#5555FF", colorAction);
-        addColor(options, "commandui.easyadd.color.dark_blue", "#0000AA", colorAction);
-        addColor(options, "commandui.easyadd.color.purple", "#AA00AA", colorAction);
-        addFlash(options, "commandui.easyadd.color.flash_bw_all", ColorUtil.FLASH_BW_ALL, colorAction);
-        addFlash(options, "commandui.easyadd.color.flash_rainbow_all", ColorUtil.FLASH_RAINBOW_ALL, colorAction);
-        addFlash(options, "commandui.easyadd.color.flash_bw_char", ColorUtil.FLASH_BW_CHAR, colorAction);
-        addFlash(options, "commandui.easyadd.color.flash_rainbow_char", ColorUtil.FLASH_RAINBOW_CHAR, colorAction);
+        for (ColorUtil.Preset preset : ColorUtil.PRESETS) {
+            String flashMode = ColorUtil.isFlashColor(preset.value()) ? preset.value() : null;
+            options.add(new WizardOptionScreen.OptionSpec("commandui.easyadd.color." + preset.key(), "",
+                preset.rgb(), flashMode, () -> colorAction.accept(preset.value())));
+        }
         options.add(new WizardOptionScreen.OptionSpec("commandui.easyadd.color.custom",
             "commandui.easyadd.color.custom.detail", -1, customAction));
         return options;
@@ -142,17 +127,6 @@ public final class CommandUiData {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    private static void addColor(List<WizardOptionScreen.OptionSpec> options, String labelKey, String color,
-                                 java.util.function.Consumer<String> colorAction) {
-        int rgb = Integer.parseInt(color.substring(1), 16);
-        options.add(new WizardOptionScreen.OptionSpec(labelKey, "", rgb, () -> colorAction.accept(color)));
-    }
-
-    private static void addFlash(List<WizardOptionScreen.OptionSpec> options, String labelKey, String color,
-                                 java.util.function.Consumer<String> colorAction) {
-        options.add(new WizardOptionScreen.OptionSpec(labelKey, "", 0xFFFFFF, () -> colorAction.accept(color)));
     }
 
     private static void addSize(List<WizardOptionScreen.OptionSpec> options, String labelKey, String size,

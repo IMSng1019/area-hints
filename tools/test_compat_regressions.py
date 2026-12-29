@@ -62,7 +62,10 @@ class CompatRegressions(unittest.TestCase):
                     public static String getHintRender() { return mode; }
                 }
                 """,
-                    "areahint/titleeditor/TitleContext.java": "package areahint.titleeditor; public class TitleContext {}",
+                    "areahint/titleeditor/TitleContext.java": """
+                package areahint.titleeditor;
+                public class TitleContext { public static class Part {} }
+                """,
                     "areahint/titleeditor/TitleProject.java": """
                 package areahint.titleeditor;
                 public class TitleProject { public enum Visit { FIRST, RETURN } }
@@ -75,6 +78,8 @@ class CompatRegressions(unittest.TestCase):
                 import java.util.Map;
 
                 abstract class TitleHudRenderer implements RenderManager.IRender {{
+                    void renderParts(String title, java.util.List<areahint.titleeditor.TitleContext.Part> parts,
+                                     String subtitle, String subtitleColor) {{}}
                     void showProject(areahint.titleeditor.TitleProject project, areahint.titleeditor.TitleContext context,
                                      areahint.titleeditor.TitleProject.Visit visit) {{}}
                 }}
@@ -244,7 +249,9 @@ class CompatRegressions(unittest.TestCase):
                     class VulkanModCompat { static boolean isUsable() { return true; } }
                     class TitlePreviewRenderer {
                         static void drawFrame(Object... args) {
-                            if (!"project.ttf".equals(args[13])) throw new AssertionError("HUD font");
+                            if (!"project.ttf".equals(args[12])) throw new AssertionError("HUD font");
+                            if (!args[3].equals(areahint.titleeditor.SoundProbe.parts))
+                                throw new AssertionError("HUD title colors");
                             areahint.titleeditor.SoundProbe.draws++;
                         }
                         static void drawSequence(Object... args) {
@@ -266,6 +273,7 @@ class CompatRegressions(unittest.TestCase):
 
                     public class SoundProbe {{
                         public static final List<Runnable> frames = new ArrayList<>(), ticks = new ArrayList<>();
+                        public static List<TitleContext.Part> parts;
                         public static int draws, parallel;
 
                         public static void main(String[] args) {{
@@ -279,6 +287,7 @@ class CompatRegressions(unittest.TestCase):
                                 hud.updateRenderMode();
                                 preview.seek(0, timing);
                                 preview.toggle(0, timing);
+                                parts = List.of(new TitleContext.Part("shared", "#FFFFFF"));
                                 for (int i = 0; i < 60; i++) {{
                                     DomainSoundTracker.update(new AreaData("north"), world);
                                     hud.showAreaTitle("shared", "#FFFFFF", "sub", null);
@@ -291,6 +300,12 @@ class CompatRegressions(unittest.TestCase):
                                         throw new AssertionError("preview " + mode);
                                     expect(1);
                                 }}
+                                parts = List.of(new TitleContext.Part("parent", "FLASH_BW_ALL"),
+                                        new TitleContext.Part("·", "#FFFFFF"),
+                                        new TitleContext.Part("child", "FLASH_RAINBOW_CHAR"));
+                                hud.showAreaParts("parent§f·child", parts, "sub", "FLASH_BW_CHAR");
+                                frames.forEach(Runnable::run);
+                                if (draws != ++expected) throw new AssertionError("HUD path " + mode);
                                 TitleContext entry = TitleContext.create("world", "sky", null, "full",
                                         new TitleContext.Node("north", 1, null, "shared", null, "sub", null), n -> null);
                                 for (TitleProject.Mode crossing : TitleProject.Mode.values()) {{

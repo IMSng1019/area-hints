@@ -1,5 +1,6 @@
 package areahint.dividearea;
 
+import areahint.util.ChatColorPicker;
 import areahint.util.TextEventCompat;
 
 import areahint.commandui.CommandVisualLaunchContext;
@@ -576,39 +577,8 @@ public class DivideAreaManager {
         sendMsg(I18nManager.translate("dividearea.title.general") + areaNum + I18nManager.translate("dividearea.title.color"), ChatFormatting.GOLD);
         sendMsg(I18nManager.translate("dividearea.prompt.area.color"), ChatFormatting.GREEN);
 
-        net.minecraft.network.chat.MutableComponent row1 = Component.empty()
-            .append(colorBtn(I18nManager.translate("gui.message.general_24"), "#FFFFFF", "§f")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_23"), "#808080", "§7")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_18"), "#555555", "§8")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_31"), "#000000", "§0"));
-        net.minecraft.network.chat.MutableComponent row2 = Component.empty()
-            .append(colorBtn(I18nManager.translate("gui.message.general_19"), "#AA0000", "§4")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_27"), "#FF0000", "§c")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_25"), "#FF55FF", "§d")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_17"), "#FFAA00", "§6"));
-        net.minecraft.network.chat.MutableComponent row3 = Component.empty()
-            .append(colorBtn(I18nManager.translate("gui.message.general_30"), "#FFFF55", "§e")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_28"), "#55FF55", "§a")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_20"), "#00AA00", "§2")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_13"), "#55FFFF", "§b"));
-        net.minecraft.network.chat.MutableComponent row4 = Component.empty()
-            .append(colorBtn(I18nManager.translate("gui.message.general_22"), "#00AAAA", "§3")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_29"), "#5555FF", "§9")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_21"), "#0000AA", "§1")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_26"), "#AA00AA", "§5"));
-        net.minecraft.network.chat.MutableComponent row5 = Component.empty()
-            .append(colorBtn(I18nManager.translate("gui.message.general_15"), "FLASH_BW_ALL", "§7")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_14"), "FLASH_RAINBOW_ALL", "§b")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_12"), "FLASH_BW_CHAR", "§8")).append(Component.nullToEmpty("  "))
-            .append(colorBtn(I18nManager.translate("gui.message.general_11"), "FLASH_RAINBOW_CHAR", "§d"));
-
-        client.player.sendSystemMessage(row1);
-        client.player.sendSystemMessage(row2);
-        client.player.sendSystemMessage(row3);
-        client.player.sendSystemMessage(row4);
-        client.player.sendSystemMessage(Component.nullToEmpty(""));
-        sendMsg(I18nManager.translate("gui.message.general_4"), ChatFormatting.GOLD);
-        client.player.sendSystemMessage(row5);
+        ChatColorPicker.show(client, "/areahint dividearea ",
+            name -> I18nManager.translate("addhint.prompt.general") + name + I18nManager.translate("dividearea.message.area.color"));
         client.player.sendSystemMessage(Component.nullToEmpty(""));
 
         net.minecraft.network.chat.MutableComponent cancel = Component.literal(I18nManager.translate("addhint.error.cancel")).setStyle(net.minecraft.network.chat.Style.EMPTY
@@ -616,12 +586,6 @@ public class DivideAreaManager {
             .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("dividearea.message.cancel.divide"))))
             .withColor(ChatFormatting.RED));
         client.player.sendSystemMessage(cancel);
-    }
-
-    private net.minecraft.network.chat.MutableComponent colorBtn(String name, String value, String mc) {
-        return Component.literal(mc + "[" + name + "]").setStyle(net.minecraft.network.chat.Style.EMPTY
-            .withClickEvent(TextEventCompat.runCommand("/areahint dividearea color " + value))
-            .withHoverEvent(TextEventCompat.showText(Component.nullToEmpty(I18nManager.translate("addhint.prompt.general") + name + I18nManager.translate("dividearea.message.area.color")))));
     }
 
     // ===== 几何算法 =====

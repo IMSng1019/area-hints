@@ -170,7 +170,7 @@ public final class DivideAreaVisualController {
         setScreen(new WizardTextInputScreen(parent,
             "commandui.dividearea.title",
             List.of(new WizardTextInputScreen.FieldSpec("commandui.color.custom.label",
-                "commandui.color.custom.placeholder", "#FFFFFF", 16)),
+                "commandui.color.custom.placeholder", "#FFFFFF", 32)),
             "commandui.color.custom.prompt",
             "commandui.color.custom.detail",
             errorKey,

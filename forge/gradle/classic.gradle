@@ -94,6 +94,7 @@ def classicConfigModel = tasks.register('prepareClassicConfig', Sync) {
         filter { String line -> line.replace(', alternate = {"subtitleSize"}', '') }
     }
     from(new File(repo, 'src/main/java/areahint/util/ColorUtil.java')) { into 'areahint/util' }
+    from(new File(repo, 'src/main/java/areahint/render/FlashColorHelper.java')) { into 'areahint/render' }
     from(new File(repo, 'src/main/java/areahint/world/PersonalWorldFolder.java')) { into 'areahint/world' }
     from(new File(repo, 'src/main/java/areahint/approval/JsonDocumentTransaction.java')) { into 'areahint/approval' }
     from(new File(repo, 'src/main/java/areahint/xaero/MinimapLevels.java')) { into 'areahint/xaero' }

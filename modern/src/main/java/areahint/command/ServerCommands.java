@@ -766,7 +766,8 @@ public class ServerCommands {
                     .executes(context -> executeSubtitleClientCommand(context,
                         "addsubtitle_select:" + stripQuotes(StringArgumentType.getString(context, "areaName"))))))
             .then(literal("color")
-                .then(argument("colorValue", StringArgumentType.word())
+                // 与其他选色指令一致，允许聊天按钮直接传入带 # 的原版色号。
+                .then(argument("colorValue", StringArgumentType.greedyString())
                     .executes(context -> executeSubtitleClientCommand(context,
                         "addsubtitle_color:" + StringArgumentType.getString(context, "colorValue")))))
             .then(literal("confirm")

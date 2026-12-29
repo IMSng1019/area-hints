@@ -1,6 +1,7 @@
 package areahint.classic;
 
 import areahint.render.AreaTitleVisibility;
+import areahint.render.FlashColorHelper;
 import areahint.font.TitleFont;
 import areahint.font.TitleSprites;
 import areahint.titleeditor.TitleMedia;
@@ -458,7 +459,7 @@ public final class ClassicHud {
         if (cpu) p.box(left-4*scale,y-2*scale,(width+8)*scale,(p.fontHeight()+4)*scale,(alpha/2)<<24);
         int opacity = alpha<<24;
         for (Part part : parts) {
-            if (part.color!=null && part.color.endsWith("_CHAR")) {
+            if (FlashColorHelper.isPerCharMode(part.color)) {
                 int index=0;
                 for (int i=0;i<part.text.length();) {
                     String glyph = new String(Character.toChars(part.text.codePointAt(i)));

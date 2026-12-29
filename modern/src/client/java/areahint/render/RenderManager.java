@@ -4,6 +4,7 @@ import areahint.AreashintClient;
 import areahint.config.ClientConfig;
 import areahint.titleeditor.TitleProject;
 import areahint.titleeditor.TitleContext;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 
 /**
@@ -100,6 +101,11 @@ public class RenderManager {
             return;
         }
         currentRender.renderTitle(areaName, color != null ? color : "#FFFFFF", subtitle, subtitleColor);
+    }
+
+    // 保留完整的显示文本用于播放去重，绘制时各级域名各自着色。
+    public void showAreaParts(String title, List<TitleContext.Part> parts, String subtitle, String subtitleColor) {
+        currentRender.renderParts(title, parts, subtitle, subtitleColor);
     }
 
     public void showProject(TitleProject project, TitleContext context, TitleProject.Visit visit) {

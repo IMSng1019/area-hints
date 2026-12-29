@@ -5,6 +5,7 @@ import areahint.data.ConfigData;
 import areahint.font.TitleFont;
 import areahint.titleeditor.TitlePlayback;
 import areahint.titleeditor.TitleContext.Part;
+import areahint.titleeditor.TitleUnits;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import areahint.util.GuiMatrixCompat;
@@ -14,7 +15,9 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 标题和副字幕渲染辅助类。
@@ -30,6 +33,12 @@ public final class TitleRenderHelper {
     private static final int SUBTITLE_LINE_CACHE_LIMIT = 4;
     private static final Object SUBTITLE_LINE_CACHE_LOCK = new Object();
     private static final ArrayDeque<SubtitleLineCacheEntry> SUBTITLE_LINE_CACHE = new ArrayDeque<>();
+    // 逐字变色每帧只更新颜色，复用最近几行的字素与内嵌格式解析结果。
+    private static final Map<Part, List<TitleUnits.Glyph>> FLASH_GLYPHS = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Part, List<TitleUnits.Glyph>> eldest) {
+            return size() > 16;
+        }
+    };
 
     private TitleRenderHelper() {
     }
@@ -149,17 +158,18 @@ public final class TitleRenderHelper {
         if (custom != null) return List.copyOf(custom.wrap(normalized, maxUnscaledWidth, textRenderer::getWidth));
         StringBuilder currentLine = new StringBuilder();
 
-        for (int i = 0; i < normalized.length(); i++) {
-            char ch = normalized.charAt(i);
+        for (int i = 0; i < normalized.length();) {
+            int ch = normalized.codePointAt(i);
+            i += Character.charCount(ch);
             int lengthBeforeChar = currentLine.length();
-            currentLine.append(ch);
+            currentLine.appendCodePoint(ch);
 
             // 先追加再测量，等价于原来的 currentLine + ch，但省掉每字符一次临时拼接
             if (lengthBeforeChar > 0 && textRenderer.getWidth(currentLine.toString()) > maxUnscaledWidth) {
                 currentLine.setLength(lengthBeforeChar);
                 lines.add(currentLine.toString().trim());
                 currentLine.setLength(0);
-                currentLine.append(ch);
+                currentLine.appendCodePoint(ch);
             }
         }
 
@@ -275,9 +285,7 @@ public final class TitleRenderHelper {
     // 同一字素的组合标记、描边和本体共用最终位置与闪烁索引，不额外绘制 CPU 底纹。
     static void drawGlyph(DrawContext context, TextRenderer renderer, TitleFont font, Part part, int index, float x, float y,
                           float scale, float alpha, long millis, boolean preview, boolean shadow) {
-        String color = part.color;
-        int rgb = FlashColorHelper.isPerCharMode(color) ? FlashColorHelper.getCharColor(color, millis, index)
-                : FlashColorHelper.isFlashMode(color) ? FlashColorHelper.getWholeColor(color, millis) : parseHexColor(color);
+        int rgb = textColor(part.color, millis, index);
         int argb = getAlphaColor(rgb, alpha);
         if ((argb >>> 24) < 4 || scale <= 0) return;
         TitleFont.Glyph glyph = font == null ? null : font.display(part.text, scale);
@@ -341,7 +349,7 @@ public final class TitleRenderHelper {
     private static void drawCustom(DrawContext context, TextRenderer renderer, TitleFont custom,
                                    String line, float left, String color, float alpha, boolean preview, long now) {
         boolean perChar = FlashColorHelper.isPerCharMode(color);
-        int base = FlashColorHelper.isFlashMode(color) ? FlashColorHelper.getWholeColor(color, now) : parseHexColor(color);
+        int base = textColor(color, now, 0);
         custom.walk(line, renderer::getWidth, (glyph, missing, offset, rgb, index) -> {
             int tint = rgb != -1 ? rgb : perChar ? FlashColorHelper.getCharColor(color, now, index) : base;
             int argb = getAlphaColor(tint, alpha);
@@ -355,24 +363,25 @@ public final class TitleRenderHelper {
 
     private static void drawTextWithColor(DrawContext drawContext, TextRenderer textRenderer, Text text,
                                           String rawText, int x, int y, String color, float alpha, long now) {
-        String safeColor = color != null ? color : "#FFFFFF";
-
-        if (FlashColorHelper.isFlashMode(safeColor)) {
-            if (FlashColorHelper.isPerCharMode(safeColor)) {
-                int xOff = x;
-                for (int i = 0; i < rawText.length(); i++) {
-                    String ch = String.valueOf(rawText.charAt(i));
-                    int charRgb = FlashColorHelper.getCharColor(safeColor, now, i);
-                    drawContext.drawTextWithShadow(textRenderer, Text.of(ch), xOff, y, getAlphaColor(charRgb, alpha));
-                    xOff += textRenderer.getWidth(ch);
-                }
-            } else {
-                int rgb = FlashColorHelper.getWholeColor(safeColor, now);
-                drawContext.drawTextWithShadow(textRenderer, text, x, y, getAlphaColor(rgb, alpha));
-            }
-        } else {
-            drawContext.drawTextWithShadow(textRenderer, text, x, y, getAlphaColor(parseHexColor(safeColor), alpha));
+        if (!FlashColorHelper.isPerCharMode(color)) {
+            drawContext.drawTextWithShadow(textRenderer, text, x, y, getAlphaColor(textColor(color, now, 0), alpha));
+            return;
         }
+        // 与标题编辑器共用字素划分，避免拆开代理对、组合文字或把 § 格式码当作可见字符。
+        List<TitleUnits.Glyph> glyphs = FLASH_GLYPHS.computeIfAbsent(new Part(rawText, color),
+                part -> TitleUnits.split(List.of(part)));
+        int xOff = x;
+        for (int i = 0; i < glyphs.size(); i++) {
+            TitleUnits.Glyph glyph = glyphs.get(i);
+            int rgb = textColor(glyph.color, now, i);
+            drawContext.drawTextWithShadow(textRenderer, Text.of(glyph.text), xOff, y, getAlphaColor(rgb, alpha));
+            xOff += textRenderer.getWidth(glyph.text);
+        }
+    }
+
+    private static int textColor(String color, long now, int index) {
+        return FlashColorHelper.isFlashMode(color) ? FlashColorHelper.getFlashColor(color, now, index)
+                : parseHexColor(color);
     }
 
     private static String getOneStepSmallerSize(String size) {

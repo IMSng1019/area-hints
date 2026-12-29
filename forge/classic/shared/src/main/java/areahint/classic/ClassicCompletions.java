@@ -1,5 +1,6 @@
 package areahint.classic;
 
+import areahint.util.ColorUtil;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -79,7 +80,13 @@ public final class ClassicCompletions {
             return matches(records,args,2);
         }
         if ("altitude".equals(step)) return matches(words("auto custom unlimited"),args,2);
-        if ("color".equals(step)) return matches(words("#FFFFFF FLASH_BW_ALL FLASH_BW_CHAR FLASH_RAINBOW_ALL FLASH_RAINBOW_CHAR"),args,2);
+        if ("color".equals(step)) {
+            // 分割域名可在色号前指定第 1 或第 2 块，其余流程直接输入色号。
+            boolean numbered = "dividearea".equals(command) && args.length>3 && ("1".equals(args[2]) || "2".equals(args[2]));
+            List<String> colors = new ArrayList<>();
+            for (ColorUtil.Preset preset : ColorUtil.PRESETS) colors.add(preset.value());
+            return matches(colors,args,numbered ? 3 : 2);
+        }
         if ("base".equals(step) || ("sethigh".equals(command) && ("custom".equals(step) || "unlimited".equals(step))))
             return matches(records,args,2);
         return Collections.emptyList();

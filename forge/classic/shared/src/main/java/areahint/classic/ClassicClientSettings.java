@@ -1,6 +1,7 @@
 package areahint.classic;
 
 import areahint.data.ConfigData;
+import areahint.render.FlashColorHelper;
 import areahint.titleeditor.TitleProject;
 import com.google.gson.*;
 import java.io.*;
@@ -23,8 +24,6 @@ public final class ClassicClientSettings {
     static areahint.font.TitleFontStore titleFonts;
     // 集成服首次创建世界时读取客户端已保存的配置快照。
     private static volatile ConfigData current = new ConfigData();
-    private static final int[] BW = {0,0x555555,0xaaaaaa,0xffffff};
-    private static final int[] RAINBOW = {0xff5555,0xffaa00,0xffff55,0x55ff55,0x55ffff,0x5555ff,0xaa00aa,0xff55ff};
 
     public static int rgb(String color,long millis,int character) {
         if (color == null) return 0xffffff;
@@ -32,20 +31,7 @@ public final class ClassicClientSettings {
             try { return Integer.parseInt(color.substring(1),16); }
             catch (NumberFormatException e) { return 0xffffff; }
         }
-        if (!color.startsWith("FLASH_")) return 0xffffff;
-        boolean rainbow = color.startsWith("FLASH_RAINBOW_");
-        int period = rainbow ? 3000 : 2000;
-        int[] colors = rainbow ? RAINBOW : BW;
-        long phase = Math.floorMod(millis+(color.endsWith("_CHAR") ? 200L*character : 0),2L*period);
-        double t = (phase <= period ? phase : 2*period-phase) * (colors.length-1.0)/period;
-        int i=Math.min(colors.length-2,(int)t);
-        double mix=t-i;
-        int result=0;
-        for (int shift=0;shift<=16;shift+=8) {
-            int a=(colors[i]>>shift)&255,b=(colors[i+1]>>shift)&255;
-            result |= (int)(a+(b-a)*mix)<<shift;
-        }
-        return result;
+        return FlashColorHelper.getFlashColor(color,millis,character);
     }
 
     public static String[] lines(String text) {
